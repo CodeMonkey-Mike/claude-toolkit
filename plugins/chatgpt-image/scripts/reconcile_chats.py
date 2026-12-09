@@ -13,7 +13,7 @@
 #             prefix, created inside a recorded automation run window (the registry's
 #             `runs` journal, chat_pool.journal_start) or after --since. Provenance by
 #             recorded time, never by title guessing. REPORT ONLY: each one needs Mike's
-#             per-URL approval (repurpose/delete_chats.py --approved-file). Never
+#             per-URL approval (delete_chats.py --approved-file). Never
 #             auto-deleted — the 2026-07-22 rule (an inferred list once held two of
 #             Mike's personal chats) stands.
 #   QUEUED    retired entries still awaiting the delete sweep (context, not a defect)
@@ -37,11 +37,13 @@
 #
 # Usage (needs the chatgpt Chrome profile; do NOT run while an image-gen stage holds
 # the chatgpt stage lock):
-#   python repurpose/reconcile_chats.py                    # report
-#   python repurpose/reconcile_chats.py --fix              # report + safe repairs
-#   python repurpose/reconcile_chats.py --since 2026-08-04 # widen REVIEW to every
-#                                                          # unregistered chat created
-#                                                          # on/after that date
+#   python reconcile_chats.py                    # report
+#   python reconcile_chats.py --fix              # report + safe repairs
+#   python reconcile_chats.py --since 2026-08-04 # widen REVIEW to every
+#                                                # unregistered chat created
+#                                                # on/after that date
+# The review list is written to the project's "review_dir" (social-media: repurpose/output/),
+# or beside the registry when the project names none.
 # delete_chats.py (cleanup) calls run_reconcile(page, ...) inside its own session.
 
 import argparse
@@ -54,6 +56,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import chat_pool as pool          # noqa: E402
 import chat_delete                # noqa: E402
+import project_folders            # noqa: E402
 
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 sys.stderr.reconfigure(encoding="utf-8", errors="replace")
@@ -221,8 +224,8 @@ def run_reconcile(page, reg_path=None, limit=0, fix=False, since=None,
     if review:
         print(f"        ^ {len(review)} unregistered chat(s) our automation may have created. "
               "NOT deleted: Mike approves per URL\n"
-              "          (python repurpose/delete_chats.py --approved-file <json>; "
-              "see repurpose/SKILL.md).")
+              "          (delete_chats.py --approved-file <json>, in the chatgpt-image "
+              "plugin).")
     if retired:
         print(f"QUEUED  {len(retired)} retired chat(s) awaiting the delete sweep (normal; "
               "the sweep runs at the end of every gen run and in cleanup)")
@@ -236,8 +239,8 @@ def run_reconcile(page, reg_path=None, limit=0, fix=False, since=None,
                         for c in orphans][:100],
     }
     if review and reg_path is None:      # production only: the full list, for Mike's pick
-        out = Path(__file__).resolve().parent / "output" / \
-            f"chat-review-{datetime.now(timezone.utc).strftime('%Y-%m-%d')}.json"
+        out_dir = project_folders.folder("review_dir") or pool.REG.parent
+        out = out_dir / f"chat-review-{datetime.now(timezone.utc).strftime('%Y-%m-%d')}.json"
         try:
             out.parent.mkdir(parents=True, exist_ok=True)
             out.write_text(json.dumps({

@@ -9,27 +9,34 @@ A script that drives the profile by hand — a one-off probe, a superseded batch
 creates untitled chats the sweep can never see; 68 piled up in six weeks. The pool's
 `chat_pool.launch_profile(p)` (pipeline code) and `chat_pool.probe_session(name)`
 (probes/diagnostics) are the ONLY ways to open the profile; this lint is the mechanical
-gate behind that rule. It is static (no browser) and runs inside every cleanup pass.
+gate behind that rule. It is static (no browser); social-media's cleanup runs it on every
+pass.
+
+It scans ONE project folder (2026-12-09: the tools moved from social-media into the
+claude-toolkit repo, so the folder is an input now, not "the repo this file is in").
 
 Usage:
-  python scripts/chatgpt-open-lint.py            # WARN lines, exit 0
-  python scripts/chatgpt-open-lint.py --strict   # exit 1 when anything is flagged
+  python chatgpt-open-lint.py --root <project folder>            # WARN lines, exit 0
+  python chatgpt-open-lint.py --root <project folder> --strict   # exit 1 when anything is flagged
+    --root    the folder to scan (default: the current folder)
+    --allow   a file, relative to --root, that may open the profile itself (repeatable)
 """
+import argparse
 import re
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+HERE = Path(__file__).resolve().parent
 
 # The pool, the scripts built on it, and the three tools that open the profile WITHOUT sending a
 # prompt (the login setup and two read-only backend-API readers), so they start no conversation.
-# All Python: the JS half of the pool was deleted 2026-11-27.
+# All of them sit beside this file. All Python: the JS half of the pool was deleted 2026-11-27.
 ALLOW = {
-    "repurpose/chat_pool.py", "repurpose/chat_delete.py", "repurpose/gen_images.py",
-    "repurpose/gen_batch.py", "repurpose/reconcile_chats.py", "repurpose/delete_chats.py",
-    "repurpose/test_chat_lifecycle.py",
-    "repurpose/setup_chatgpt.py", "repurpose/list_chats_api.py",
-    "repurpose/probe_first_prompts.py",
+    "chat_pool.py", "chat_delete.py", "gen_images.py",
+    "gen_batch.py", "reconcile_chats.py", "delete_chats.py",
+    "test_chat_lifecycle.py",
+    "setup_chatgpt.py", "list_chats_api.py",
+    "probe_first_prompts.py",
 }
 SKIP_DIRS = {"node_modules", ".git", "archive", "_superseded", "out", "dist", "build"}
 EXTS = {".py", ".js", ".mjs", ".ts"}
@@ -41,15 +48,23 @@ PROFILE_RE = re.compile(r"chatgpt-profile|chatgpt\.com")
 
 
 def main():
-    strict = "--strict" in sys.argv[1:]
+    ap = argparse.ArgumentParser(description="Flag chatgpt.com / chatgpt-profile openers "
+                                             "outside the chat pool.")
+    ap.add_argument("--root", default=".", help="the project folder to scan (default: .)")
+    ap.add_argument("--allow", action="append", default=[],
+                    help="a file relative to --root that may open the profile (repeatable)")
+    ap.add_argument("--strict", action="store_true", help="exit 1 when anything is flagged")
+    args = ap.parse_args()
+    root = Path(args.root).resolve()
+    allow = {a.replace("\\", "/") for a in args.allow}
     hits = []
-    for f in ROOT.rglob("*"):
+    for f in root.rglob("*"):
         if f.suffix not in EXTS or not f.is_file():
             continue
-        rel = f.relative_to(ROOT).as_posix()
+        rel = f.relative_to(root).as_posix()
         if any(part in SKIP_DIRS for part in f.parts):
             continue
-        if rel in ALLOW:
+        if rel in allow or (f.parent.resolve() == HERE and f.name in ALLOW):
             continue
         try:
             text = f.read_text(encoding="utf-8", errors="replace")
@@ -67,7 +82,7 @@ def main():
           "or chat_pool.probe_session; delete or archive one-off probes):")
     for rel, n, line in hits:
         print(f"    {rel}:{n}  {line}")
-    return 1 if strict else 0
+    return 1 if args.strict else 0
 
 
 if __name__ == "__main__":

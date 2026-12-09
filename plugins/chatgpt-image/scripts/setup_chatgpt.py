@@ -3,7 +3,7 @@
 # Re-run only if Chrome wipes chatgpt-profile or logs you out. Python port of
 # setup-chatgpt.js (2026-11-27; the JS was deleted the same day).
 #
-# Run: python repurpose/setup_chatgpt.py
+# Run: python setup_chatgpt.py
 # Sign in in the window, then just CLOSE the Chrome window; the profile keeps the session.
 #
 # It sends no prompt, so it starts no conversation and there is nothing to register.

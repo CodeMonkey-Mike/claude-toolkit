@@ -2,7 +2,7 @@
 # image). Python port of generate-asset.js, 2026-11-27; the JS was deleted the same day.
 #
 # Same idea as generate_image.py, but the destination is a path you name instead of the
-# schedule-tweets/images/ folder. It is a thin front end on the canonical stack
+# project's post-image folder, so it needs no project settings at all. It is a thin front end on the canonical stack
 # (gen_images.Generator through gen_batch.BatchGenerator), so the capture hardening,
 # the byte-dup gate and the chat registration all come from there.
 #
@@ -14,8 +14,8 @@
 #   - --reference-image is accepted (repeatable); the JS had no reference upload.
 #
 # Usage:
-#   python repurpose/generate_asset.py --output <path.png> --prompt "..."
-#   python repurpose/generate_asset.py --output <path.png> --prompt-file <path>
+#   python generate_asset.py --output <path.png> --prompt "..."
+#   python generate_asset.py --output <path.png> --prompt-file <path>
 #     opt: --reference-image <path>   upload as a reference (repeatable)
 #     opt: --chat-url <https://chatgpt.com/c/...>   continue in one specific chat
 #     opt: --purpose <name>           registry purpose (default: broll-asset)

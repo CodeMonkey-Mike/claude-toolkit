@@ -1,5 +1,6 @@
 # chat_pool.py — Python port of chat-pool.js (Wave 6 Lane 3 migration, 2026-08-09).
-# Shared helper for the ChatGPT image-chat registry (../chatgpt-image-chats.json).
+# Shared helper for the ChatGPT image-chat registry (chatgpt-image-chats.json, next to the
+# Chrome profile: see REG below).
 #
 # The registry file keeps the schema chat-pool.js wrote (the JS was deleted 2026-11-27,
 # once nothing loaded it): same keys, same "Z"-suffixed ISO-millisecond timestamps,
@@ -33,22 +34,31 @@
 #
 # ONE WAY TO OPEN THE PROFILE: launch_profile(p) for pipeline code, probe_session(name)
 # for ad-hoc probes/diagnostics (registers + retires + sweeps whatever the probe created
-# on exit). scripts/chatgpt-open-lint.py flags any other chatgpt.com/ open in the repo.
+# on exit). chatgpt-open-lint.py (beside this file) flags any other chatgpt.com/ open in a
+# project.
 #
 # Retired chats are MOVED to `retired` (never silently dropped) and deleted in the UI by
-# chat_delete.sweep_retired; anything missed is swept by repurpose/delete_chats.py via
-# cleanup/cleanup.py (Python since 2026-09-17; delete-chats.js was deleted 2026-11-27).
+# chat_delete.sweep_retired; anything missed is swept by delete_chats.py, which social-media's
+# cleanup/cleanup.py runs (Python since 2026-09-17; delete-chats.js was deleted 2026-11-27).
+#
+# MACHINE-WIDE (2026-12-09): these tools moved from social-media/repurpose/ into the
+# claude-toolkit repo. Every project on this machine drives the same ChatGPT account through
+# the same Chrome profile, so the registry is no longer a file in one repo: it sits next to
+# the profile. Its schema did not change.
 
 import contextlib
 import json
+import os
 import re
 import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
-REG = HERE.parent / "chatgpt-image-chats.json"     # repo root, same file as the JS
-PROFILE_DIR = r"C:\Users\mnede\AppData\Local\Google\Chrome\chatgpt-profile"  # ONE profile
+# %LOCALAPPDATA%\Google\Chrome\: the ONE chatgpt profile, and the registry beside it.
+CHROME_DIR = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") \
+    / "Google" / "Chrome"
+PROFILE_DIR = str(CHROME_DIR / "chatgpt-profile")  # ONE profile
+REG = CHROME_DIR / "chatgpt-image-chats.json"     # in the social-media repo root until 2026-12-09
 JOURNAL_MAX = 100                                   # runs / manual_deletes kept (newest)
 
 # The deletion gate: a chat is deletable ONLY if its live title starts with b-roll or
@@ -76,6 +86,7 @@ def load(reg_path: Path = None) -> dict:
 
 def save(d: dict, reg_path: Path = None):
     p = Path(reg_path) if reg_path else REG
+    p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(json.dumps(d, indent=2, ensure_ascii=False), encoding="utf-8",
                  newline="\n")
 

@@ -1,7 +1,7 @@
 # delete_chats.py — delete no-longer-needed ChatGPT image chats (registry:
-# ../chatgpt-image-chats.json) and RECONCILE the registry against the live account in
+# chat_pool.REG, machine-wide) and RECONCILE the registry against the live account in
 # the SAME browser session. Python port of delete-chats.js (2026-09-17; the JS twin
-# was deleted 2026-11-27). Spawned by cleanup/cleanup.py after the video-creation
+# was deleted 2026-11-27). Spawned by social-media's cleanup/cleanup.py after its
 # file targets; also a CLI.
 #
 # Sources of the deletion plan:
@@ -9,9 +9,11 @@
 #                       failed to delete in their own end-of-run sweep
 #   2. gate-skipped     entries WITH verified-rename provenance (ChatGPT's auto-title
 #                       overwrote our rename): the sweep heals + requeues + deletes them
-#   3. batch completed  a chat whose `batch` is completed/archived in ../batches.json is
-#                       retired and deleted. No `batch` = evergreen purpose (rotation-only);
-#                       a `batch` matching no batches.json entry is kept
+#   3. batch completed  a chat whose `batch` is completed/archived in the project's batches
+#                       file ("batches_file" in .claude/chatgpt-image.json; social-media:
+#                       batches.json) is retired and deleted. No `batch` = evergreen purpose
+#                       (rotation-only); a `batch` matching no entry is kept, and so is every
+#                       chat when the project names no batches file
 #   4. --retire <p>     a purpose's active chat, on request (one-offs without a batch)
 #   5. --approved-file  chats MIKE explicitly approved, by URL (the pick-list flow): the
 #                       ONLY path that deletes a chat the registry never recorded. Each
@@ -26,9 +28,9 @@
 #
 # The two hard rules of chat_delete (live-title gate + verified 404) apply to every path.
 #
-# Usage: python repurpose/delete_chats.py [--dry-run] [--retire <purpose>]...
-#                                          [--approved-file <json>] [--no-reconcile]
-#                                          [--fix] [--since YYYY-MM-DD] [--registry <p>]
+# Usage: python delete_chats.py [--dry-run] [--retire <purpose>]...
+#                                [--approved-file <json>] [--no-reconcile]
+#                                [--fix] [--since YYYY-MM-DD] [--registry <p>]
 #   --dry-run   print the plan + the last reconcile summary; no browser, registry untouched
 # Opens the shared chatgpt-profile Chrome on a live run — do NOT run while an image-gen
 # batch is in flight (a locked profile fails loudly; everything stays queued).
@@ -44,21 +46,27 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import chat_pool as pool          # noqa: E402
 import chat_delete                # noqa: E402
 import reconcile_chats            # noqa: E402
+import project_folders            # noqa: E402
 
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
-BATCHES = Path(__file__).resolve().parents[1] / "batches.json"
 TERMINAL = {"completed", "archived"}
 
 
 def batch_status_map():
+    batches = project_folders.folder("batches_file")
+    if batches is None:
+        print("  no batches file named (batches_file in .claude/chatgpt-image.json) — "
+              "batch-completion retirement skipped.")
+        return {}
     try:
-        raw = json.loads(BATCHES.read_text(encoding="utf-8"))
+        raw = json.loads(batches.read_text(encoding="utf-8"))
         arr = raw if isinstance(raw, list) else raw.get("batches") or []
         return {str(b["batch"]).lower(): b.get("status") for b in arr if b.get("batch")}
     except Exception:
-        print("  WARNING: could not read batches.json — batch-completion retirement skipped.")
+        print(f"  WARNING: could not read {batches.name} — batch-completion retirement "
+              "skipped.")
         return {}
 
 
@@ -88,7 +96,7 @@ def build_plan(reg, statuses, retire_purposes):
 def print_last_reconcile(reg):
     lr = reg.get("last_reconcile")
     if not lr:
-        print("  last reconcile: never run — a live cleanup (or repurpose/reconcile_chats.py) "
+        print("  last reconcile: never run — a live cleanup (or reconcile_chats.py) "
               "runs it")
         return
     at = reconcile_chats._ts(lr.get("at"))
@@ -227,7 +235,7 @@ def main():
             print("  ERROR: could not open the chatgpt-profile browser (in use by an "
                   "image-gen run?).")
             print("  " + str(e).splitlines()[0])
-            print("  Retired chats stay queued; re-run later: python repurpose/delete_chats.py")
+            print(f"  Retired chats stay queued; re-run later: python \"{Path(__file__).resolve()}\"")
             sys.exit(1)
         try:
             page = browser.new_page()

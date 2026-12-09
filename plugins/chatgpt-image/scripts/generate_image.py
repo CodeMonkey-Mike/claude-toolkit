@@ -1,5 +1,6 @@
-# generate_image.py — generate ONE image from the command line and save it under
-# schedule-tweets/images/ as <prefix>-<image_id>-<slug>.png (Python port of
+# generate_image.py — generate ONE image from the command line and save it under the
+# project's post-image folder ("images_base", see project_folders.py; social-media:
+# schedule-tweets/images/) as <prefix>-<image_id>-<slug>.png (Python port of
 # generate-image.js, 2026-11-27; the JS was deleted the same day).
 #
 # It is a thin front end on the canonical stack: the item goes through
@@ -17,15 +18,15 @@
 #   - ig-single saves to images/ig/ (the stack's routing); the JS wrote it to images/.
 #
 # Usage:
-#   python repurpose/generate_image.py --image-id <8hex> --slug <kebab-slug> --prompt "..."
-#   python repurpose/generate_image.py --image-id <8hex> --slug <kebab-slug> --prompt-file <path>
+#   python generate_image.py --image-id <8hex> --slug <kebab-slug> --prompt "..."
+#   python generate_image.py --image-id <8hex> --slug <kebab-slug> --prompt-file <path>
 #     opt: --prefix yt-posts            (default: x-tweets)
 #     opt: --subdir version2            save into images/<subdir>/ instead of the prefix's folder
 #     opt: --reference-image <path>     upload as a reference (repeatable)
 #     opt: --chat-url <https://chatgpt.com/c/...>   pin one chat instead of the pool's
 #
 # For 2+ images write an items list and run gen_images.py (one browser session, the same
-# pool). Prereq: chatgpt-profile is logged in (python repurpose/setup_chatgpt.py, once).
+# pool). Prereq: chatgpt-profile is logged in (python setup_chatgpt.py, once).
 #
 # ⚠ Callers that can overlap another ChatGPT run MUST hold the `chatgpt` stage lock,
 #   exactly as for gen_images.py / gen_batch.py.
@@ -64,7 +65,7 @@ def check_refs(refs, ap):
 
 def main():
     ap = argparse.ArgumentParser(
-        description="Generate ONE ChatGPT image into schedule-tweets/images/ "
+        description="Generate ONE ChatGPT image into the project's post-image folder "
                     "(Python port of generate-image.js, on the gen_images stack).")
     ap.add_argument("--image-id", required=True, help="8 hex chars")
     ap.add_argument("--slug", required=True, help="lowercase kebab-case")
@@ -79,7 +80,8 @@ def main():
     ap.add_argument("--chat-url", default=None,
                     help="pin one /c/ chat instead of the pool's chat for the purpose")
     ap.add_argument("--images-base", default=None,
-                    help="override schedule-tweets/images (sandbox)")
+                    help="where post images go (default: images_base in the "
+                         "project's .claude/chatgpt-image.json)")
     ap.add_argument("--registry", default=None, help="registry override (sandbox)")
     ap.add_argument("--fake", action="store_true",
                     help="SANDBOX/TEST ONLY: placeholder render, no browser")
@@ -96,7 +98,7 @@ def main():
     prompt = read_prompt(args, ap)
     refs = check_refs(args.reference_image, ap)
 
-    base = Path(args.images_base) if args.images_base else gen_images.IMG_BASE_DEFAULT
+    base = Path(args.images_base) if args.images_base else gen_images.default_images_base()
     outdir = base / (args.subdir or gen_images.subdir_for(args.prefix))
     item = {
         "image_id": args.image_id, "slug": args.slug, "prompt": prompt,

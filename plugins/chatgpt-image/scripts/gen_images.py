@@ -63,13 +63,16 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import chat_pool as pool  # noqa: E402
 import chat_delete  # noqa: E402
+import project_folders  # noqa: E402
 
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
 PROFILE_DIR = pool.PROFILE_DIR           # one profile, defined once in chat_pool
-REPO_ROOT = Path(__file__).resolve().parents[1]
-IMG_BASE_DEFAULT = REPO_ROOT / "schedule-tweets" / "images"
+# Where post images go, and which reference images must never come back as a render, are the
+# CALLING project's folders (2026-12-09, when these tools left social-media for the
+# claude-toolkit repo): "images_base" and "reference_dirs" in its .claude/chatgpt-image.json,
+# see project_folders.py. social-media's: schedule-tweets/images and its reference/ folder.
 IMAGE_URL_PATTERN = "estuary/content"
 # The 2026-09-27 ChatGPT UI (Chat/Work toggle) dropped #prompt-textarea: the composer is now a bare
 # ProseMirror div (role=textbox, aria-label "Ask ChatGPT", no id/data-id). Old selectors kept first.
@@ -145,6 +148,12 @@ _GET_GEN_IMGS_JS = """
 def subdir_for(prefix: str) -> str:
     return {"x-tweets": "x", "yt-posts": "yt",
             "ig-carousel": "ig", "ig-single": "ig"}.get(prefix, "x")
+
+
+def default_images_base() -> Path:
+    """The calling project's post-image folder ("images_base"); stops the run when the
+    project names none (pass --images-base instead)."""
+    return project_folders.folder("images_base", flag="--images-base")
 
 
 def ref_list(ref):
@@ -437,7 +446,7 @@ def sweep_once(registry=None) -> dict:
     browser, for callers that ran their Generators with sweep=False (lane3_batch: one
     Generator per item). Opens the shared chatgpt profile, so call it only after every
     Generator has closed its browser. Never raises: anything missed stays queued for
-    repurpose/delete_chats.py (cleanup). Always runs (no early return): heal_titles also
+    delete_chats.py (cleanup). Always runs (no early return): heal_titles also
     re-asserts ACTIVE chats' gated titles, which the per-item sweep used to do."""
     try:
         from playwright.sync_api import sync_playwright
@@ -459,7 +468,7 @@ def sweep_once(registry=None) -> dict:
 
 class Generator:
     def __init__(self, prefix, images_base=None, registry=None, batch=None,
-                 fake=False, sweep=True):
+                 fake=False, sweep=True, outdir=None):
         self.prefix = prefix
         self.purpose = prefix                    # purpose == prefix, like the JS
         self.reg = registry                      # None = production registry
@@ -468,8 +477,11 @@ class Generator:
         # sweep=False: the CALLER sweeps once at the end (sweep_once). See the header
         # note "SWEEP ONCE PER BATCH" for why a per-item sweep tripped the 429 limit.
         self.sweep = sweep
-        base = Path(images_base) if images_base else IMG_BASE_DEFAULT
-        self.outdir = base / subdir_for(prefix)
+        if outdir is not None:                   # gen_batch: the caller names the folder
+            self.outdir = Path(outdir)
+        else:
+            base = Path(images_base) if images_base else default_images_base()
+            self.outdir = base / subdir_for(prefix)
         self.outdir.mkdir(parents=True, exist_ok=True)
         self.page = None
         self.navigated_url = None    # the /c/ chat we're on (None = fresh chatgpt.com/)
@@ -736,7 +748,7 @@ class Generator:
             # ...and not ANY reference this pipeline ever uploads: a sibling item's exemplar
             # was captured as a "render" on kaspa (2026-09-10, md5 == version4/slide.png).
             ref_paths = [Path(r) for r in ref_list(item.get("ref"))]
-            for d in (IMG_BASE_DEFAULT / "reference", IMG_BASE_DEFAULT / "reference" / "carousels"):
+            for d in project_folders.folders("reference_dirs"):    # subfolders included
                 if d.is_dir():
                     ref_paths += [f for f in d.rglob("*") if f.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp")]
             for rp in ref_paths:
@@ -836,7 +848,7 @@ class Generator:
            fresh chat is free; a stranded one is sidebar sprawl).
         2. Sweep the retired queue (rotated / dead / zero-image chats) while the
            browser is open. A sweep failure never blocks the run — anything missed
-           stays queued for repurpose/delete_chats.py (cleanup).
+           stays queued for delete_chats.py (cleanup).
         3. Close the run's journal window (reconcile_chats' REVIEW class reads it)."""
         try:
             if self.born_url and pool.count_for_url(self.born_url, self.reg) == 0:
@@ -953,12 +965,13 @@ def main():
     ap.add_argument("--prefix", default="x-tweets",
                     choices=["x-tweets", "yt-posts", "ig-single", "ig-carousel"])
     ap.add_argument("--images-base", default=None,
-                    help="override schedule-tweets/images (sandbox)")
+                    help="where post images go (default: images_base in the "
+                         "project's .claude/chatgpt-image.json)")
     ap.add_argument("--registry", default=None,
                     help="override the chat registry path (sandbox)")
     ap.add_argument("--batch", default=None,
-                    help="batches.json id to tie a fresh chat to (cleanup deletes it "
-                         "when the batch completes)")
+                    help="the project's batch id to tie a fresh chat to "
+                         "(delete_chats.py deletes it when the batch completes)")
     ap.add_argument("--fake", action="store_true",
                     help="SANDBOX ONLY: placeholder renders, no browser")
     args = ap.parse_args()

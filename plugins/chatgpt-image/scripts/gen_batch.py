@@ -24,22 +24,26 @@
 #     "ref": "C:\\...png" | ["...", ...] }            (freshchat shape)
 #   { "file": "..\\shorts\\<b>\\render-assets\\broll-x.png", "prompt": "..." }
 #     (broll-reload shape; `file` resolves like the JS did — absolute wins, else
-#      relative to video-creation/assets so legacy ..\shorts\ lists still land in
-#      the batch's own render-assets/)
+#      relative to the project's "shared_assets" folder (social-media:
+#      video-creation/assets) so legacy ..\shorts\ lists still land in the batch's
+#      own render-assets/; a project with no shared_assets: the current folder)
 #
-# Output routing (track-aware, Mike 2026-06-18 / 2026-06-25):
+# Output routing (track-aware, Mike 2026-06-18 / 2026-06-25). The folders are the
+# CALLING project's, named in its .claude/chatgpt-image.json (project_folders.py):
 #   --outdir <abs>      LONGFORM/PERSONA: the project's OWN render-assets/ folder.
-#   --batch <id>        SHORTS: video-creation/shorts/<id>/render-assets/.
-#   (neither)           schedule-tweets/images/<x|yt|ig> per --prefix.
-#   b-roll may NEVER resolve under the shared video-creation/assets tree; that
+#   --batch <id>        SHORTS: "batch_render_assets" (social-media:
+#                       video-creation/shorts/<id>/render-assets/).
+#   (neither)           "images_base"/<x|yt|ig> per --prefix (social-media:
+#                       schedule-tweets/images/).
+#   b-roll may NEVER resolve under the shared assets tree ("shared_assets"); that
 #   misroute is refused up front, same as the JS guard.
 #
 # Machine lines (graph-ready, same contract as gen_images.py):
 #   IMG OK/SKIP/FAIL ... · PROGRESS n% · GEN DONE ok=N skip=N fail=N   exit 1 on fail
 #
 # ⚠ Callers that can overlap another ChatGPT run MUST hold the `chatgpt` stage lock
-#   (video-creation/shorts/_tooling/stage_lock.py) around the run, exactly as the
-#   remotion-shorts-build skill documents. The lock stays at the caller.
+#   (social-media: video-creation/shorts/_tooling/stage_lock.py) around the run,
+#   exactly as the remotion-shorts-build skill documents. The lock stays at the caller.
 
 import argparse
 import json
@@ -49,14 +53,10 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import gen_images  # noqa: E402
 from gen_images import Generator, goto_chat  # noqa: E402
+import project_folders  # noqa: E402
 
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 sys.stderr.reconfigure(encoding="utf-8", errors="replace")
-
-REPO_ROOT = Path(__file__).resolve().parents[1]
-VIDEO_CREATION = REPO_ROOT / "video-creation"
-VIDEO_ASSETS = VIDEO_CREATION / "assets"
-IMG_BASE = REPO_ROOT / "schedule-tweets" / "images"
 
 
 def _slug_from_file(p: Path) -> str:
@@ -68,10 +68,11 @@ def normalize_items(raw, outdir: Path, prefix: str):
     path (`_out`), so the Generator's gates (skip-exists, ref rejection, sibling
     byte-dup) all run against the real destination."""
     items = []
+    shared = project_folders.folder("shared_assets") or Path.cwd()
     for i, it in enumerate(raw):
         if "file" in it:
             f = Path(it["file"])
-            out = f if f.is_absolute() else (VIDEO_ASSETS / f).resolve()
+            out = f if f.is_absolute() else (shared / f).resolve()
             item = {
                 "image_id": it.get("image_id") or f"file{i + 1}",
                 "slug": it.get("slug") or _slug_from_file(out),
@@ -92,10 +93,8 @@ class BatchGenerator(Generator):
 
     def __init__(self, prefix, outdir, purpose=None, batch=None, fresh=False,
                  chat_url=None, registry=None, fake=False):
-        super().__init__(prefix, images_base=None, registry=registry, batch=batch,
-                         fake=fake)
-        self.outdir = Path(outdir)
-        self.outdir.mkdir(parents=True, exist_ok=True)
+        super().__init__(prefix, registry=registry, batch=batch, fake=fake,
+                         outdir=outdir)
         if purpose:
             self.purpose = purpose               # registry purpose ≠ prefix here
         self.fresh_always = fresh
@@ -131,7 +130,8 @@ def main():
                     help="filename prefix / routing hint (broll, x-tweets, yt-posts, "
                          "ig-single, ig-carousel, ...)")
     ap.add_argument("--batch", default=None,
-                    help="SHORTS batch id -> shorts/<id>/render-assets/")
+                    help="SHORTS batch id -> the project's batch_render_assets folder "
+                         "(social-media: video-creation/shorts/<id>/render-assets/)")
     ap.add_argument("--outdir", default=None,
                     help="absolute output dir (LONGFORM/PERSONA project folder); "
                          "overrides --batch")
@@ -139,8 +139,9 @@ def main():
                     help="chat registry purpose (default: --prefix; broll lists "
                          "default to 'broll')")
     ap.add_argument("--chat-batch", default=None,
-                    help="batches.json id to tie a FRESH chat to (cleanup deletes "
-                         "the chat when that batch completes); defaults to --batch")
+                    help="the project's batch id to tie a FRESH chat to "
+                         "(delete_chats.py deletes the chat when that batch completes); "
+                         "defaults to --batch")
     ap.add_argument("--fresh", action="store_true",
                     help="always open a brand-new chat for this list "
                          "(gen-batch-freshchat semantics)")
@@ -151,10 +152,13 @@ def main():
                     help="SANDBOX/TEST ONLY: placeholder renders, no browser")
     args = ap.parse_args()
 
-    outdir = (Path(args.outdir) if args.outdir
-              else (VIDEO_CREATION / "shorts" / args.batch / "render-assets")
-              if args.batch
-              else IMG_BASE / gen_images.subdir_for(args.prefix))
+    if args.outdir:
+        outdir = Path(args.outdir)
+    elif args.batch:
+        outdir = project_folders.folder("batch_render_assets", flag="--outdir",
+                                        batch=args.batch)
+    else:
+        outdir = gen_images.default_images_base() / gen_images.subdir_for(args.prefix)
 
     raw = json.loads(Path(args.list).read_text(encoding="utf-8-sig"))
     items = normalize_items(raw, outdir, args.prefix)
@@ -167,10 +171,11 @@ def main():
             sys.exit("ERROR: --prefix broll requires --batch=<id> (SHORTS -> "
                      "shorts/<id>/render-assets/) or --outdir (LONGFORM/PERSONA "
                      "-> the project folder). Refusing to mis-route b-roll.")
-        root = VIDEO_ASSETS.resolve()
+        shared = project_folders.folder("shared_assets")
+        root = shared.resolve() if shared else None
         for it in items:
             out = Path(it["_out"]).resolve()
-            if out == root or root in out.parents:
+            if root and (out == root or root in out.parents):
                 sys.exit(f"ERROR: refusing to write b-roll under the shared assets "
                          f"tree ({out}). Use --batch or --outdir at the project "
                          "folder.")

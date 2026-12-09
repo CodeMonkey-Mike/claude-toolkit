@@ -7,7 +7,7 @@
 # and deleted when it exits (the JS left an untitled chat behind on every run). The
 # screenshot goes to %TEMP%\chatgpt-diag\, never into the repo.
 #
-# Usage: python repurpose/diag_chatgpt.py [--wait 120] [--prompt "..."]
+# Usage: python diag_chatgpt.py [--wait 120] [--prompt "..."]
 # Needs the chatgpt profile free: do not run while an image run holds it.
 
 import argparse

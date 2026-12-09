@@ -6,7 +6,7 @@
 #
 # Sends nothing and deletes nothing, so it starts no conversation.
 #
-# Usage: python repurpose/probe_first_prompts.py --ids <file, one chat id per line> [--json <out>]
+# Usage: python probe_first_prompts.py --ids <file, one chat id per line> [--json <out>]
 # Needs the chatgpt profile free: do not run while an image run holds it.
 
 import argparse

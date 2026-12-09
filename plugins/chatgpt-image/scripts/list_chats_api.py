@@ -13,7 +13,7 @@
 #
 # Deletes NOTHING, writes only the --json report.
 #
-# Usage: python repurpose/list_chats_api.py [--json <out.json>] [--registry <path>]
+# Usage: python list_chats_api.py [--json <out.json>] [--registry <path>]
 # Needs the chatgpt profile free: do not run while an image run holds it.
 
 import argparse

@@ -17,7 +17,7 @@
 # and deleted all 7 registered production chats (gate-titled, disposable, images on
 # disk — but still not the test's to touch).
 #
-# Usage: python repurpose/test_chat_lifecycle.py   (needs the chatgpt profile; do NOT run
+# Usage: python test_chat_lifecycle.py   (needs the chatgpt profile; do NOT run
 #        while an image-gen stage holds the chatgpt stage lock)
 
 import json
