@@ -19,6 +19,7 @@ here runs the same file Claude does.
 |---|---|---|---|
 | `watch` | `/watch <url or file>`: downloads a video, pulls frames and a transcript, answers questions about it | [bradautomates/claude-video](https://github.com/bradautomates/claude-video) v0.1.3 (MIT) | every project (user settings) |
 | `excalidraw-diagram` | Draws Excalidraw diagrams, with a live preview server and a render check | [coleam00/excalidraw-diagram-skill](https://github.com/coleam00/excalidraw-diagram-skill) | `system-design`, `social-media` |
+| `chatgpt-image` | Makes images with ChatGPT in the logged-in `chatgpt-profile` Chrome, through a chat pool that registers, reuses and deletes every chat | `social-media/repurpose/` (Mike's own, moved 2026-12-09) | `social-media` |
 
 What we changed in each, compared with the original:
 
@@ -31,6 +32,12 @@ What we changed in each, compared with the original:
   - Live mode: `references/live_preview.py` is a two-way preview server (one port, every diagram), and `SKILL.md`
     has the "Mike's setup: LIVE mode" section.
   - Renders with the system Python, and the template pins Excalidraw 0.18.0.
+- **`chatgpt-image`** (moved from social-media, not cloned)
+  - The tools read the calling project's folders from its `.claude/chatgpt-image.json` (`scripts/project_folders.py`)
+    instead of social-media's paths written into them.
+  - The chat registry and the Chrome profile are machine-wide, under `%LOCALAPPDATA%\Google\Chrome\` (the registry
+    was a file in the social-media repo).
+  - The lint scans the folder it is given (`--root`).
 
 The first commits of this repo hold each original unchanged, so `git log -- plugins/<name>` shows every change of ours.
 
@@ -53,10 +60,11 @@ It takes effect in the next session started in that project. To switch one on ev
 
 1. Clone this repo next to the other projects, as `C:\Users\mnede\Documents\Claude\claude-toolkit`.
 2. `claude plugin marketplace add "C:\Users\mnede\Documents\Claude\claude-toolkit"`
-3. `claude plugin install watch@mike-tools` and `claude plugin install excalidraw-diagram@mike-tools`
+3. `claude plugin install <name>@mike-tools` for each plugin (`watch`, `excalidraw-diagram`, `chatgpt-image`)
 4. Set which ones are on (see above).
 5. `watch` needs `ffmpeg`, `yt-dlp` and, for videos without captions, a `whisper` program.
-   `excalidraw-diagram` needs Python with `playwright` and its Chromium.
+   `excalidraw-diagram` needs Python with `playwright` and its Chromium. `chatgpt-image` needs Python with
+   `playwright`, Chrome, and one login: `python plugins/chatgpt-image/scripts/setup_chatgpt.py`.
 
 ## Add a tool
 
