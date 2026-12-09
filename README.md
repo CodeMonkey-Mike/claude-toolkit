@@ -77,7 +77,8 @@ It takes effect in the next session started in that project. To switch one on ev
 
 ## Not here, on purpose
 
-- **Remotion** is a project the pipelines run, not something Claude loads. It gets its own repo.
+- **Remotion** is a project the pipelines run, not something Claude loads. It has its own repo beside this one since
+  2026-12-09: `C:/Users/mnede/Documents/Claude/remotion`.
 - **Anything only one project uses** stays in that project's `.claude/` folder.
 
 The plan this repo came from: `social-media/video-creation/todo/SHARED-TOOLKIT.md`.
