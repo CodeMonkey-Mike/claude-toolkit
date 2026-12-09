@@ -18,6 +18,12 @@
       "description": "Draw Excalidraw diagrams as JSON, with a live preview server and a render check.",
       "source": "./plugins/excalidraw-diagram",
       "category": "productivity"
+    },
+    {
+      "name": "chatgpt-image",
+      "description": "Make images with ChatGPT through one shared Chrome profile and a chat pool that cleans up after itself.",
+      "source": "./plugins/chatgpt-image",
+      "category": "productivity"
     }
   ]
 }
