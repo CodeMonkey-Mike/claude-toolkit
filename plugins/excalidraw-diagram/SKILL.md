@@ -9,6 +9,31 @@ Generate `.excalidraw` JSON files that **argue visually**, not just display info
 
 **Setup:** If the user asks you to set up this skill (renderer, dependencies, etc.), see `README.md` for instructions.
 
+## Mike's setup: LIVE mode (read first)
+
+Mike uses this for **system-design diagrams to present to people** (e.g. how a repo is built) and **system-design
+interview practice** (e.g. "design Twitter"): he talks the design through, Claude draws it, turn by turn, like
+editing code with a dev server open. NOT for video assets.
+
+- **Where diagrams live:** `C:\Users\mnede\Documents\Claude\system-design\<topic>\<topic>.excalidraw` (one folder per
+  design), never inside a project repo unless Mike asks.
+- **Start of a diagram session:** create the file (even a one-element starter), then launch the live preview
+  DETACHED and give Mike the URL:
+  `python -I "C:/Users/mnede/.claude/skills/excalidraw-diagram/references/live_preview.py" "<file.excalidraw>" [--port 8770]`
+  He opens it in VS Code via Ctrl+Shift+P -> "Simple Browser: Show" (or any browser). The canvas reloads within
+  ~1 s of every file write and keeps his zoom/scroll. (The VS Code Excalidraw extension does NOT reload on external
+  writes: it reads the file once at open. Don't send him there for live work.)
+- **Mike edits the canvas too:** his drag/draw/relabel is saved back to the file ~0.8 s after he stops. So ALWAYS
+  re-Read the file before each edit; never write from a copy held in context, or you erase his changes.
+- **Per-turn changes are incremental and fast:** add/change exactly what he asked (a load balancer, a cache, an
+  arrow), keep every existing element's id and position unless asked, write the file, do ONE render check
+  (below) for overlaps. Run the full multi-iteration Render & Validate loop only when he asks to clean up / make it
+  presentable, or when building a large diagram from scratch.
+- **Vocabulary:** system-design diagrams use conventional notation (client, CDN, load balancer, API gateway,
+  services, cache, DB, queue, blob store) with labeled arrows (protocol / action) and numbered request flows. The
+  "argue visually, avoid box grids" philosophy below is for concept explainers; for architecture, standard boxes
+  ARE the expected language. Keep it readable over clever.
+
 ## Customization
 
 **All colors and brand-specific styles live in one file:** `references/color-palette.md`. Read it before generating any diagram and use it as the single source of truth for all color choices — shape fills, strokes, text colors, evidence artifact backgrounds, everything.
