@@ -1,0 +1,75 @@
+# claude-toolkit
+
+_Started 2026-12-09._
+
+## What this is
+
+Mike's shared Claude Code tools: the skills that more than one project under `C:\Users\mnede\Documents\Claude\`
+uses. Each tool is its own small **plugin**. Every plugin is **off by default**, and a project switches on only the
+ones it uses. That is the rule from `workflow-enhancements/trim-the-harness.md`: nothing loads in a session unless
+the project asked for it.
+
+The folder is a local plugin **marketplace** named `mike-tools`. Claude Code loads the plugins straight from this
+folder (no copy is made), so an edit here takes effect in the next session, and a pipeline that runs a script from
+here runs the same file Claude does.
+
+## What is in it
+
+| Plugin | What it does | Came from | On in |
+|---|---|---|---|
+| `watch` | `/watch <url or file>`: downloads a video, pulls frames and a transcript, answers questions about it | [bradautomates/claude-video](https://github.com/bradautomates/claude-video) v0.1.3 (MIT) | every project (user settings) |
+| `excalidraw-diagram` | Draws Excalidraw diagrams, with a live preview server and a render check | [coleam00/excalidraw-diagram-skill](https://github.com/coleam00/excalidraw-diagram-skill) | `system-design`, `social-media` |
+
+What we changed in each, compared with the original:
+
+- **`watch`**
+  - Uses a local `whisper` program first and only asks for an API key when there is none (`SKILL.md`).
+  - The startup hook prints nothing unless `ffmpeg` or `yt-dlp` is missing. The original printed a status line into
+    every session, and on Windows a file-permission warning that could never be cleared.
+  - `commands/watch.md` is removed. It only called the skill, and it made `watch` show up twice.
+- **`excalidraw-diagram`**
+  - Live mode: `references/live_preview.py` is a two-way preview server (one port, every diagram), and `SKILL.md`
+    has the "Mike's setup: LIVE mode" section.
+  - Renders with the system Python, and the template pins Excalidraw 0.18.0.
+
+The first commits of this repo hold each original unchanged, so `git log -- plugins/<name>` shows every change of ours.
+
+## Switch a plugin on in a project
+
+In that project's `.claude/settings.json`:
+
+```json
+{
+  "enabledPlugins": {
+    "excalidraw-diagram@mike-tools": true
+  }
+}
+```
+
+It takes effect in the next session started in that project. To switch one on everywhere, put the same line in
+`~/.claude/settings.json`. `claude plugin list` shows what is on where you are.
+
+## Set it up on a new machine
+
+1. Clone this repo next to the other projects, as `C:\Users\mnede\Documents\Claude\claude-toolkit`.
+2. `claude plugin marketplace add "C:\Users\mnede\Documents\Claude\claude-toolkit"`
+3. `claude plugin install watch@mike-tools` and `claude plugin install excalidraw-diagram@mike-tools`
+4. Set which ones are on (see above).
+5. `watch` needs `ffmpeg`, `yt-dlp` and, for videos without captions, a `whisper` program.
+   `excalidraw-diagram` needs Python with `playwright` and its Chromium.
+
+## Add a tool
+
+1. `plugins/<name>/.claude-plugin/plugin.json` with `"defaultEnabled": false`.
+2. The skill as `plugins/<name>/SKILL.md` (one skill) or `plugins/<name>/skills/<skill>/SKILL.md` (several). Scripts go
+   beside it. A tool never assumes one project's folders: it takes its output folder as an input.
+3. One more entry in `.claude-plugin/marketplace.json`.
+4. `claude plugin validate .` and then `claude plugin install <name>@mike-tools`.
+5. State that must outlive a session (logins, registries) lives outside this repo.
+
+## Not here, on purpose
+
+- **Remotion** is a project the pipelines run, not something Claude loads. It gets its own repo.
+- **Anything only one project uses** stays in that project's `.claude/` folder.
+
+The plan this repo came from: `social-media/video-creation/todo/SHARED-TOOLKIT.md`.

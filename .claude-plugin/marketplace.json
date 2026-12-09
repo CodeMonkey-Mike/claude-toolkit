@@ -1,0 +1,23 @@
+{
+  "name": "mike-tools",
+  "metadata": {
+    "description": "Mike's shared Claude Code tools. One small plugin per tool, each off by default: a project switches on only what it uses."
+  },
+  "owner": {
+    "name": "CodeMonkey Mike"
+  },
+  "plugins": [
+    {
+      "name": "watch",
+      "description": "Watch a video (URL or local path): frames with ffmpeg, transcript from captions or Whisper.",
+      "source": "./plugins/watch",
+      "category": "productivity"
+    },
+    {
+      "name": "excalidraw-diagram",
+      "description": "Draw Excalidraw diagrams as JSON, with a live preview server and a render check.",
+      "source": "./plugins/excalidraw-diagram",
+      "category": "productivity"
+    }
+  ]
+}

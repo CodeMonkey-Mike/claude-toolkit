@@ -1,0 +1,12 @@
+{
+  "name": "excalidraw-diagram",
+  "version": "0.1.0-mike.1",
+  "description": "Create Excalidraw diagram JSON files that make visual arguments, with a two-way live preview server and a render check.",
+  "author": {
+    "name": "Cole Medin"
+  },
+  "homepage": "https://github.com/coleam00/excalidraw-diagram-skill",
+  "repository": "https://github.com/coleam00/excalidraw-diagram-skill",
+  "defaultEnabled": false,
+  "keywords": ["excalidraw", "diagram", "system-design", "architecture"]
+}

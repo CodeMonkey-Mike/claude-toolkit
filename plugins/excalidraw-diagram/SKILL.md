@@ -21,7 +21,7 @@ editing code with a dev server open. NOT for video assets.
   `http://127.0.0.1:8770/<topic>`. ONE server on ONE port serves every diagram (`http://127.0.0.1:8770/` lists them
   all) and reads the folder on each request, so a new diagram needs no restart. Never start a second server or port.
   Only if 8770 isn't responding (e.g. after a reboot), launch it DETACHED:
-  `python -I "C:/Users/mnede/.claude/skills/excalidraw-diagram/references/live_preview.py" "C:/Users/mnede/Documents/Claude/system-design" --port 8770`
+  `python -I "C:/Users/mnede/Documents/Claude/claude-toolkit/plugins/excalidraw-diagram/references/live_preview.py" "C:/Users/mnede/Documents/Claude/system-design" --port 8770`
   He opens it in VS Code via Ctrl+Shift+P -> "Simple Browser: Show" (or any browser). The canvas reloads within
   ~1 s of every file write and keeps his zoom/scroll. (The VS Code Excalidraw extension does NOT reload on external
   writes: it reads the file once at open. Don't send him there for live work.)
@@ -478,10 +478,11 @@ You cannot judge a diagram from JSON alone. After generating or editing the Exca
 ### How to Render
 
 ```bash
-python -I "C:/Users/mnede/.claude/skills/excalidraw-diagram/references/render_excalidraw.py" "<path-to-file.excalidraw>"
+python -I "C:/Users/mnede/Documents/Claude/claude-toolkit/plugins/excalidraw-diagram/references/render_excalidraw.py" "<path-to-file.excalidraw>"
 ```
 
-(Mike's machine: this skill is installed GLOBALLY at `~/.claude/skills/excalidraw-diagram`, and renders with the
+(Mike's machine: this skill lives in the shared toolkit, `C:/Users/mnede/Documents/Claude/claude-toolkit/plugins/excalidraw-diagram`
+(a plugin that a project switches on in its `.claude/settings.json`), and renders with the
 system Python, which already has Playwright 1.58 + its Chromium. No `uv`, no venv: C: is nearly full, do not download
 another Chromium. The template pins `@excalidraw/excalidraw@0.18.0` because esm.sh's unpinned latest 404s on a
 dependency (2026-11-02).)
@@ -535,7 +536,7 @@ The loop is done when:
 ### First-Time Setup
 Already done on Mike's machine (system Python has `playwright`). Upstream's generic instructions, for any other machine:
 ```bash
-cd .claude/skills/excalidraw-diagram/references
+cd <claude-toolkit>/plugins/excalidraw-diagram/references
 uv sync
 uv run playwright install chromium
 ```
