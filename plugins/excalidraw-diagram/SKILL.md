@@ -451,8 +451,13 @@ You cannot judge a diagram from JSON alone. After generating or editing the Exca
 ### How to Render
 
 ```bash
-cd .claude/skills/excalidraw-diagram/references && uv run python render_excalidraw.py <path-to-file.excalidraw>
+python -I "C:/Users/mnede/.claude/skills/excalidraw-diagram/references/render_excalidraw.py" "<path-to-file.excalidraw>"
 ```
+
+(Mike's machine: this skill is installed GLOBALLY at `~/.claude/skills/excalidraw-diagram`, and renders with the
+system Python, which already has Playwright 1.58 + its Chromium. No `uv`, no venv: C: is nearly full, do not download
+another Chromium. The template pins `@excalidraw/excalidraw@0.18.0` because esm.sh's unpinned latest 404s on a
+dependency (2026-11-02).)
 
 This outputs a PNG next to the `.excalidraw` file. Then use the **Read tool** on the PNG to actually view it.
 
@@ -501,7 +506,7 @@ The loop is done when:
 - You'd be comfortable showing it to someone without caveats
 
 ### First-Time Setup
-If the render script hasn't been set up yet:
+Already done on Mike's machine (system Python has `playwright`). Upstream's generic instructions, for any other machine:
 ```bash
 cd .claude/skills/excalidraw-diagram/references
 uv sync
