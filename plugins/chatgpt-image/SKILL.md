@@ -81,10 +81,11 @@ batch and every longform video since August 2026 has made its images with them.
   drags the style of earlier images into new ones.
 - **Registered at birth.** Right after the first prompt of a fresh chat is sent, `chat_pool.confirm_and_register`
   reads the chat's real id from ChatGPT's backend API, renames the chat `b-roll: <purpose>` (a purpose with "broll" in
-  it) or `social: <purpose>` (every other purpose), checks the rename stuck, and records it.
+  it) or `social: <purpose>` (every other purpose), checks the rename stuck, and records it. A rename that cannot be
+  verified is still recorded (`title_unverified`), so the pool keeps track of the chat.
 - **That name is the deletion gate.** `chat_delete.py` deletes a chat only if its LIVE title starts with `b-roll` or
   `social`, and only counts a delete once the API answers 404. A person's own chat can never be swept, even if the
-  registry is wrong.
+  registry is wrong. A chat the gate refuses goes on the registry's `title_gate_skipped` list, for Mike.
 - **Nothing outlives a run.** At the end of every run (crash and Ctrl-C included) a chat born in the run with no image
   is retired, the retired list is deleted, and the run's time window is recorded in the registry (`runs`).
 - **Clean-up tools:**
@@ -95,7 +96,9 @@ batch and every longform video since August 2026 has made its images with them.
   - `reconcile_chats.py [--fix] [--since YYYY-MM-DD]` lists the whole account and reports DEAD, DRIFTED, ORPHAN (titled
     by us, unknown to the registry) and REVIEW (unregistered, created during one of our runs). `--fix` repairs the safe
     ones. REVIEW chats are never deleted without Mike's per-URL approval; their list is written to the project's
-    `review_dir`. A test that calls `run_reconcile(fix=True)` on the live account must pass `fix_ids=` (its own chats).
+    `review_dir`. Its counts are saved in the registry (`last_reconcile`), so `delete_chats.py --dry-run` shows them
+    without a browser. A test that calls `run_reconcile(fix=True)` on the live account must pass `fix_ids=` (its own
+    chats): with a scratch registry, every production chat looks like an orphan.
 - **Read-only diagnosis:** `list_chats_api.py` (every chat on the account), `probe_first_prompts.py --ids <file>` (the
   first prompts of given chats), `diag_chatgpt.py` (one prompt in a probe chat, every image URL logged, a screenshot
   to `%TEMP%\chatgpt-diag\`).
