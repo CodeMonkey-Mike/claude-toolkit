@@ -17,9 +17,11 @@ editing code with a dev server open. NOT for video assets.
 
 - **Where diagrams live:** `C:\Users\mnede\Documents\Claude\system-design\<topic>\<topic>.excalidraw` (one folder per
   design), never inside a project repo unless Mike asks.
-- **Start of a diagram session:** create the file (even a one-element starter), then launch the live preview
-  DETACHED and give Mike the URL:
-  `python -I "C:/Users/mnede/.claude/skills/excalidraw-diagram/references/live_preview.py" "<file.excalidraw>" [--port 8770]`
+- **Start of a diagram session:** create the file (even a one-element starter), then give Mike
+  `http://127.0.0.1:8770/<topic>`. ONE server on ONE port serves every diagram (`http://127.0.0.1:8770/` lists them
+  all) and reads the folder on each request, so a new diagram needs no restart. Never start a second server or port.
+  Only if 8770 isn't responding (e.g. after a reboot), launch it DETACHED:
+  `python -I "C:/Users/mnede/.claude/skills/excalidraw-diagram/references/live_preview.py" "C:/Users/mnede/Documents/Claude/system-design" --port 8770`
   He opens it in VS Code via Ctrl+Shift+P -> "Simple Browser: Show" (or any browser). The canvas reloads within
   ~1 s of every file write and keeps his zoom/scroll. (The VS Code Excalidraw extension does NOT reload on external
   writes: it reads the file once at open. Don't send him there for live work.)
