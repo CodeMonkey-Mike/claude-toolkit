@@ -31,8 +31,19 @@ On non-zero exit, follow the table:
 | Exit | Meaning | Action |
 |------|---------|--------|
 | `2` | Missing binaries (`ffmpeg` / `ffprobe` / `yt-dlp`) | Run installer |
-| `3` | No Whisper API key | Run installer to scaffold `.env`, then ask user for a key |
-| `4` | Both missing | Run installer, then ask for a key |
+| `3` | No Whisper API key | **First check for a LOCAL whisper CLI (see below) — if present, use it and do NOT ask for a key.** Only if no local whisper exists: run installer to scaffold `.env`, then ask user for a key |
+| `4` | Both missing | Run installer; for transcription prefer local whisper, else ask for a key |
+
+> **⚡ LOCAL WHISPER FIRST — do NOT ask for an API key if a local whisper is installed.** `setup.py --check` only tests for `GROQ_API_KEY`/`OPENAI_API_KEY`; it does NOT detect a locally-installed `openai-whisper`. Before treating exit `3`/`4` as "needs a key", probe for a local CLI:
+> ```bash
+> where.exe whisper 2>/dev/null || which whisper 2>/dev/null   # CLI present?
+> ```
+> If a `whisper` (or `whisper.exe`) is found, transcribe **locally** and never prompt for a key:
+> 1. Frames: run `watch.py "<src>" --no-whisper --out-dir <DIR>` (gives frames; transcript will say "none available" — that's expected, you supply it below).
+> 2. Transcript: `whisper "<src>" --model small.en --language en --fp16 False --output_dir <DIR> --output_format srt` (`small.en` = good CPU speed/accuracy for English; use `medium.en`/`turbo` when accuracy matters and time allows). Run it in the background — an 8-9 min video takes a couple minutes on CPU.
+> 3. Read the frames + the generated `.srt`, align by `t=MM:SS`, and answer.
+>
+> This machine (Mike's) HAS a local `openai-whisper` at `C:\Users\mnede\AppData\Local\Programs\Python\Python312\Scripts\whisper.exe`. Default to the local path; the Groq/OpenAI API is only a fallback if no local whisper exists.
 
 The installer is idempotent — safe to re-run:
 
