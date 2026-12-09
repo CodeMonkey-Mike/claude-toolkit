@@ -158,7 +158,8 @@ def main():
         outdir = project_folders.folder("batch_render_assets", flag="--outdir",
                                         batch=args.batch)
     else:
-        outdir = gen_images.default_images_base() / gen_images.subdir_for(args.prefix)
+        outdir = project_folders.folder("images_base", flag="--outdir or --batch") \
+            / gen_images.subdir_for(args.prefix)
 
     raw = json.loads(Path(args.list).read_text(encoding="utf-8-sig"))
     items = normalize_items(raw, outdir, args.prefix)

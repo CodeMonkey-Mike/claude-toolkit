@@ -64,6 +64,11 @@ def _settings():
     f = settings_file()
     if f not in _loaded:
         if f is None:
+            # Said once, so a run from outside the project is never silently weaker: no reference
+            # folders are checked, relative items resolve from here, no shared-assets guard.
+            print(f"  [chatgpt-image] no .claude/{FILE_NAME} found from {Path.cwd()} (and {ENV} is not "
+                  "set): no project folders, so only the paths on the command line are used. Run from "
+                  "inside the project to use its folders.")
             _loaded[f] = (None, {})
         else:
             data = json.loads(f.read_text(encoding="utf-8-sig"))

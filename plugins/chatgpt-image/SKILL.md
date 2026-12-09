@@ -118,7 +118,10 @@ variable). Every key is optional, and a relative path is relative to the project
 | `batches_file` | `delete_chats.py`: deletes the chats of completed or archived batches | `batches.json` |
 | `review_dir` | `reconcile_chats.py`: its list of chats for Mike to review | `repurpose/output` |
 
-A project with no file still makes images: it passes `--images-base`, `--outdir` or `--output`.
+**Run the tools from inside the project** (or set `CHATGPT_IMAGE_SETTINGS`). From any other folder they find no
+settings and say so; then only the paths on the command line count: no reference folder is checked, a relative
+`file` item resolves from the current folder, and nothing guards the shared assets tree. A project with no file still
+makes images that way: it passes `--images-base`, `--outdir` or `--output`.
 
 ## Switch it on in a project
 

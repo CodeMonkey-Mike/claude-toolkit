@@ -73,14 +73,32 @@ def _now_iso_z() -> str:
                    .replace("+00:00", "Z")
 
 
+_warned = set()
+
+
+def _warn_once(key, msg):
+    if key not in _warned:
+        _warned.add(key)
+        print(msg)
+
+
 def load(reg_path: Path = None) -> dict:
     p = Path(reg_path) if reg_path else REG
+    if reg_path is None and not p.exists():
+        # Loud, not silent (2026-12-09): the registry moved out of the social-media repo, and a
+        # missing one reads as empty, which forgets every chat it listed.
+        _warn_once("missing", f"  [chat-pool] no chat registry at {p}: starting an EMPTY one. If this "
+                              "machine already has one (it was in the social-media repo root until "
+                              "2026-12-09), copy it here first, or the chats it lists are forgotten.")
     try:
         d = json.loads(p.read_text(encoding="utf-8"))
         d.setdefault("chats", [])
         d.setdefault("retired", [])
         return d
-    except Exception:
+    except Exception as e:
+        if p.exists():
+            _warn_once("unreadable", f"  [chat-pool] WARNING: could not read the chat registry {p} "
+                                     f"({str(e).splitlines()[0][:80]}): treating it as empty")
         return {"cap": 25, "chats": [], "retired": []}
 
 
