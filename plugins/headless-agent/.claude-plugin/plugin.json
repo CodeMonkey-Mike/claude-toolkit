@@ -1,0 +1,10 @@
+{
+  "name": "headless-agent",
+  "version": "1.0.0",
+  "description": "Python code that starts a Claude Code agent headless (claude -p --agent), with the retry on an overloaded API and the switch to Opus when the Fable allowance is out. Pipelines import it; nothing to switch on.",
+  "author": {
+    "name": "CodeMonkey Mike"
+  },
+  "defaultEnabled": false,
+  "keywords": ["headless", "agents", "claude-cli", "retry", "fallback", "pipelines"]
+}

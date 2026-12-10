@@ -21,6 +21,8 @@ here runs the same file Claude does.
 | `excalidraw-diagram` | Draws Excalidraw diagrams, with a live preview server and a render check | [coleam00/excalidraw-diagram-skill](https://github.com/coleam00/excalidraw-diagram-skill) | `system-design`, `social-media` |
 | `chatgpt-image` | Makes images with ChatGPT in the logged-in `chatgpt-profile` Chrome, through a chat pool that registers, reuses and deletes every chat | `social-media/repurpose/` (Mike's own, moved 2026-12-09) | `social-media` |
 | `harness-check` | Keeps what a project loads into every session small: each agent's description at most 200 characters, a size limit on every `CLAUDE.md`, a warning when the memory index grows. A hook checks the file the moment a session writes it; the same script runs at commit. **No skill**, so it adds nothing to the context | Mike's own (2026-12-09), from `workflow-enhancements/trim-the-harness.md` | `social-media`, `linkedin-automation` |
+| `higgsfield` | Three skills for Higgsfield: `higgsfield-generate` (images and videos through the `higgsfield` CLI), `higgsfield-soul-id` (a face model for identity-faithful generations) and `higgsfield-voice` (voice tracks from the Audio page, driven in a logged-in Chrome because it has no API) | Higgsfield's own skills for its CLI (version 0.3.0) and Mike's voice skill, all moved from `social-media/video-creation/skills/` on 2026-12-09 | `social-media` |
+| `headless-agent` | Python code that starts a Claude Code agent headless (`claude -p --agent`): the real `claude.exe`, a clean environment, one retry when the API is overloaded, one rerun on Opus when the Fable allowance is out. **No skill, hook or command**: pipelines import it | Mike's own: the three copies in social-media's two graphs and linkedin-automation's `find_jobs.py`, made one on 2026-12-09 | nothing to switch on: social-media and linkedin-automation import it |
 
 What we changed in each, compared with the original:
 
@@ -45,6 +47,17 @@ What we changed in each, compared with the original:
     same day, so every project runs the same one. Each project's limits are in its `.claude/harness-check.json`.
   - Details, the limits file and how to wire a commit hook: `plugins/harness-check/README.md`.
 
+- **`higgsfield`** (moved from social-media, not cloned)
+  - The voice scripts save their screenshots in the temp folder and run from any folder (in social-media they used
+    its `video-creation/cache/`).
+  - Shorter descriptions for the three skills, and Mike's Seedance 480p rule at the top of `higgsfield-generate`.
+  - Details: `plugins/higgsfield/README.md`.
+
+- **`headless-agent`** (made here from three copies)
+  - The three copies were the same code. The retry rules became one function, `run_with_fallbacks()`, which each
+    pipeline calls with its own way of running the agent once (its log, its heartbeat, where a long prompt goes).
+  - Details and the reason for each rule: `plugins/headless-agent/README.md`.
+
 The first commits of this repo hold each original unchanged, so `git log -- plugins/<name>` shows every change of ours.
 
 ## Switch a plugin on in a project
@@ -67,12 +80,14 @@ It takes effect in the next session started in that project. To switch one on ev
 1. Clone this repo next to the other projects, as `C:\Users\mnede\Documents\Claude\claude-toolkit`.
 2. `claude plugin marketplace add "C:\Users\mnede\Documents\Claude\claude-toolkit"`
 3. `claude plugin install <name>@mike-tools` for each plugin (`watch`, `excalidraw-diagram`, `chatgpt-image`,
-   `harness-check`)
+   `harness-check`, `higgsfield`)
 4. Set which ones are on (see above).
 5. `watch` needs `ffmpeg`, `yt-dlp` and, for videos without captions, a `whisper` program.
    `excalidraw-diagram` needs Python with `playwright` and its Chromium. `chatgpt-image` needs Python with
    `playwright`, Chrome, and one login: `python plugins/chatgpt-image/scripts/setup_chatgpt.py`. `harness-check`
-   needs only Python, as `python` on the PATH.
+   needs only Python, as `python` on the PATH. `higgsfield` needs the `higgsfield` CLI and its login, and for the
+   voice skill Python with `playwright` and the logged-in `hfbot-profile` Chrome (`plugins/higgsfield/README.md`).
+   `headless-agent` is never installed or switched on: code imports it from this folder.
 
 ## Add a tool
 
