@@ -14,7 +14,7 @@ import os
 import re
 import sys
 
-from _cdp import cache_path, connect, run, shot, uniq
+from _cdp import connect, run, shot, shot_path, uniq
 
 
 def main():
@@ -38,7 +38,7 @@ def main():
         target = pop or page
         print("popup?", bool(pop), "url:", target.url)
         try:
-            target.screenshot(path=str(cache_path("higgsfield-voice", "shots", "_login2.png")))
+            target.screenshot(path=str(shot_path("_login2.png")))
         except Exception:
             pass
         try:

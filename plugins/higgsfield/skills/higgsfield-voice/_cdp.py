@@ -14,13 +14,15 @@ Leaving the `with` block only DISCONNECTS from Chrome; the window and its tabs s
 """
 import os
 import sys
+import tempfile
 from contextlib import contextmanager
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # video-creation/skills/
-from cache_path import cache_path  # noqa: E402  shared tool cache: video-creation/cache/<tool>/
+# Where the probes' screenshots go: HF_SHOTS_DIR, else <temp>/higgsfield-voice/shots. Never a project folder: this
+# skill moved from social-media (whose video-creation/cache/ held them) into the claude-toolkit repo on 2026-12-09.
+SHOTS_DIR = Path(os.environ.get("HF_SHOTS_DIR") or Path(tempfile.gettempdir()) / "higgsfield-voice" / "shots")
 
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -81,9 +83,15 @@ def connect():
             browser.close()  # a CDP attach: this disconnects, it does not close Chrome
 
 
+def shot_path(name):
+    """SHOTS_DIR/<name>, with the folder created."""
+    SHOTS_DIR.mkdir(parents=True, exist_ok=True)
+    return SHOTS_DIR / name
+
+
 def shot(page, name, **kw):
-    """Screenshot into video-creation/cache/higgsfield-voice/shots/<name>."""
-    path = cache_path("higgsfield-voice", "shots", name)
+    """Screenshot into SHOTS_DIR/<name>."""
+    path = shot_path(name)
     page.screenshot(path=str(path), **kw)
     return path
 

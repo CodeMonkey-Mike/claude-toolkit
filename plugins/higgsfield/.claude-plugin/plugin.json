@@ -1,0 +1,10 @@
+{
+  "name": "higgsfield",
+  "version": "1.0.0",
+  "description": "Higgsfield image, video and voice generation: the CLI skills (generate, Soul ID) and a voice skill that drives the Audio page in a logged-in Chrome, because the voice feature has no API.",
+  "author": {
+    "name": "CodeMonkey Mike"
+  },
+  "defaultEnabled": false,
+  "keywords": ["higgsfield", "image-generation", "video-generation", "seedance", "soul-id", "voice", "tts", "playwright"]
+}

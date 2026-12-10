@@ -1,27 +1,7 @@
 ---
 version: 0.3.0
 name: higgsfield-generate
-description: |
-  Generate images/videos via Higgsfield AI. Default: GPT
-  Image 2 for images/design/text, Seedance 2.0 for video,
-  Nano Banana 2/Pro for character/reference image work,
-  Marketing Studio for ads with avatars/products/hooks,
-  settings, plus Soul V2/Cinema/Cast/Location and Kling
-  3.0. Use when: "generate an image", "make a video",
-  "animate this photo", "image-to-video",
-  "edit/stylize/remix this image", "produce a clip",
-  "create an ad", "make a UGC video", "product demo",
-  "unboxing", "brand video", "presenter video",
-  "import product from URL", "create avatar for ad",
-  or "analyze video virality". Supports image-to-image,
-  image-to-video, references, job/upload IDs, and
-  Marketing Studio. Chain with higgsfield-soul-id for
-  face/identity consistency. Virality Predictor
-  (`brain_activity`) analyzes video virality: hook strength,
-  attention, retention, distraction risk, and creative
-  score. NOT for: Soul Character training (use
-  higgsfield-soul-id), product photoshoots, marketplace
-  listing cards, text/chat/TTS tasks.
+description: Generate images and videos with the Higgsfield CLI (GPT Image 2, Seedance 2.0, Nano Banana 2/Pro, Soul, Kling 3.0, Marketing Studio ads), or score a finished video with Virality Predictor. Not for Soul training (higgsfield-soul-id) or voice (higgsfield-voice).
 argument-hint: "[prompt-or-analysis-request] [--model <name>] [--image|--video <path-or-id>]"
 allowed-tools: Bash
 ---
@@ -29,6 +9,13 @@ allowed-tools: Bash
 # Higgsfield Generate
 
 Submit jobs to any Higgsfield model. Wraps the `higgsfield` CLI. Covers generic image/video gen, Marketing Studio (branded ads, avatars, products, hooks, settings), and, secondarily, Virality Predictor video scoring.
+
+## Mike's rules (they win over everything below, UX rule 5 included)
+
+- **Seedance video is 480p, always.** Every `seedance_2_0` job passes `--resolution 480p`: image-to-video,
+  talking-head, lip-sync, and every test or throwaway. Never 720p or 1080p. 480p costs 33 credits, 720p 49, 1080p 99,
+  and Remotion upscales 480p to 1080x1920 for free; 720p tests drained most of a balance on 2026-06-15. If one
+  finished clip truly needs more detail, stop and get Mike's OK first. (The full rule: social-media's root `CLAUDE.md`.)
 
 ## Step 0 — Bootstrap
 

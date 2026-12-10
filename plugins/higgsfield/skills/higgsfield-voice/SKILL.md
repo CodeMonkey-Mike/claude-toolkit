@@ -1,21 +1,24 @@
 ---
 name: higgsfield-voice
-description: Generate an accented persona voice track on Higgsfield's Audio / Seed Speech tab by driving the web UI with Playwright over CDP. Higgsfield has NO voice API, so this is browser automation, not a CLI call. Use for Yuli y Ana persona voice capture (the accented clone track that the video is later lip-synced to).
+description: Generate a voice track on Higgsfield's Audio page (Seed Speech, ElevenLabs v3, the custom clones MIKE-CLONE, ana-2 and yuli-1) by driving the logged-in web UI with Playwright over CDP. Higgsfield has no voice API.
 ---
 
 # Higgsfield Voice (UI-driven via Playwright/CDP)
 
 **Why this exists:** Higgsfield has **no voice/TTS API** — the Audio tab is UI-only (confirmed via their
-Discord; see memory `higgsfield-cli-setup`). So to generate a voice track we drive the live web UI with
+Discord; social-media memory `higgsfield-cli-setup`). So to generate a voice track we drive the live web UI with
 Playwright over a CDP-attached Chrome. This is a different mechanism from the CLI skills
 `higgsfield-generate` / `higgsfield-soul-id` (which DO use the API), hence its own skill.
 
 **Where it fits in the persona pipeline:** generate the **accented clone voice track FIRST**, then lip-sync
 the Seedance video to it via `--audio` (NEVER use Seedance's baked image-to-video audio — no accent control;
-memory `project_yuli_ana_voice_pipeline`, and the `ANA-SPEC.md` / `YULI-SPEC.md` production routes). This
+social-media memory `project_yuli_ana_voice_pipeline`, and its `ANA-SPEC.md` / `YULI-SPEC.md` production routes). This
 skill produces that track.
 
-## Files in this skill (Python since 2026-11-23; run each as `python <file>` from this folder)
+## Files in this skill (Python since 2026-11-23)
+Run each by its full path, from any folder: `python "<this skill's folder>/<file>"` (each finds `_cdp.py`
+beside itself). In the claude-toolkit repo since 2026-12-09 (it was social-media's `video-creation/skills/`).
+Screenshots go to `%TEMP%\higgsfield-voice\shots\` (`HF_SHOTS_DIR` names another folder), never a project.
 - `_cdp.py` — shared CDP connect helper + the page snippets the scripts share. Uses the Python `playwright`
   package (no Node). Connects to `http://localhost:9333` (override with `HF_CDP`).
 - `_click.py` — navigate to a URL or click a control by text, then dump the on-page controls + screenshot
@@ -116,7 +119,7 @@ order (sync-safe). Re-roll only the chunk that hallucinated, not the whole track
    download button). Save into the project's `audio/` folder.
 
 ## Output
-An `.mp3` voice track in the consuming project (e.g. `yuli-y-ana/video1-crypto/audio/`).
+An `.mp3` voice track in the consuming project (social-media example: `video-creation/yuli-y-ana/video1-crypto/audio/`).
 Then lip-sync the Seedance clip to it (`seedance_2_0 --audio <track>` + a MINIMAL prompt — a verbose prompt
 makes Seedance ignore `--audio` and invent its own speech; see `YULI-SPEC.md` Production route).
 
@@ -195,6 +198,6 @@ contenteditable + the optional Voice-details textarea, clicks Generate, then wai
   account as "Signed out", so `_login_google.py` cannot finish the sign-in (it never types a password).
 
 ## Notes
-- Voice clone references Mike provided live in `yuli-y-ana/voice-samples/` (short, ~10%
+- Voice clone references Mike provided live in social-media's `video-creation/yuli-y-ana/voice-samples/` (short, ~10%
   music bed).
-- Do NOT generate Higgsfield voice without Mike's OK — it spends credits (root `CLAUDE.md` cost rule).
+- Do NOT generate Higgsfield voice without Mike's OK — it spends credits (social-media's root `CLAUDE.md` cost rule).
