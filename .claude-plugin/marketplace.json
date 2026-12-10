@@ -30,6 +30,12 @@
       "description": "Keep what a project loads into every session small: limits on agent descriptions and CLAUDE.md, checked on write and at commit.",
       "source": "./plugins/harness-check",
       "category": "productivity"
+    },
+    {
+      "name": "headless-agent",
+      "description": "Python code that starts a Claude Code agent headless, with the retry on an overloaded API and the switch to Opus when the Fable allowance is out. Pipelines import it; nothing to switch on.",
+      "source": "./plugins/headless-agent",
+      "category": "productivity"
     }
   ]
 }
