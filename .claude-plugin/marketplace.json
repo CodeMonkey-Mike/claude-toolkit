@@ -24,6 +24,12 @@
       "description": "Make images with ChatGPT through one shared Chrome profile and a chat pool that cleans up after itself.",
       "source": "./plugins/chatgpt-image",
       "category": "productivity"
+    },
+    {
+      "name": "harness-check",
+      "description": "Keep what a project loads into every session small: limits on agent descriptions and CLAUDE.md, checked on write and at commit.",
+      "source": "./plugins/harness-check",
+      "category": "productivity"
     }
   ]
 }

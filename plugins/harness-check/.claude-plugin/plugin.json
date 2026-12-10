@@ -1,0 +1,10 @@
+{
+  "name": "harness-check",
+  "version": "1.0.0",
+  "description": "Keeps what a project loads into every session small: a limit on each agent's description and on CLAUDE.md, checked when the file is written and at commit. No skill, so it adds nothing to the context.",
+  "author": {
+    "name": "CodeMonkey Mike"
+  },
+  "defaultEnabled": false,
+  "keywords": ["harness", "context", "tokens", "agents", "claude-md", "lint", "hook"]
+}

@@ -20,6 +20,7 @@ here runs the same file Claude does.
 | `watch` | `/watch <url or file>`: downloads a video, pulls frames and a transcript, answers questions about it | [bradautomates/claude-video](https://github.com/bradautomates/claude-video) v0.1.3 (MIT) | every project (user settings) |
 | `excalidraw-diagram` | Draws Excalidraw diagrams, with a live preview server and a render check | [coleam00/excalidraw-diagram-skill](https://github.com/coleam00/excalidraw-diagram-skill) | `system-design`, `social-media` |
 | `chatgpt-image` | Makes images with ChatGPT in the logged-in `chatgpt-profile` Chrome, through a chat pool that registers, reuses and deletes every chat | `social-media/repurpose/` (Mike's own, moved 2026-12-09) | `social-media` |
+| `harness-check` | Keeps what a project loads into every session small: each agent's description at most 200 characters, a size limit on every `CLAUDE.md`, a warning when the memory index grows. A hook checks the file the moment a session writes it; the same script runs at commit. **No skill**, so it adds nothing to the context | Mike's own (2026-12-09), from `workflow-enhancements/trim-the-harness.md` | `social-media`, `linkedin-automation` |
 
 What we changed in each, compared with the original:
 
@@ -38,6 +39,11 @@ What we changed in each, compared with the original:
   - The chat registry and the Chrome profile are machine-wide, under `%LOCALAPPDATA%\Google\Chrome\` (the registry
     was a file in the social-media repo).
   - The lint scans the folder it is given (`--root`).
+
+- **`harness-check`** (written here, not cloned)
+  - The agent-description check began as `social-media/scripts/check-agent-descriptions.py` and moved here the
+    same day, so every project runs the same one. Each project's limits are in its `.claude/harness-check.json`.
+  - Details, the limits file and how to wire a commit hook: `plugins/harness-check/README.md`.
 
 The first commits of this repo hold each original unchanged, so `git log -- plugins/<name>` shows every change of ours.
 
@@ -60,17 +66,20 @@ It takes effect in the next session started in that project. To switch one on ev
 
 1. Clone this repo next to the other projects, as `C:\Users\mnede\Documents\Claude\claude-toolkit`.
 2. `claude plugin marketplace add "C:\Users\mnede\Documents\Claude\claude-toolkit"`
-3. `claude plugin install <name>@mike-tools` for each plugin (`watch`, `excalidraw-diagram`, `chatgpt-image`)
+3. `claude plugin install <name>@mike-tools` for each plugin (`watch`, `excalidraw-diagram`, `chatgpt-image`,
+   `harness-check`)
 4. Set which ones are on (see above).
 5. `watch` needs `ffmpeg`, `yt-dlp` and, for videos without captions, a `whisper` program.
    `excalidraw-diagram` needs Python with `playwright` and its Chromium. `chatgpt-image` needs Python with
-   `playwright`, Chrome, and one login: `python plugins/chatgpt-image/scripts/setup_chatgpt.py`.
+   `playwright`, Chrome, and one login: `python plugins/chatgpt-image/scripts/setup_chatgpt.py`. `harness-check`
+   needs only Python, as `python` on the PATH.
 
 ## Add a tool
 
 1. `plugins/<name>/.claude-plugin/plugin.json` with `"defaultEnabled": false`.
 2. The skill as `plugins/<name>/SKILL.md` (one skill) or `plugins/<name>/skills/<skill>/SKILL.md` (several). Scripts go
-   beside it. A tool never assumes one project's folders: it takes its output folder as an input.
+   beside it. A tool never assumes one project's folders: it takes its output folder as an input. A plugin does
+   not need a skill: `harness-check` is a hook (`hooks/hooks.json`) and a script, and costs no context.
 3. One more entry in `.claude-plugin/marketplace.json`.
 4. `claude plugin validate .` and then `claude plugin install <name>@mike-tools`.
 5. State that must outlive a session (logins, registries) lives outside this repo.
