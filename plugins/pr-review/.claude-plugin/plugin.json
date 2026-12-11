@@ -1,0 +1,10 @@
+{
+  "name": "pr-review",
+  "version": "1.0.0",
+  "description": "The claude[bot] second review on pull requests: the workflow template, a script that saves the bot's token to one or more repos without ever showing it, and a script that tests the token. Nothing to switch on.",
+  "author": {
+    "name": "CodeMonkey Mike"
+  },
+  "defaultEnabled": false,
+  "keywords": ["pull-request", "review", "github-actions", "claude-bot", "token"]
+}

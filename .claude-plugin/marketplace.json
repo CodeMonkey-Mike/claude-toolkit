@@ -54,6 +54,12 @@
       "description": "A small crew for one order: a chef that plans tickets and never edits code, cooks that build each ticket in their own worktree, and a taster that checks every branch. Each repo supplies .claude/kitchen.md.",
       "source": "./plugins/kitchen",
       "category": "productivity"
+    },
+    {
+      "name": "pr-review",
+      "description": "The claude[bot] second review on pull requests: the workflow template, a script that saves the bot's token to one or more repos without ever showing it, and a script that tests the token. Nothing to switch on.",
+      "source": "./plugins/pr-review",
+      "category": "productivity"
     }
   ]
 }
