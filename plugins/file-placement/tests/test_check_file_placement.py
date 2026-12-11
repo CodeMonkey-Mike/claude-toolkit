@@ -620,3 +620,10 @@ def test_the_commit_check_lists_its_orphans_in_the_same_order_every_run(repo):
     out = outs.pop()
     assert out.index("zz_a_tool.py") < out.index("zz_b_tool.py") < out.index("zz_c_tool.py")
 
+
+def test_a_commit_that_edits_a_doc_to_name_a_missing_script_is_blocked(repo):
+    """The edit, not a new file: the commit check used to read only the files a commit adds."""
+    put(repo, "CLAUDE.md", "Run `python scripts/zz_tool.py` for the thing.\nThen `python scripts/zz_not_there.py`.\n")
+    git(repo, "add", "CLAUDE.md")
+    code, out = run(repo, "--staged")
+    assert code == 1 and "CLAUDE.md:2  (names scripts/zz_not_there.py (line 2), which doesn't exist)" in out

@@ -975,7 +975,10 @@ def main() -> int:
         staged = [p for p in out.split("\0") if p]
         found = check_paths(ctx, staged, enforced)
         if "dead-pointer" in enforced:
-            found += staged_dead_pointers(ctx, staged)
+            # every file the commit writes, edits included: with only the added ones (the placement rules' list), an
+            # edit that named a missing script passed every commit (Phase E to H; found 2026-12-10)
+            out = ctx.git("diff", "--cached", "--name-only", "--diff-filter=ACMR", "-z").stdout
+            found += staged_dead_pointers(ctx, [p for p in out.split("\0") if p])
         if "orphan-script" in enforced:
             made, older = staged_orphans(ctx)
             found += made
