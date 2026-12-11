@@ -44,7 +44,9 @@ timeline. The chef has no Write tool; this script is how it writes. Usage: the s
    and switch the plugin on in `.claude/settings.json` (`"enabledPlugins": {"kitchen@mike-tools": true}`). The
    kitchen file's **Worktree setup** line says what a fresh worktree needs before the checks can run (installed
    packages, for a Node repo).
-3. Write an order (`templates/order.md`), start `claude --agent chef` in the repo, and give it the order's path.
+3. On GitHub, switch on "Automatically delete head branches", so a merged ticket's branch goes away by itself:
+   `gh api -X PATCH repos/<owner>/<repo> -F delete_branch_on_merge=true`.
+4. Write an order (`templates/order.md`), start `claude --agent chef` in the repo, and give it the order's path.
 
 Unattended (no one at the keyboard), the same run is headless:
 `claude -p --agent chef --dangerously-skip-permissions "Run the order <path>"`. The cooks and tasters run in the
@@ -57,6 +59,7 @@ worked.)
 | Date | Repo | Order | Tickets | Merged | Taster fails | Review rounds | Wall clock |
 |---|---|---|---|---|---|---|---|
 | 2026-12-11 | social-media | S1: five graders, each seen failing once (PRs #15 to #19) | 5 | 5 | 0 | 0 (all approved on the first review) | 17 min |
+| 2026-12-11 | claude-toolkit | T0: smoke test, the README names where the kitchen is on (PR #11) | 1 | 1 | 0 | 0 | 14 min |
 
 What the first order taught (fixed in 0.1.1 and 0.1.2):
 
@@ -66,6 +69,16 @@ What the first order taught (fixed in 0.1.1 and 0.1.2):
 - An agent's shell may lack `gh` on its PATH: a repo's kitchen file gives the full path.
 - The chef caught a cook's report that didn't match its code, and noted two problems outside its tickets
   without fixing them; one was a real race in social-media's run queue (fixed in social-media PR #20).
+
+What the toolkit's own smoke test taught (2026-12-11, fixed in 0.1.4):
+
+- **The chef missed the bot's approval for six minutes.** gh now writes a hint to stderr ("use `gh event listen`
+  instead of polling"). The chef read stderr with the answer, so its match on APPROVED never hit, and it merged only
+  when its wait ran out. The chef now parses standard output only, and the kitchen files' review commands end in
+  `2>/dev/null`.
+- **The merged branch stayed on GitHub.** The toolkit's repo, unlike social-media's, didn't delete head branches.
+  Switching it on is now a setup step, and the chef deletes a merged branch that is still there.
+- **A bare `sleep` command may be refused,** while `sleep` inside a loop runs. The chef now waits with a loop.
 
 Found while planning the next three repos (2026-12-11, fixed in 0.1.3):
 

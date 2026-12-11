@@ -49,7 +49,8 @@ here 2026-12-11, kitchen rollout Phase 1). Each agent reads this file before it 
   - The body goes on stdin (a heredoc), so no file is written: the chef has no Write tool.
   - The body's last line is `🤖 Generated with [Claude Code](https://claude.com/claude-code)`.
 - **Reviews:** `claude[bot]` reviews every PR by itself, in about 3 to 10 minutes. Read the verdict with
-  `gh pr view <n> --repo CodeMonkey-Mike/claude-toolkit --json reviews --jq '.reviews[-1] | "\(.state) \(.body)"'`.
+  `gh pr view <n> --repo CodeMonkey-Mike/claude-toolkit --json reviews --jq '.reviews[-1] | "\(.state) \(.body)"' 2>/dev/null`
+  (gh writes hints to stderr; keep them out of the answer).
   Its last review is APPROVED or CHANGES_REQUESTED.
 - **Findings:** `gh api repos/CodeMonkey-Mike/claude-toolkit/pulls/<n>/comments`
 - **Reply in a thread:** `gh api repos/CodeMonkey-Mike/claude-toolkit/pulls/<n>/comments/<id>/replies -f body="..."`
