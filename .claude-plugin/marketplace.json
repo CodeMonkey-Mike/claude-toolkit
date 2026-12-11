@@ -32,6 +32,12 @@
       "category": "productivity"
     },
     {
+      "name": "file-placement",
+      "description": "Keep every file where the repo's rules say it belongs: one rules file per repo, checked at the end of every turn and at commit.",
+      "source": "./plugins/file-placement",
+      "category": "productivity"
+    },
+    {
       "name": "headless-agent",
       "description": "Python code that starts a Claude Code agent headless, with the retry on an overloaded API and the switch to Opus when the Fable allowance is out. Pipelines import it; nothing to switch on.",
       "source": "./plugins/headless-agent",

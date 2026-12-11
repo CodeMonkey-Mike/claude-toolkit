@@ -1,0 +1,59 @@
+{
+  "about": "Where files may live in this repo, read by the file-placement plugin's check (claude-toolkit). Copy this file to <repo>/.claude/file-placement.json, edit it for the repo, run the full check (python <toolkit>/plugins/file-placement/scripts/check_file_placement.py), fix what it lists, then switch each rule to enforce. A rule the repo has no use for: off. Change it only with the repo owner's OK.",
+
+  "modes_about": "enforce = blocks a commit and is reported at the end of every Claude turn (dead-pointer and orphan-script at commit only). report = listed by a full scan; never blocks. off = never runs; settings only that rule reads may be left out.",
+  "modes": {
+    "root": "enforce",
+    "moved-out": "off",
+    "path-bug": "enforce",
+    "skills": "enforce",
+    "area-top": "off",
+    "log-place": "enforce",
+    "temp-folder": "enforce",
+    "library": "off",
+    "orphan-script": "report",
+    "dead-pointer": "report"
+  },
+
+  "root_allowed_about": "Rule root: what may sit in the repo root. Add the repo's own top-level folders and config files.",
+  "root_allowed": [
+    ".claude", ".git", ".gitattributes", ".github", ".githooks", ".gitignore",
+    "CLAUDE.md", "README.md", "docs", "scripts", "src", "tests", "tmp"
+  ],
+
+  "skills": {
+    "about": "Rule skills: a skills/ folder holds code and docs only, no media, logs or working folders. allow = paths where an exception is on purpose.",
+    "allow": [],
+    "artifact_ext": [".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".mp4", ".mov", ".webm", ".mkv", ".mp3", ".wav",
+                     ".flac", ".m4a", ".aac", ".pdf", ".log", ".tmp"],
+    "work_dirs": ["_previews", "_recon", "_debug", "shots", "downloads", "recon"]
+  },
+
+  "logs": {
+    "about": "Rule log-place: a log lives with the run it describes. Besides project folders and temp folders, logs may live here. Git never tracks a log.",
+    "allowed": []
+  },
+
+  "temp": {
+    "about": "Rule temp-folder: throwaway output goes in ONE temp folder git ignores: the root's tmp/ here (also_allowed), or each area's folder (folder, per_area) when the repo has areas. names = folder names that mean temp or debug output.",
+    "folder": "tmp",
+    "per_area": {},
+    "names": ["tmp", "temp", "tmp-*", "tmp_*", "_tmp*", "temp-*", "temp_*", "*-debug", "*_debug", "debug"],
+    "also_allowed": ["tmp/**"]
+  },
+
+  "scripts": {
+    "about": "Rules orphan-script and dead-pointer: every script is used (imported, called, or named by a doc, agent or config) or listed as an entry point; no file names a script that doesn't exist. history = files whose mentions are records, not uses.",
+    "ext": [".py", ".bat", ".cmd", ".ps1", ".sh"],
+    "not_orphans": ["**/__init__.py", "**/__main__.py", "**/conftest.py", "**/test_*.py", "**/*_test.py"],
+    "entry_points": [],
+    "history": ["**/*.log", "**/*.jsonl"],
+    "no_pointer_check": ["**/conftest.py", "**/test_*.py", "**/*_test.py"],
+    "pointer_ignore": ["**/foo.*", "**/bar.*", "**/example.*"],
+    "max_text_bytes": 2000000,
+    "sibling_repos": []
+  },
+
+  "prune_paths_about": "Folders no rule looks inside (installed packages, build output, worktrees).",
+  "prune_paths": ["node_modules/**", ".venv/**", ".next/**", "dist/**", "build/**", ".claude/worktrees/**"]
+}

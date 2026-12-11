@@ -1,0 +1,10 @@
+{
+  "name": "file-placement",
+  "version": "1.0.0",
+  "description": "Keeps every file where the repo's rules say it belongs: no stray files in the root, no code at the top of an area, no logs or temp folders out of place, no orphan scripts, no doc naming a script that doesn't exist. Checked at the end of every turn and at commit. No skill, so it adds nothing to the context.",
+  "author": {
+    "name": "CodeMonkey Mike"
+  },
+  "defaultEnabled": false,
+  "keywords": ["files", "folders", "orphans", "structure", "lint", "hook"]
+}
