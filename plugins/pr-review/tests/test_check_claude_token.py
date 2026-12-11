@@ -10,15 +10,20 @@ fake were missed. Run: python -m pytest -p no:cacheprovider plugins/pr-review/te
 """
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
 HERE = Path(__file__).resolve().parent
 CHECK_TOKEN = HERE.parent / "scripts" / "check-claude-token.sh"
+TOOLKIT = HERE.parents[2]
+FILE_CHECK = TOOLKIT / "plugins" / "file-placement" / "scripts" / "check_file_placement.py"
+RULES_TEMPLATE = TOOLKIT / "plugins" / "file-placement" / "templates" / "file-placement.json"
 BRANCH = "ci/token-check"
 OURS = "Temporary token check (deleted after one run)"
 
@@ -217,6 +222,32 @@ def test_only_deletes_the_commit_it_pushed(repos: Repos) -> None:
     assert repos.on_origin(), "a branch someone else pushed to was deleted"
     assert "isn't this run's" in result.stderr
     assert not repos.local_branch()
+
+
+def test_the_test_commit_passes_a_repos_file_check(repos: Repos) -> None:
+    # The first real run (2026-12-11) was blocked in cryptorich-web: its commit hook runs the toolkit's file-placement
+    # check, whose dead-pointer rule refuses a file naming a script the repo doesn't have, and the workflow's comment
+    # named check-claude-token.sh. Same hook here, with the real check and only the rules that matter turned on.
+    rules = json.loads(RULES_TEMPLATE.read_text(encoding="utf-8"))
+    rules["modes"] = {mode: "off" for mode in rules["modes"]}
+    rules["modes"].update({"root": "enforce", "dead-pointer": "enforce"})
+    rules["root_allowed"] = [".claude", ".git", ".github", ".githooks", "README.md"]
+    (repos.local / ".claude").mkdir()
+    (repos.local / ".claude" / "file-placement.json").write_text(json.dumps(rules, indent=2), encoding="utf-8")
+    hooks = repos.local / ".githooks"
+    hooks.mkdir()
+    py = Path(sys.executable).as_posix()
+    (hooks / "pre-commit").write_text(f'#!/bin/sh\n"{py}" "{FILE_CHECK.as_posix()}" --staged || exit 1\n',
+                                      encoding="utf-8", newline="\n")
+    git("add", ".claude", ".githooks", cwd=repos.local)
+    git("commit", "-q", "-m", "file check, as in cryptorich-web", cwd=repos.local)
+    git("push", "-q", "origin", "main", cwd=repos.local)
+    git("config", "core.hooksPath", ".githooks", cwd=repos.local)
+
+    result = repos.run()
+    assert "the test commit failed" not in result.stderr, result.stdout + result.stderr
+    assert result.returncode == 0, result.stdout + result.stderr
+    repos.assert_nothing_left()
 
 
 def test_cleans_up_when_the_push_fails(repos: Repos) -> None:

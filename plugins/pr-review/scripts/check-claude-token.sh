@@ -181,11 +181,13 @@ check_one() {
   fi
   wt="$tmp/token-check" made_branch=1
   mkdir -p "$wt/.github/workflows"
+  # The workflow names no script file: a repo whose commit hook checks that every script a file names exists
+  # (cryptorich-web's file placement) blocked the first real run over a script name in this comment.
   cat > "$wt/$WORKFLOW_FILE" <<EOF
 name: $WORKFLOW_NAME
 
-# A throwaway test from claude-toolkit's pr-review plugin (check-claude-token.sh): does this repo's
-# CLAUDE_CODE_OAUTH_TOKEN still sign in? It never prints the secret, and its branch is deleted after one run.
+# A throwaway test from the claude-toolkit repo's pr-review plugin: does this repo's CLAUDE_CODE_OAUTH_TOKEN still
+# sign in? It never prints the secret, and its branch is deleted after one run.
 
 on:
   push:
