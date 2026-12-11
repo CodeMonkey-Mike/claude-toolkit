@@ -1,0 +1,237 @@
+#!/usr/bin/env python
+"""ledger.py: the chef's ledger for one kitchen order. The chef has no Edit or Write tool; this is how it writes.
+
+    python ledger.py init <dir> --order <order file> --title "<what the order is>"
+    python ledger.py add <dir> T1 "persona-lint: a known-bad entry fails" [--after T0]
+    python ledger.py set <dir> T1 cooking [--branch kitchen/s1-T1-persona-lint] [--pr 14] [--note "..."]
+    python ledger.py bump <dir> T1 taster_fail          # or cook_round, bot_round
+    python ledger.py waiting <dir> "Mike: ..."           # the one thing the kitchen needs from Mike; --clear to empty
+    python ledger.py decision <dir> "Kept buttonVariants: shadcn components import it"
+    python ledger.py done <dir> --summary "4 of 5 merged; T3 blocked: ..."
+    python ledger.py show <dir>                          # prints the ledger
+
+<dir> holds two files: ledger.json (the state) and ledger.md (what Mike reads, rewritten on every change). A new
+`init` moves an earlier ledger aside to ledger-<its start time>.json/.md, so nothing is overwritten.
+
+States, in order: planned, cooking, tasting, at-the-pass (the PR is open and under review), merged; or blocked, dropped.
+Every change is stamped (UTC) in the ticket's history and in the timeline, so a finished ledger shows how long each
+ticket took, how many times the taster sent it back, and how many review rounds it needed.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+STATES = ["planned", "cooking", "tasting", "at-the-pass", "merged", "blocked", "dropped"]
+COUNTERS = ["cook_round", "taster_fail", "bot_round"]
+COUNTER_HEADINGS = {"cook_round": "Cook rounds", "taster_fail": "Taster fails", "bot_round": "Review rounds"}
+
+
+class LedgerError(Exception):
+    pass
+
+
+def now() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%SZ")
+
+
+def paths(d: Path) -> tuple[Path, Path]:
+    return d / "ledger.json", d / "ledger.md"
+
+
+def load(d: Path) -> dict:
+    j, _ = paths(d)
+    if not j.is_file():
+        raise LedgerError(f"no ledger in {d}: start one with `init`")
+    return json.loads(j.read_text(encoding="utf-8"))
+
+
+def save(d: Path, led: dict) -> None:
+    j, m = paths(d)
+    led["updated"] = now()
+    j.write_text(json.dumps(led, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    m.write_text(render(led), encoding="utf-8")
+
+
+def ticket(led: dict, tid: str) -> dict:
+    for t in led["tickets"]:
+        if t["id"] == tid:
+            return t
+    raise LedgerError(f"no ticket {tid} in this ledger (it has: {', '.join(t['id'] for t in led['tickets']) or 'none'})")
+
+
+def event(led: dict, text: str) -> None:
+    led["timeline"].append(f"{now()} {text}")
+
+
+def render(led: dict) -> str:
+    ts = led["tickets"]
+    count = {s: sum(1 for t in ts if t["state"] == s) for s in STATES}
+    lines = [
+        f"# Kitchen ledger: {led['title']}",
+        "",
+        f"Order: `{led['order']}` · started {led['started']} · updated {led['updated']}"
+        + (f" · **finished {led['finished']}**" if led.get("finished") else ""),
+        "",
+        f"**Waiting on Mike:** {led['waiting'] or 'nothing'}",
+        "",
+        f"**{count['merged']} of {len(ts)} merged**"
+        + "".join(f", {count[s]} {s}" for s in ("blocked", "dropped") if count[s]),
+        "",
+        "| Ticket | Title | State | Branch | PR | " + " | ".join(COUNTER_HEADINGS[c] for c in COUNTERS) + " | Note |",
+        "|---|---|---|---|---|" + "---|" * len(COUNTERS) + "---|",
+    ]
+    for t in ts:
+        cells = [t["id"], t["title"], t["state"], f"`{t['branch']}`" if t["branch"] else "", f"#{t['pr']}" if t["pr"] else "",
+                 *[str(t["counts"][c]) for c in COUNTERS], t["note"]]
+        lines.append("| " + " | ".join(c.replace("|", "/") for c in cells) + " |")
+    if led["decisions"]:
+        lines += ["", "## Decisions", ""] + [f"- {x}" for x in led["decisions"]]
+    if led.get("summary"):
+        lines += ["", "## Summary", "", led["summary"]]
+    lines += ["", "## Timeline", ""] + [f"- {x}" for x in led["timeline"]]
+    return "\n".join(lines) + "\n"
+
+
+def cmd_init(d: Path, order: str, title: str) -> str:
+    d.mkdir(parents=True, exist_ok=True)
+    j, m = paths(d)
+    moved = ""
+    if j.is_file():
+        old = json.loads(j.read_text(encoding="utf-8"))
+        stamp = old.get("started", "old").replace(":", "").replace(" ", "-")
+        for p in (j, m):
+            if p.is_file():
+                p.rename(p.with_name(f"{p.stem}-{stamp}{p.suffix}"))
+        moved = f" (the earlier ledger is now ledger-{stamp}.*)"
+    led = {"title": title, "order": order, "started": now(), "updated": "", "finished": "", "waiting": "",
+           "tickets": [], "decisions": [], "timeline": [], "summary": ""}
+    event(led, f"ledger started for {order}")
+    save(d, led)
+    return f"ledger started in {d}{moved}"
+
+
+def cmd_add(d: Path, tid: str, title: str, after: str | None) -> str:
+    led = load(d)
+    if any(t["id"] == tid for t in led["tickets"]):
+        raise LedgerError(f"ticket {tid} is already in the ledger")
+    deps = [x.strip() for x in (after or "").split(",") if x.strip()]
+    for x in deps:
+        ticket(led, x)
+    led["tickets"].append({"id": tid, "title": title, "state": "planned", "branch": "", "pr": "", "after": deps,
+                           "note": "", "counts": {c: 0 for c in COUNTERS}, "history": [f"{now()} planned"]})
+    event(led, f"{tid} planned: {title}" + (f" (after {', '.join(deps)})" if deps else ""))
+    save(d, led)
+    return f"{tid} added"
+
+
+def cmd_set(d: Path, tid: str, state: str, branch: str | None, pr: str | None, note: str | None) -> str:
+    if state not in STATES:
+        raise LedgerError(f"unknown state {state!r}; one of: {', '.join(STATES)}")
+    led = load(d)
+    t = ticket(led, tid)
+    if state == "cooking" and t["state"] != "cooking":
+        t["counts"]["cook_round"] += 1
+    t["state"] = state
+    if branch is not None:
+        t["branch"] = branch
+    if pr is not None:
+        t["pr"] = str(pr).lstrip("#")
+    if note is not None:
+        t["note"] = note
+    t["history"].append(f"{now()} {state}" + (f": {note}" if note else ""))
+    event(led, f"{tid} {state}" + (f" (PR #{t['pr']})" if pr else "") + (f": {note}" if note else ""))
+    save(d, led)
+    return f"{tid} is {state}"
+
+
+def cmd_bump(d: Path, tid: str, counter: str) -> str:
+    if counter not in COUNTERS:
+        raise LedgerError(f"unknown counter {counter!r}; one of: {', '.join(COUNTERS)}")
+    led = load(d)
+    t = ticket(led, tid)
+    t["counts"][counter] += 1
+    event(led, f"{tid} {counter} -> {t['counts'][counter]}")
+    save(d, led)
+    return f"{tid} {counter} = {t['counts'][counter]}"
+
+
+def cmd_waiting(d: Path, text: str | None, clear: bool) -> str:
+    led = load(d)
+    led["waiting"] = "" if clear else (text or "")
+    event(led, "waiting on Mike: " + (led["waiting"] or "nothing"))
+    save(d, led)
+    return "waiting line " + ("cleared" if clear else "set")
+
+
+def cmd_decision(d: Path, text: str) -> str:
+    led = load(d)
+    led["decisions"].append(f"{now()} {text}")
+    event(led, f"decision: {text}")
+    save(d, led)
+    return "decision recorded"
+
+
+def cmd_done(d: Path, summary: str) -> str:
+    led = load(d)
+    open_ = [t["id"] for t in led["tickets"] if t["state"] not in ("merged", "blocked", "dropped")]
+    if open_:
+        raise LedgerError(f"still open: {', '.join(open_)}. Merge, block or drop each first.")
+    led["finished"] = now()
+    led["summary"] = summary
+    event(led, "order finished")
+    save(d, led)
+    return "ledger finished"
+
+
+def main(argv: list[str]) -> int:
+    ap = argparse.ArgumentParser(description="The kitchen chef's ledger.")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("init"); p.add_argument("dir"); p.add_argument("--order", required=True); p.add_argument("--title", required=True)
+    p = sub.add_parser("add"); p.add_argument("dir"); p.add_argument("id"); p.add_argument("title"); p.add_argument("--after")
+    p = sub.add_parser("set"); p.add_argument("dir"); p.add_argument("id"); p.add_argument("state")
+    p.add_argument("--branch"); p.add_argument("--pr"); p.add_argument("--note")
+    p = sub.add_parser("bump"); p.add_argument("dir"); p.add_argument("id"); p.add_argument("counter")
+    p = sub.add_parser("waiting"); p.add_argument("dir"); p.add_argument("text", nargs="?"); p.add_argument("--clear", action="store_true")
+    p = sub.add_parser("decision"); p.add_argument("dir"); p.add_argument("text")
+    p = sub.add_parser("done"); p.add_argument("dir"); p.add_argument("--summary", required=True)
+    p = sub.add_parser("show"); p.add_argument("dir")
+    a = ap.parse_args(argv)
+    d = Path(a.dir)
+    try:
+        if a.cmd == "init":
+            msg = cmd_init(d, a.order, a.title)
+        elif a.cmd == "add":
+            msg = cmd_add(d, a.id, a.title, a.after)
+        elif a.cmd == "set":
+            msg = cmd_set(d, a.id, a.state, a.branch, a.pr, a.note)
+        elif a.cmd == "bump":
+            msg = cmd_bump(d, a.id, a.counter)
+        elif a.cmd == "waiting":
+            if not a.clear and not a.text:
+                raise LedgerError("give the text, or --clear")
+            msg = cmd_waiting(d, a.text, a.clear)
+        elif a.cmd == "decision":
+            msg = cmd_decision(d, a.text)
+        elif a.cmd == "done":
+            msg = cmd_done(d, a.summary)
+        else:
+            sys.stdout.write(render(load(d)))
+            return 0
+    except LedgerError as e:
+        print(f"LEDGER: {e}", file=sys.stderr)
+        return 1
+    print(f"ledger: {msg}")
+    return 0
+
+
+if __name__ == "__main__":
+    for stream in (sys.stdout, sys.stderr):  # a title the console can't encode must not crash the chef
+        try:
+            stream.reconfigure(errors="replace")
+        except (AttributeError, ValueError):
+            pass
+    sys.exit(main(sys.argv[1:]))

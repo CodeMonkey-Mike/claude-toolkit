@@ -9,9 +9,10 @@ uses. Each tool is its own small **plugin**. Every plugin is **off by default**,
 ones it uses. That is the rule from `workflow-enhancements/trim-the-harness.md`: nothing loads in a session unless
 the project asked for it.
 
-The folder is a local plugin **marketplace** named `mike-tools`. Claude Code loads the plugins straight from this
-folder (no copy is made), so an edit here takes effect in the next session, and a pipeline that runs a script from
-here runs the same file Claude does.
+The folder is a local plugin **marketplace** named `mike-tools`. Installing a plugin copies it into Claude Code's
+plugin cache (`~/.claude/plugins/cache/mike-tools/<name>/<version>/`), so an edit here reaches Claude after
+`claude plugin marketplace update mike-tools` and `claude plugin update <name>@mike-tools`. A pipeline that runs a
+script from this folder runs the file here, the current one.
 
 ## What is in it
 
@@ -24,6 +25,7 @@ here runs the same file Claude does.
 | `file-placement` | Keeps every file where the repo's rules say it belongs: one rules file per repo (`.claude/file-placement.json`), ten rules from stray files in the root to orphan scripts and docs naming a script that doesn't exist, checked at the end of every turn and at commit. **No skill**, so it adds nothing to the context | Mike's own: social-media's `scripts/check-file-placement.py` (2026-11-09 to 2026-12-10), moved here 2026-12-10 | `claude-toolkit` (its own rules), `social-media` |
 | `higgsfield` | Three skills for Higgsfield: `higgsfield-generate` (images and videos through the `higgsfield` CLI), `higgsfield-soul-id` (a face model for identity-faithful generations) and `higgsfield-voice` (voice tracks from the Audio page, driven in a logged-in Chrome because it has no API) | Higgsfield's own skills for its CLI (version 0.3.0) and Mike's voice skill, all moved from `social-media/video-creation/skills/` on 2026-12-09 | `social-media` |
 | `headless-agent` | Python code that starts a Claude Code agent headless (`claude -p --agent`): the real `claude.exe`, a clean environment, one retry when the API is overloaded, one rerun on Opus when the Fable allowance is out. **No skill, hook or command**: pipelines import it | Mike's own: the three copies in social-media's two graphs and linkedin-automation's `find_jobs.py`, made one on 2026-12-09 | nothing to switch on: social-media and linkedin-automation import it |
+| `kitchen` | A small crew for one order: a `chef` that plans tickets (one PR each) and never edits code, `cook`s that each build one ticket in their own git worktree, and a `taster` that checks every branch before its PR; the repo's PR reviewer is the critic. Each repo supplies its rules in `.claude/kitchen.md`; the chef's ledger is `plugins/kitchen/scripts/ledger.py`. Start it with `claude --agent chef` | Mike's own (2026-12-10), roadmap K12; design in `workflow-enhancements/cryptorich-dev-environment.md` | `social-media` (the pilot) |
 
 What we changed in each, compared with the original:
 
@@ -55,6 +57,10 @@ What we changed in each, compared with the original:
     check print the same thing and exit the same way in all four modes (full check, commit, paths, end of turn).
   - This repo runs it on itself: `.claude/file-placement.json` and `.githooks/pre-commit`.
   - Details, the rules file and how to switch it on in a repo: `plugins/file-placement/README.md`.
+
+- **`kitchen`** (written here, not cloned)
+  - Three agents (`chef`, `cook`, `taster`), the ledger script and two templates; no skill, hook or command.
+  - Details, the ticket and ledger formats, and how to switch it on in a repo: `plugins/kitchen/README.md`.
 
 - **`higgsfield`** (moved from social-media, not cloned)
   - The voice scripts save their screenshots in the temp folder and run from any folder (in social-media they used
@@ -89,7 +95,7 @@ It takes effect in the next session started in that project. To switch one on ev
 1. Clone this repo next to the other projects, as `C:\Users\mnede\Documents\Claude\claude-toolkit`.
 2. `claude plugin marketplace add "C:\Users\mnede\Documents\Claude\claude-toolkit"`
 3. `claude plugin install <name>@mike-tools` for each plugin (`watch`, `excalidraw-diagram`, `chatgpt-image`,
-   `harness-check`, `higgsfield`)
+   `harness-check`, `file-placement`, `higgsfield`, `kitchen`)
 4. Set which ones are on (see above).
 5. `watch` needs `ffmpeg`, `yt-dlp` and, for videos without captions, a `whisper` program.
    `excalidraw-diagram` needs Python with `playwright` and its Chromium. `chatgpt-image` needs Python with
