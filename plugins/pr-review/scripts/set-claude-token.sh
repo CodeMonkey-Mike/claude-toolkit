@@ -31,9 +31,20 @@ if [ $# -eq 0 ]; then
 fi
 
 drain() {
-  # Throw away whatever is still waiting in the input (a paste that came early, or ran past the token).
+  # Throw away whatever is still waiting in the input: a paste that came early, ran past the token, or whose last
+  # line has no Enter yet. A terminal holds that last line back until Enter, where `read` can't see it, and the
+  # shell would get it after this script ends. So on a terminal, switch it to hand over bytes as they come
+  # (-icanon) and read raw until nothing more arrives for half a second.
   local _junk
-  while IFS= read -rs -t 0.5 _junk; do :; done
+  if [ -n "$saved_tty" ]; then
+    stty -icanon min 0 time 5 2>/dev/null
+    while :; do
+      _junk=$(dd bs=4096 count=1 2>/dev/null; printf .)
+      [ "$_junk" = "." ] && break
+    done
+  else
+    while IFS= read -rs -t 0.5 _junk; do :; done
+  fi
 }
 saved_tty=""
 if [ -t 0 ]; then
@@ -41,10 +52,12 @@ if [ -t 0 ]; then
   stty -echo 2>/dev/null          # hide input for the whole run, not only while a read waits
 fi
 on_exit() {
+  trap '' INT TERM HUP            # a second Ctrl+C now must not stop the terminal from being restored
   token=""
   drain
   if [ -n "$saved_tty" ]; then
     stty "$saved_tty" 2>/dev/null
+    stty echo icanon 2>/dev/null    # on in any case: a launcher may have turned echo off before the state was saved
   fi
 }
 trap on_exit EXIT
@@ -85,7 +98,7 @@ while [ ${#token} -lt $LENGTH ]; do
   if [ -n "$line" ]; then
     token="$token$line"
     if [ ${#token} -lt $LENGTH ] && [ $ended -eq 0 ]; then
-      echo "Got ${#token} of $LENGTH characters. Paste the rest, or press Enter if that was all." >&2
+      echo "Got ${#token} of $LENGTH characters so far. Press Enter (don't paste again)." >&2
     fi
   elif [ -n "$token" ]; then
     break                       # an empty line after some text ends the input

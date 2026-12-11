@@ -40,7 +40,15 @@ case "$1 $2" in
     case "$*" in
       *"--json status"*) echo completed ;;
       *"--json conclusion"*) if [ "$3" = 222 ]; then echo "${FAKE_CONCLUSION:-success}"; else echo success; fi ;;
-      *"--log"*) printf 'check\tAsk Claude for one word\t2026-12-11T00:00:00.0000000Z OK\n' ;;
+      *"--log"*)
+        # The last call before the cleanup: FAKE_AFTER_RUN makes something happen to "GitHub" at this point.
+        case "${FAKE_AFTER_RUN:-}" in
+          lose-origin) mv "$FAKE_ORIGIN" "$FAKE_ORIGIN.gone" ;;     # the network drops
+          foreign-push)                                               # someone else pushes to the branch meanwhile
+            git --git-dir="$FAKE_ORIGIN" update-ref refs/heads/ci/token-check \
+              "$(git --git-dir="$FAKE_ORIGIN" rev-parse refs/heads/main)" ;;
+        esac
+        printf 'check\tAsk Claude for one word\t2026-12-11T00:00:00.0000000Z OK\n' ;;
     esac
     exit 0 ;;
 esac
@@ -89,8 +97,8 @@ class Repos:
         self.env.pop("GH_TOKEN", None)
         self.env.pop("GITHUB_TOKEN", None)
 
-    def run(self, conclusion: str = "success") -> subprocess.CompletedProcess[str]:
-        env = dict(self.env, FAKE_CONCLUSION=conclusion)
+    def run(self, conclusion: str = "success", after_run: str = "") -> subprocess.CompletedProcess[str]:
+        env = dict(self.env, FAKE_CONCLUSION=conclusion, FAKE_AFTER_RUN=after_run)
         return subprocess.run([bash(), str(CHECK_TOKEN), self.local.as_posix()], env=env, capture_output=True,
                               text=True, encoding="utf-8", timeout=120)
 
@@ -110,7 +118,7 @@ class Repos:
 
     def leave_a_branch(self, message: str, keep_worktree: bool) -> None:
         """What an interrupted run leaves: the branch, pushed, with its worktree still there or deleted unpruned."""
-        old = self.tmp / "old-worktree"
+        old = self.tmp / "old-run" / "token-check"                    # where the script puts its worktree
         git("worktree", "add", "-q", "-b", BRANCH, str(old), "origin/main", cwd=self.local)
         (old / "x.txt").write_text("x\n", encoding="utf-8")
         git("add", "x.txt", cwd=old)
@@ -152,8 +160,12 @@ def test_clears_what_an_interrupted_run_left(repos: Repos, keep_worktree: bool) 
 
 
 def test_clears_a_run_stopped_before_it_committed(repos: Repos) -> None:
-    # The branch and worktree exist, but nothing was committed or pushed yet: the branch adds nothing to main.
-    git("worktree", "add", "-q", "-b", BRANCH, str(repos.tmp / "old-worktree"), "origin/main", cwd=repos.local)
+    # The branch and worktree exist and the workflow file is written, but nothing was committed or pushed yet:
+    # the branch adds nothing to main, and its worktree holds only the script's file.
+    old = repos.tmp / "old-run" / "token-check"
+    git("worktree", "add", "-q", "-b", BRANCH, str(old), "origin/main", cwd=repos.local)
+    (old / ".github" / "workflows").mkdir(parents=True)
+    (old / ".github" / "workflows" / "token-check.yml").write_text("name: Token check (temporary)\n", encoding="utf-8")
     result = repos.run()
     assert result.returncode == 0, result.stdout + result.stderr
     repos.assert_nothing_left()
@@ -177,6 +189,34 @@ def test_never_deletes_someone_elses_branch_on_the_origin(repos: Repos) -> None:
     assert result.returncode == 1
     assert "isn't this script's" in result.stderr
     assert repos.on_origin(), "someone else's branch on the origin was deleted"
+
+
+@pytest.mark.parametrize("folder", ["tc", "token-check"])
+def test_never_removes_a_worktree_with_someone_elses_edits(repos: Repos, folder: str) -> None:
+    # A branch named like the script's, with nothing committed, but a worktree holding someone's unsaved work.
+    work = repos.tmp / folder
+    git("worktree", "add", "-q", "-b", BRANCH, str(work), "origin/main", cwd=repos.local)
+    (work / "notes.md").write_text("unsaved work\n", encoding="utf-8")
+    result = repos.run()
+    assert result.returncode == 1
+    assert (work / "notes.md").exists(), "someone's unsaved work was deleted"
+    assert repos.local_branch()
+
+
+def test_an_unreachable_github_is_never_reported_as_cleaned(repos: Repos) -> None:
+    result = repos.run(after_run="lose-origin")
+    assert result.returncode == 1
+    assert "COULDN'T CHECK GitHub" in result.stderr
+    assert "test branch deleted" not in result.stdout
+    (repos.tmp / "origin.git.gone").rename(repos.origin)       # the network is back:
+    assert repos.on_origin(), "the branch was there all along"   # it really was left behind
+
+
+def test_only_deletes_the_commit_it_pushed(repos: Repos) -> None:
+    result = repos.run(after_run="foreign-push")
+    assert repos.on_origin(), "a branch someone else pushed to was deleted"
+    assert "isn't this run's" in result.stderr
+    assert not repos.local_branch()
 
 
 def test_cleans_up_when_the_push_fails(repos: Repos) -> None:

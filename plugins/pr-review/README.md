@@ -87,6 +87,22 @@ problems, now fixed and pinned by tests:
 - **A failed cleanup still printed "deleted".** Now each step is checked, and anything left behind is named.
 - **A short paste looked like a hang.** Now the script says how many characters came in.
 
+The same reviewer then checked the fixes in a real terminal (the layer Git Bash's mintty uses) and found six more:
+
+- **The last pasted line could still reach the shell.** A terminal holds a line back until Enter, where the clean-up
+  couldn't see it. Mike's next Enter then handed it to Git Bash. Now, on a terminal, the clean-up reads raw input
+  until nothing more comes.
+- **The "Got 79 of 108" hint said to paste the rest,** during a normal wrapped paste whose rest was already there. It
+  now says "Press Enter (don't paste again)".
+- **The test script's clean-up could delete a `ci/token-check` that wasn't its own.** That could happen on a Ctrl+C
+  in its first seconds, or after a rejected push. On GitHub it now deletes only the commit it pushed itself
+  (`--force-with-lease`). A branch with nothing committed counts as its own only if its worktree is the script's
+  `token-check` folder, holding nothing but the workflow file. Someone's unsaved work is never removed.
+- **"Couldn't reach GitHub" counted as "branch gone".** Now it is reported as unknown, and the script fails.
+- **A second Ctrl+C during the clean-up left typing invisible.** The clean-up now ignores it.
+- **A paste in the first fraction of a second showed on screen,** before the script had started. Mike's `~/bin`
+  launcher now hides input from its first moment, and the script turns echo back on at the end in every case.
+
 ## Where it runs
 
 social-media (since 2026-12-10, PR #2) and cryptorich-web (PR #47). claude-toolkit and coin-research are next, in
@@ -94,18 +110,21 @@ the kitchen rollout.
 
 ## Tests
 
-`python -m pytest -p no:cacheprovider plugins/pr-review/tests`: 25 tests, about 50 s. Both scripts run against a fake
-`gh`, with gh pointed at an empty config and a host that doesn't exist, so a test can never reach GitHub.
+`python -m pytest -p no:cacheprovider plugins/pr-review/tests`: 35 tests, under 2 minutes. Both scripts run against a
+fake `gh`, with gh pointed at an empty config and a host that doesn't exist, so a test can never reach GitHub.
 
 - `set-claude-token.sh`:
   - the token reaches every repo exactly as pasted, even when wrapped;
   - nothing is saved when the token or a repo is wrong;
   - the token never appears in the output or in any command's arguments;
-  - nothing is left for the shell.
+  - nothing is left for the shell;
+  - in a real terminal (`tests/fixtures/ptydrive.pl`, skipped where Git Bash's terminal layer isn't there): nothing
+    shows, nothing reaches the shell after a refusal or an early paste, and typing shows again after two Ctrl+C.
 - `check-claude-token.sh` uses a local bare repo as its "GitHub":
   - only the pushed commit's run counts;
   - every path leaves no branch or worktree;
   - an interrupted run's leftovers are cleared;
-  - someone else's branch is never touched.
+  - someone else's branch, commit or unsaved worktree is never touched;
+  - an unreachable GitHub is reported, never taken as "deleted".
 
 Each of these was broken on purpose once, to see its test go red.

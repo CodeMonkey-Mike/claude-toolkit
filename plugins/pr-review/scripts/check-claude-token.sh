@@ -13,11 +13,14 @@
 # in the answer lines. In a PR review's log, a bad token only shows as Claude stopping after 1 turn and 2 seconds.
 #
 # Each repo can take several minutes, so a Claude session runs this in the background. If a run is interrupted, the
-# next run clears what it left (only branches whose last commit is this script's own).
+# next run clears what it left, and only that: a branch whose last commit is this script's own, or one that adds
+# nothing to the default branch and whose worktree holds nothing but this script's workflow file. On GitHub it only
+# ever deletes a commit it pushed itself, or an earlier run's commit it has read.
 set -u
 
 BRANCH=ci/token-check
 WORKFLOW_NAME="Token check (temporary)"
+WORKFLOW_FILE=.github/workflows/token-check.yml
 COMMIT_MSG="Temporary token check (deleted after one run)"
 OLD_COMMIT_MSG="Temporary token check (to be deleted)"   # the 2026-12-11 check, before this script
 
@@ -35,55 +38,92 @@ if [ -z "$gh" ]; then
   exit 1
 fi
 
-# The repo being checked; cleanup reads these, so they are not local to check_one.
-dir="" repo="" tmp="" wt=""
-
 ours() {  # is this commit message one of this script's own?
   [ "$1" = "$COMMIT_MSG" ] || [ "$1" = "$OLD_COMMIT_MSG" ]
 }
 
+remote_branch() {  # $1: repo folder. Prints the test branch's commit on GitHub, or nothing. 1 = couldn't check.
+  local out code
+  out=$(git -C "$1" ls-remote --exit-code --heads origin "refs/heads/$BRANCH" 2>/dev/null)
+  code=$?
+  case $code in
+    0) printf '%s\n' "${out%%[[:space:]]*}" ;;
+    2) ;;
+    *) return 1 ;;
+  esac
+}
+
+script_worktree() {  # $1: repo folder, $2: a worktree. Is it this script's, holding nothing but its workflow file?
+  local st
+  [ "$(basename "$2")" = token-check ] || return 1
+  [ -d "$2" ] || return 0
+  st=$(git -C "$2" status --porcelain --untracked-files=all 2>/dev/null) || return 1
+  [ -z "$(printf '%s\n' "$st" | grep -v -E "^(\?\?|A |AM) $WORKFLOW_FILE\$" | grep -v '^$')" ]
+}
+
 clear_leftovers() {
   # What an interrupted earlier run left: a worktree, the local branch, the branch on GitHub. Only ever ours.
-  # $1: the default branch.
-  local base=$1 msg old
-  git -C "$dir" worktree prune >/dev/null 2>&1
-  if git -C "$dir" show-ref --verify --quiet "refs/heads/$BRANCH"; then
-    msg=$(git -C "$dir" log -1 --format=%s "refs/heads/$BRANCH")
-    # Ours: its last commit is this script's, or it adds nothing to the default branch (a run stopped before
-    # committing).
-    if ! ours "$msg" && ! git -C "$dir" merge-base --is-ancestor "refs/heads/$BRANCH" "origin/$base" 2>/dev/null; then
-      echo "== $repo: a local branch $BRANCH exists and isn't this script's (\"$msg\"). Left alone; stopping." >&2
-      return 1
-    fi
-    old=$(git -C "$dir" worktree list --porcelain \
+  # $1: repo folder, $2: repo name, $3: default branch.
+  local d=$1 r=$2 base=$3 msg old rsha
+  git -C "$d" worktree prune >/dev/null 2>&1
+  if git -C "$d" show-ref --verify --quiet "refs/heads/$BRANCH"; then
+    msg=$(git -C "$d" log -1 --format=%s "refs/heads/$BRANCH")
+    old=$(git -C "$d" worktree list --porcelain \
           | awk -v b="branch refs/heads/$BRANCH" '/^worktree /{w=substr($0, 10)} $0 == b {print w}')
-    if [ -n "$old" ]; then
-      git -C "$dir" worktree remove --force "$old" >/dev/null 2>&1
-      git -C "$dir" worktree prune >/dev/null 2>&1
-    fi
-    git -C "$dir" branch -D "$BRANCH" >/dev/null 2>&1
-  fi
-  if git -C "$dir" ls-remote --exit-code --heads origin "$BRANCH" >/dev/null 2>&1; then
-    git -C "$dir" fetch -q origin "refs/heads/$BRANCH" >/dev/null 2>&1
-    msg=$(git -C "$dir" log -1 --format=%s FETCH_HEAD 2>/dev/null)
     if ! ours "$msg"; then
-      echo "== $repo: $BRANCH on GitHub isn't this script's (\"$msg\"). Left alone; stopping." >&2
+      # A branch that adds nothing to the default branch is ours only if its worktree is this script's own shape.
+      if ! git -C "$d" merge-base --is-ancestor "refs/heads/$BRANCH" "origin/$base" 2>/dev/null \
+         || { [ -n "$old" ] && ! script_worktree "$d" "$old"; }; then
+        echo "== $r: a local branch $BRANCH exists and isn't this script's (\"$msg\"). Left alone; stopping." >&2
+        return 1
+      fi
+    fi
+    if [ -n "$old" ] && ! script_worktree "$d" "$old"; then
+      echo "== $r: the worktree of $BRANCH ($old) holds other changes. Left alone; stopping." >&2
       return 1
     fi
-    git -C "$dir" -c http.version=HTTP/1.1 push -q origin --delete "$BRANCH" >/dev/null 2>&1
+    if [ -n "$old" ]; then
+      git -C "$d" worktree remove --force "$old" >/dev/null 2>&1
+      git -C "$d" worktree prune >/dev/null 2>&1
+    fi
+    git -C "$d" branch -D "$BRANCH" >/dev/null 2>&1
   fi
-  if git -C "$dir" show-ref --verify --quiet "refs/heads/$BRANCH" \
-     || git -C "$dir" ls-remote --exit-code --heads origin "$BRANCH" >/dev/null 2>&1; then
-    echo "== $repo: couldn't clear what an earlier run left on $BRANCH; stopping." >&2
+  if ! rsha=$(remote_branch "$d"); then
+    echo "== $r: couldn't check GitHub for an old $BRANCH; stopping." >&2
+    return 1
+  fi
+  if [ -n "$rsha" ]; then
+    if ! git -C "$d" fetch -q origin "refs/heads/$BRANCH" >/dev/null 2>&1 \
+       || [ "$(git -C "$d" rev-parse FETCH_HEAD 2>/dev/null)" != "$rsha" ]; then
+      echo "== $r: couldn't read $BRANCH on GitHub; stopping." >&2
+      return 1
+    fi
+    msg=$(git -C "$d" log -1 --format=%s "$rsha")
+    if ! ours "$msg"; then
+      echo "== $r: $BRANCH on GitHub isn't this script's (\"$msg\"). Left alone; stopping." >&2
+      return 1
+    fi
+    git -C "$d" -c http.version=HTTP/1.1 push -q --force-with-lease="refs/heads/$BRANCH:$rsha" origin \
+      --delete "$BRANCH" >/dev/null 2>&1
+  fi
+  if git -C "$d" show-ref --verify --quiet "refs/heads/$BRANCH" || ! rsha=$(remote_branch "$d") || [ -n "$rsha" ]; then
+    echo "== $r: couldn't clear what an earlier run left on $BRANCH; stopping." >&2
     return 1
   fi
 }
 
+# The run in progress. cleanup reads these; they are set only once this run owns what they name.
+dir="" repo="" tmp="" wt="" sha="" made_branch=""
+
 cleanup() {
-  # Delete the test branch on GitHub and locally, and its worktree, then check. Says what is left; 1 if anything.
-  local left=0
+  # Undo this run: its commit on GitHub, its worktree and its local branch. Then check, and name anything left.
+  # Returns 1 if anything is left or GitHub couldn't be checked.
+  local left=0 rsha
   [ -n "$dir" ] || return 0
-  git -C "$dir" -c http.version=HTTP/1.1 push -q origin --delete "$BRANCH" >/dev/null 2>&1
+  if [ -n "$sha" ]; then          # only ever the commit this run pushed
+    git -C "$dir" -c http.version=HTTP/1.1 push -q --force-with-lease="refs/heads/$BRANCH:$sha" origin \
+      --delete "$BRANCH" >/dev/null 2>&1
+  fi
   if [ -n "$wt" ]; then
     git -C "$dir" worktree remove --force "$wt" >/dev/null 2>&1
   fi
@@ -91,46 +131,57 @@ cleanup() {
     rm -rf "$tmp"
   fi
   git -C "$dir" worktree prune >/dev/null 2>&1
-  git -C "$dir" branch -D "$BRANCH" >/dev/null 2>&1
-  if git -C "$dir" ls-remote --exit-code --heads origin "$BRANCH" >/dev/null 2>&1; then
-    echo "   LEFT BEHIND: $BRANCH on GitHub (the next run deletes it, or: git push origin --delete $BRANCH)" >&2
-    left=1
+  if [ -n "$made_branch" ]; then
+    git -C "$dir" branch -D "$BRANCH" >/dev/null 2>&1
   fi
-  if git -C "$dir" show-ref --verify --quiet "refs/heads/$BRANCH" \
-     || git -C "$dir" worktree list --porcelain | grep -qx "branch refs/heads/$BRANCH"; then
-    echo "   LEFT BEHIND: the local branch $BRANCH or its worktree, in $dir (the next run clears it)" >&2
+  if [ -n "$sha" ]; then
+    if ! rsha=$(remote_branch "$dir"); then
+      echo "   COULDN'T CHECK GitHub: $BRANCH may still be there (the next run deletes it if it is)." >&2
+      left=1
+    elif [ "$rsha" = "$sha" ]; then
+      echo "   LEFT BEHIND: $BRANCH on GitHub (the next run deletes it)." >&2
+      left=1
+    elif [ -n "$rsha" ]; then
+      echo "   $BRANCH on GitHub now holds a commit that isn't this run's; left alone." >&2
+    fi
+  fi
+  if [ -n "$made_branch" ] && git -C "$dir" show-ref --verify --quiet "refs/heads/$BRANCH"; then
+    echo "   LEFT BEHIND: the local branch $BRANCH in $dir (the next run clears it)." >&2
     left=1
   fi
   [ $left -eq 0 ] && echo "== $repo: test branch deleted, on GitHub and locally"
-  dir="" repo="" tmp="" wt=""
+  dir="" repo="" tmp="" wt="" sha="" made_branch=""
   return $left
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM HUP
 
 check_one() {
-  local url base sha id status concl i
-  dir=$1
-  url=$(git -C "$dir" remote get-url origin 2>/dev/null) || {
-    echo "== $1: not a git repo with an origin" >&2; dir=""; return 1; }
-  repo=$(printf '%s' "$url" | sed -E 's#^(https://github\.com/|git@github\.com:)##; s#\.git$##')
-  base=$("$gh" repo view "$repo" --json defaultBranchRef --jq .defaultBranchRef.name 2>/dev/null)
+  local d=$1 r url base id status concl i
+  url=$(git -C "$d" remote get-url origin 2>/dev/null) || { echo "== $d: not a git repo with an origin" >&2; return 1; }
+  r=$(printf '%s' "$url" | sed -E 's#^(https://github\.com/|git@github\.com:)##; s#\.git$##')
+  base=$("$gh" repo view "$r" --json defaultBranchRef --jq .defaultBranchRef.name 2>/dev/null)
   if [ -z "$base" ]; then
-    echo "== $repo: gh can't read the repo" >&2
-    dir=""
+    echo "== $r: gh can't read the repo" >&2
     return 1
   fi
-  clear_leftovers "$base" || { dir=""; return 1; }
+  clear_leftovers "$d" "$r" "$base" || return 1
 
+  dir=$d repo=$r                  # from here on, cleanup undoes only what this run made
   tmp=$(mktemp -d)
-  wt="$tmp/token-check"
-  if ! git -C "$dir" fetch -q origin "$base" || ! git -C "$dir" worktree add -q -b "$BRANCH" "$wt" "origin/$base"; then
+  if ! git -C "$dir" fetch -q origin "$base"; then
+    echo "== $repo: couldn't fetch $base" >&2
+    cleanup
+    return 1
+  fi
+  if ! git -C "$dir" worktree add -q -b "$BRANCH" "$tmp/token-check" "origin/$base"; then
     echo "== $repo: couldn't make the test branch" >&2
     cleanup
     return 1
   fi
+  wt="$tmp/token-check" made_branch=1
   mkdir -p "$wt/.github/workflows"
-  cat > "$wt/.github/workflows/token-check.yml" <<EOF
+  cat > "$wt/$WORKFLOW_FILE" <<EOF
 name: $WORKFLOW_NAME
 
 # A throwaway test from claude-toolkit's pr-review plugin (check-claude-token.sh): does this repo's
@@ -153,17 +204,17 @@ jobs:
           CLAUDE_CODE_OAUTH_TOKEN: \${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
         run: ~/.local/bin/claude -p "Reply with the single word OK" --model sonnet --max-turns 1
 EOF
-  if ! git -C "$wt" add .github/workflows/token-check.yml || ! git -C "$wt" commit -q -m "$COMMIT_MSG"; then
+  if ! git -C "$wt" add "$WORKFLOW_FILE" || ! git -C "$wt" commit -q -m "$COMMIT_MSG"; then
     echo "== $repo: the test commit failed (see the commit hook's message above)" >&2
     cleanup
     return 1
   fi
-  sha=$(git -C "$wt" rev-parse HEAD)
   if ! git -C "$wt" -c http.version=HTTP/1.1 push -q -u origin "$BRANCH" >/dev/null 2>&1; then
     echo "== $repo: the push failed" >&2
     cleanup
     return 1
   fi
+  sha=$(git -C "$wt" rev-parse HEAD)
 
   # Only the run of the commit just pushed counts: GitHub keeps the runs of earlier checks.
   id=""

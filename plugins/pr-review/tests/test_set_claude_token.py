@@ -6,8 +6,9 @@ The script handles a real secret, so the tests check what matters most:
 - the token never appears in the output, nor in any command's arguments;
 - nothing the script didn't read is left for the shell to run afterwards.
 
-Not covered here: that the terminal shows nothing while you paste (`stty -echo`). That needs a real terminal, so it is
-checked by hand in Git Bash.
+Pipes can't show two things a real terminal does: echo, and a last pasted line held back until Enter. The tests at
+the end drive the script through a real terminal (fixtures/ptydrive.pl, on Git Bash's terminal layer) for those, and
+are skipped where that layer isn't there.
 
 The environment points gh at an empty config and a host that doesn't exist, so a test can never reach GitHub even if
 the fake `gh` were missed. Run: python -m pytest -p no:cacheprovider plugins/pr-review/tests
@@ -15,6 +16,7 @@ the fake `gh` were missed. Run: python -m pytest -p no:cacheprovider plugins/pr-
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -36,6 +38,7 @@ FAKE_GH = r"""#!/usr/bin/env bash
 printf '%s\n' "$*" >> "$FAKE_GH_ARGS"
 case "$1 $2" in
   "repo view")
+    [ -n "${FAKE_GH_SLOW:-}" ] && sleep "$FAKE_GH_SLOW"     # a slow network: time to paste before the prompt
     case "$3" in *missing*) exit 1 ;; *readonly*) echo false; exit 0 ;; esac
     echo true
     exit 0 ;;
@@ -76,6 +79,7 @@ class Fake:
     def __init__(self, tmp_path: Path) -> None:
         bin_dir = tmp_path / "bin"
         bin_dir.mkdir()
+        self.bin_dir = bin_dir
         gh = bin_dir / "gh"
         gh.write_text(FAKE_GH, encoding="utf-8", newline="\n")
         gh.chmod(0o755)
@@ -133,7 +137,7 @@ def test_joins_a_token_the_terminal_wrapped(fake: Fake) -> None:
 def test_a_short_line_says_how_much_came_in(fake: Fake) -> None:
     result = fake.run(TOKEN[:79] + "\n" + TOKEN[79:] + "\n", "me/one")
     assert result.returncode == 0, result.stderr
-    assert "Got 79 of 108 characters" in result.stderr
+    assert "Got 79 of 108 characters so far. Press Enter (don't paste again)." in result.stderr
     assert_never_shown(fake, result)
 
 
@@ -200,3 +204,65 @@ def test_needs_at_least_one_repo(fake: Fake) -> None:
 def test_script_parses() -> None:
     result = subprocess.run([bash(), "-n", str(SET_TOKEN)], capture_output=True, text=True, timeout=30)
     assert result.returncode == 0, result.stderr
+
+
+# ---- In a real terminal ------------------------------------------------------------------------------------------
+
+DRIVER = HERE / "fixtures" / "ptydrive.pl"
+
+
+def real_terminal() -> bool:
+    if shutil.which("bash") is None:
+        return False
+    probe = subprocess.run([shutil.which("bash"), "-c", "uname -o; test -e /dev/ptmx && command -v perl"],
+                           capture_output=True, text=True, timeout=30)
+    return probe.returncode == 0 and ("Msys" in probe.stdout or "Cygwin" in probe.stdout)
+
+
+def drive(fake: Fake, tmp_path: Path, scenario: str, slow: str = "") -> tuple[str, str]:
+    env = dict(fake.env, FAKE_GH_SLOW=slow)
+    cmd = [bash(), "-c", 'perl "$(cygpath -u "$0")" "$1" "$(cygpath -u "$2")" "$(cygpath -u "$3")" "$(cygpath -u "$4")"',
+           str(DRIVER), scenario, str(SET_TOKEN), str(fake.bin_dir), str(tmp_path)]
+    done = subprocess.run(cmd, env=env, capture_output=True, text=True, encoding="utf-8", timeout=90)
+    assert "=== saved" in done.stdout, done.stdout + done.stderr
+    terminal, saved = done.stdout.split("=== saved", 1)
+    return terminal, saved.strip()
+
+
+needs_terminal = pytest.mark.skipif(not real_terminal(), reason="needs Git Bash's terminal layer (/dev/ptmx) and perl")
+
+
+@needs_terminal
+def test_terminal_a_wrapped_paste_is_saved_and_never_shown(fake: Fake, tmp_path: Path) -> None:
+    terminal, saved = drive(fake, tmp_path, "normal")
+    assert "<SECRET" not in terminal, terminal
+    assert saved == "me/one\t" + TOKEN
+    assert "[script exit 0]" in terminal
+    assert "[NEXT READER GOT: ]" in terminal, terminal       # the Enter after the end reached the shell empty
+
+
+@needs_terminal
+@pytest.mark.parametrize("scenario", ["label_first", "label_noenter", "repaste"])
+def test_terminal_nothing_reaches_the_shell_after_a_refusal(fake: Fake, tmp_path: Path, scenario: str) -> None:
+    terminal, saved = drive(fake, tmp_path, scenario)
+    assert saved == ""
+    assert "[script exit 1]" in terminal, terminal
+    assert "<SECRET" not in terminal, terminal               # readline would show a leftover on its edit line
+    assert not re.search(r"NEXT READER GOT: [^\]]", terminal), terminal   # nothing reached the shell
+
+
+@needs_terminal
+def test_terminal_a_paste_before_the_prompt_is_hidden_and_thrown_away(fake: Fake, tmp_path: Path) -> None:
+    # The repo checks take 2 s each; the token is pasted during them, without Enter, and the second repo fails.
+    terminal, saved = drive(fake, tmp_path, "early_fail", slow="2")
+    assert saved == ""
+    assert "me/missing" in terminal
+    assert "<SECRET" not in terminal, terminal
+    assert "[NEXT READER GOT: ]" in terminal, terminal
+
+
+@needs_terminal
+def test_terminal_echo_comes_back_after_two_ctrl_c(fake: Fake, tmp_path: Path) -> None:
+    terminal, _ = drive(fake, tmp_path, "ctrlc_twice")
+    # Typed after the script: shown once by the terminal's echo, once by the reader's printf.
+    assert terminal.count("typed-after") >= 2, terminal
