@@ -47,5 +47,6 @@
     "sibling_repos": ["social-media", "linkedin-automation", "remotion"]
   },
 
-  "prune_paths": [".venv/**", "**/node_modules/**"]
+  "prune_paths_about": "Folders no rule looks inside: virtual environments, installed packages, and the kitchen's worktrees (each cook and taster works in a full copy of this repo under .claude/worktrees/, as in social-media).",
+  "prune_paths": [".venv/**", "**/node_modules/**", ".claude/worktrees/**"]
 }

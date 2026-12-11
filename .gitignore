@@ -2,3 +2,5 @@ __pycache__/
 *.pyc
 .venv/
 *.log
+# the kitchen's ledger (plugins/kitchen): working state, rewritten as the chef works; the orders are tracked
+.claude/kitchen/ledger*
