@@ -43,7 +43,9 @@ timeline. The chef has no Write tool; this script is how it writes. Usage: the s
 2. In the repo: copy `templates/kitchen.md` to `.claude/kitchen.md` and fill it in, git-ignore the ledger folder,
    and switch the plugin on in `.claude/settings.json` (`"enabledPlugins": {"kitchen@mike-tools": true}`). The
    kitchen file's **Worktree setup** line says what a fresh worktree needs before the checks can run (installed
-   packages, for a Node repo).
+   packages, for a Node repo). Cooks and tasters work in copies inside the repo's folder (`.claude/worktrees/`),
+   so git-ignore that folder too, and give a legacy ESLint config (`.eslintrc*`) `"root": true`. Otherwise a
+   whole-folder scan like knip counts the copies' files, and lint in a copy also loads the main folder's config.
 3. On GitHub, switch on "Automatically delete head branches", so a merged ticket's branch goes away by itself:
    `gh api -X PATCH repos/<owner>/<repo> -F delete_branch_on_merge=true`.
 4. Write an order (`templates/order.md`), start `claude --agent chef` in the repo, and give it the order's path.
@@ -60,6 +62,8 @@ worked.)
 |---|---|---|---|---|---|---|---|
 | 2026-12-11 | social-media | S1: five graders, each seen failing once (PRs #15 to #19) | 5 | 5 | 0 | 0 (all approved on the first review) | 17 min |
 | 2026-12-11 | claude-toolkit | T0: smoke test, the README names where the kitchen is on (PR #11) | 1 | 1 | 0 | 0 | 14 min |
+| 2026-12-11 | coin-research | T0: smoke test, the README and CLAUDE.md agree that dashboards stay local (PR #3) | 1 | 1 | 0 | 0 | 4 min |
+| 2026-12-11 | cryptorich-web | T0: smoke test, `FAQ.tsx`'s interfaces made file-local, three knip warnings gone (PR #51) | 1 | 1 | 0 | 0 | 18 min |
 
 What the first order taught (fixed in 0.1.1 and 0.1.2):
 
@@ -79,6 +83,18 @@ What the toolkit's own smoke test taught (2026-12-11, fixed in 0.1.4):
 - **The merged branch stayed on GitHub.** The toolkit's repo, unlike social-media's, didn't delete head branches.
   Switching it on is now a setup step, and the chef deletes a merged branch that is still there.
 - **A bare `sleep` command may be refused,** while `sleep` inside a loop runs. The chef now waits with a loop.
+
+What cryptorich-web's smoke test taught (2026-12-11, fixed in that repo, PR #52):
+
+- **Cooks' copies sit inside the main folder** (`.claude/worktrees/`), and two tools saw both.
+  - ESLint's legacy config search walks up through parent folders. So lint in a copy also loaded the main folder's
+    `.eslintrc.json`, found `@next/next` twice, and failed. The cook stopped, as told, and the chef took the PR's
+    CI check as the lint proof.
+  - knip in the main folder counted the copy's files as unused (62 of them) and failed. A code commit there during
+    a run would have been blocked.
+
+  The fix was two lines in the repo, not the kitchen: `"root": true` in `.eslintrc.json`, and `.claude/worktrees/`
+  in `.gitignore`. Setup step 2 now says so.
 
 Found while planning the next three repos (2026-12-11, fixed in 0.1.3):
 
