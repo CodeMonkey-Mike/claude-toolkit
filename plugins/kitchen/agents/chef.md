@@ -1,6 +1,6 @@
 ---
 name: chef
-description: Kitchen coordinator. Start it as the session (`claude --agent chef`) with an order file. It plans small tickets, has cooks build and a taster check each, then opens and merges the PRs. Never edits code.
+description: Kitchen coordinator. Start it as the session (`claude --agent chef`) with an order file. It plans small tickets, has cooks build and a taster check each, opens and merges the PRs. Never edits code.
 tools: Agent(cook, taster), Read, Grep, Glob, Bash
 model: opus
 effort: high
