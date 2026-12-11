@@ -20,13 +20,14 @@ my $T = "sk-ant-oat01-" . ("Ab3_-" x 19);
 die "token length" unless length($T) == 108;
 my ($l1, $l2) = (substr($T, 0, 79), "  " . substr($T, 79));   # wrapped at 80 columns, second line indented
 
-# name => [repos, [[wait for the prompt?, seconds to wait first, bytes to send], ...]]
+# name => [repos, [[wait for, seconds to wait first, bytes to send], ...]]; wait for: 0 nothing, 1 the prompt,
+# 2 the fake gh's first call (the script is running and has hidden input, but hasn't asked for the token yet)
 my %steps = (
   normal        => ["me/one", [[1, 0.3, "$l1\r$l2"], [0, 0.8, "\r"], [0, 2.5, "\r"]]],
   label_first   => ["me/one", [[1, 0.3, "Your OAuth token (valid for 1 year):\r$l1\r$l2"], [0, 1.5, "\r"]]],
   label_noenter => ["me/one", [[1, 0.3, "Your OAuth token (valid for 1 year):\r$l1\r$l2"], [0, 3.0, ""]]],
   repaste       => ["me/one", [[1, 0.3, "$l1\r$l2"], [0, 1.0, "$l1\r$l2"], [0, 1.5, "\r"]]],
-  early_fail    => ["me/one me/missing", [[0, 1.0, $T], [0, 5.0, "\r"]]],   # during 2 s checks; Enter after the end
+  early_fail    => ["me/one me/missing", [[2, 0.3, $T], [0, 5.0, "\r"]]],   # during 2 s checks; Enter after the end
   ctrlc_twice   => ["me/one", [[1, 0.3, "\x03"], [0, 0.15, "\x03"], [0, 1.5, "typed-after\r"]]],
 );
 my $s = $steps{$scenario} or die "unknown scenario $scenario";
@@ -42,7 +43,8 @@ my $slave = "/dev/$new[0]";
 $ENV{PATH} = "$bindir:/usr/bin";
 $ENV{FAKE_GH_LOG} = "$scratch/pty-gh.log";
 $ENV{FAKE_GH_ARGS} = "$scratch/pty-gh-args.log";
-unlink "$scratch/pty-gh.log";
+$ENV{FAKE_GH_STARTED} = "$scratch/gh-started";
+unlink "$scratch/pty-gh.log", "$scratch/gh-started";
 
 my $pid = fork();
 die "fork: $!" unless defined $pid;
@@ -63,8 +65,10 @@ sub pump { my ($secs) = @_; my $end = time + $secs;
     if ($sel->can_read($left)) { my $n = sysread($m, my $buf, 4096); last unless $n; $out .= $buf; }
   } }
 for my $step (@$plan) {
-  my ($wait_prompt, $delay, $bytes) = @$step;
-  if ($wait_prompt) { my $end = time + 20; pump(0.1) while ($out !~ /Paste the token now/ && time < $end); }
+  my ($wait_for, $delay, $bytes) = @$step;
+  my $end = time + 20;
+  pump(0.1) while ($wait_for == 1 && $out !~ /Paste the token now/ && time < $end);
+  pump(0.1) while ($wait_for == 2 && !-e "$scratch/gh-started" && time < $end);
   pump($delay);
   syswrite($m, $bytes) if length $bytes;
 }
