@@ -1,0 +1,110 @@
+{
+  "about": "Where files may live in social-media (Mike, 2026-12-10: the rules live in this one file, and a check reads it, so nothing depends on an agent reading prose). scripts/check-file-placement.py reads it at every commit (.githooks/pre-commit), at the end of every Claude turn (the Stop hook in .claude/settings.json) and by hand (python scripts/check-file-placement.py). Change it only with Mike's OK. What each rule means, and the fix it asks for, is in the check's docstring and messages.",
+
+  "modes_about": "enforce = blocks a commit and is reported at the end of every Claude turn (dead-pointer and orphan-script only at commit: both judge committed files, and reading files every turn costs time). report = listed by a full scan only; never blocks. The last six rules started as report (2026-12-10); five moved to enforce in Phase E the same day, once the repo was clean, and orphan-script in Phase G, after Mike decided on each orphan.",
+  "modes": {
+    "root": "enforce",
+    "moved-out": "enforce",
+    "path-bug": "enforce",
+    "skills": "enforce",
+    "area-top": "enforce",
+    "log-place": "enforce",
+    "temp-folder": "enforce",
+    "library": "enforce",
+    "orphan-script": "enforce",
+    "dead-pointer": "enforce"
+  },
+
+  "root_allowed_about": "Rule root: what may sit in the repo root. Add an entry only with Mike's OK.",
+  "root_allowed": [
+    ".claude", ".git", ".gitattributes", ".github", ".githooks", ".gitignore",
+    "CLAUDE.md", "README.md", "ORCHESTRATOR-PLAN.md",
+    "batches.json",
+    "cleanup", "persona", "playbooks", "repurpose", "schedule-tweets", "scripts", "video-creation", "x-reply-guy"
+  ],
+
+  "moved_out_about": "Rule moved-out: folders that moved out of this repo. One that reappears is a stale copy, or a script or agent still writing to the old place: its files never reach the real project. (A .gitignore line also keeps each from being committed.)",
+  "moved_out": {
+    "video-creation/remotion": "the Remotion project moved to C:/Users/mnede/Documents/Claude/remotion on 2026-12-09 (its own repo): move the file there, and fix the script or doc that wrote it here"
+  },
+
+  "skills": {
+    "about": "Rule skills: a skills/ folder holds code and docs only. allow = paths that may still hold media or logs. artifact_ext = file types that count as media or logs. work_dirs = folder names that count as working folders.",
+    "allow": [
+      "video-creation/longform-edited/skills/container-reference/**",
+      "video-creation/skills/run-queue/state/**"
+    ],
+    "artifact_ext": [".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".mp4", ".mov", ".webm", ".mkv", ".mp3", ".wav",
+                     ".flac", ".m4a", ".aac", ".pdf", ".log", ".tmp"],
+    "work_dirs": ["_previews", "_recon", "_debug", "shots", "downloads", "recon"]
+  },
+
+  "areas": {
+    "about": "Rule area-top: the top of each area holds docs and config only. docs_and_config applies to every area; each area lists its own extra config files. Code goes in the area's scripts/ (or the skills/ or graph/ folder it belongs to). cleanup/ and scripts/ are code folders, so they are not areas.",
+    "docs_and_config": ["*.md", ".gitignore"],
+    "list": {
+      "persona": ["persona.json"],
+      "playbooks": [],
+      "repurpose": [],
+      "schedule-tweets": ["*.html"],
+      "video-creation": [],
+      "x-reply-guy": ["requirements.txt"]
+    }
+  },
+
+  "video_folders": {
+    "about": "Folders that belong to one video, batch or project. Their own one-off scripts, logs and _qa / _previews / _debug folders are fine there, and the area-top, log-place, temp-folder and orphan-script rules leave them alone. The roots are the ones cleanup/targets/video_creation.py and video-creation/skills/cache-cleanup/cache_cleanup.py clean (except the retired assets/projects/, which no longer exists), plus longform-discussion/media and repurpose/output (one set of files per batch). ** spans folders; * stays inside one; a leading ! excludes.",
+    "globs": [
+      "video-creation/shorts/*/**",
+      "!video-creation/shorts/_tooling/**",
+      "video-creation/livestream-repurpose/media/**",
+      "video-creation/livestream-repurpose/transcripts/**",
+      "video-creation/longform-presentation/media/**",
+      "video-creation/longform-edited/media/**",
+      "video-creation/longform-discussion/media/**",
+      "video-creation/ai-engineering/media/**",
+      "video-creation/vertical-ai-persona/media/**",
+      "video-creation/yuli-y-ana/media/**",
+      "repurpose/output/**"
+    ]
+  },
+
+  "library": {
+    "about": "Rule library: video-creation/assets/ is the shared library (Mike, 2026-12-10), so it holds library content only. A folder in it whose name starts with _ is a working folder (QA images, tests, A/B checks, rejects) unless own_folders lists it as one of the library's own kinds: _source (a pack's original files), _waveforms (the music catalog's pictures), _demo (the effects gallery's renders). Add a kind only with Mike's OK.",
+    "folders": ["video-creation/assets"],
+    "own_folders": ["_source", "_waveforms", "_demo"]
+  },
+
+  "logs": {
+    "about": "Rule log-place: a log lives with the run it describes. Besides video folders and temp folders, logs may live here. Git never tracks a log, wherever it is.",
+    "allowed": [
+      "video-creation/*/graph/data/**",
+      "video-creation/skills/run-queue/state/**"
+    ]
+  },
+
+  "temp": {
+    "about": "Rule temp-folder: each area has ONE temp folder, which git ignores: folder (tmp/), or per_area's name for that area (video-creation keeps its cache/, built with video-creation/skills/cache_path.py). names = folder names that mean temp or debug output; one outside a temp folder, a video folder or a skills/ folder is out of place. A temp file that lives only while one command runs may use %TEMP%.",
+    "folder": "tmp",
+    "per_area": {"video-creation": "cache"},
+    "names": ["tmp", "temp", "tmp-*", "tmp_*", "_tmp*", "temp-*", "temp_*", "*-debug", "*_debug", "debug"],
+    "also_allowed": []
+  },
+
+  "scripts": {
+    "about": "Rules orphan-script and dead-pointer. ext = what counts as a script. not_orphans = files that are never orphans (tests, package files). entry_points = scripts that are run by hand or from outside this repo, so nothing here names them: add one only with Mike's OK. history = files whose mentions don't count either way (a log of what happened neither keeps a script alive nor needs its pointers to work; plans and to-do notes in video-creation/todo/ too, 2026-12-10: a plan that lists the orphan scripts must not make them look used). no_pointer_check = files that may name scripts that don't exist: tests plant fake ones, and plans and suggestions name scripts not written yet. pointer_ignore = names that are fine though no repo here has them: placeholders in examples, and other projects' files. Files bigger than max_text_bytes are data, not docs, and are not read. sibling_repos = the repos beside this one whose scripts a doc here may name.",
+    "ext": [".py", ".bat", ".cmd", ".ps1", ".sh"],
+    "not_orphans": ["**/__init__.py", "**/__main__.py", "**/conftest.py", "**/test_*.py", "**/*_test.py"],
+    "entry_points": [],
+    "history": ["**/PROJECT-LOG.md", "**/*.log", "**/*.jsonl", "video-creation/*/graph/data/**",
+                "video-creation/todo/**"],
+    "no_pointer_check": ["**/conftest.py", "**/test_*.py", "**/*_test.py",
+                         "schedule-tweets/docs/retrofit-suggestions.md"],
+    "pointer_ignore": ["**/foo.*", "**/bar.*", "**/example.*", "whisper/transcribe.py"],
+    "max_text_bytes": 2000000,
+    "sibling_repos": ["claude-toolkit", "remotion", "linkedin-automation"]
+  },
+
+  "prune_paths_about": "Never walked: another checkout of this repo (a git worktree) is checked by its own copy of this check.",
+  "prune_paths": [".claude/worktrees/**"]
+}

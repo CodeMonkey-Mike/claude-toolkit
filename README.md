@@ -21,6 +21,7 @@ here runs the same file Claude does.
 | `excalidraw-diagram` | Draws Excalidraw diagrams, with a live preview server and a render check | [coleam00/excalidraw-diagram-skill](https://github.com/coleam00/excalidraw-diagram-skill) | `system-design`, `social-media` |
 | `chatgpt-image` | Makes images with ChatGPT in the logged-in `chatgpt-profile` Chrome, through a chat pool that registers, reuses and deletes every chat | `social-media/repurpose/` (Mike's own, moved 2026-12-09) | `social-media` |
 | `harness-check` | Keeps what a project loads into every session small: each agent's description at most 200 characters, a size limit on every `CLAUDE.md`, a warning when the memory index grows. A hook checks the file the moment a session writes it; the same script runs at commit. **No skill**, so it adds nothing to the context | Mike's own (2026-12-09), from `workflow-enhancements/trim-the-harness.md` | `social-media`, `linkedin-automation` |
+| `file-placement` | Keeps every file where the repo's rules say it belongs: one rules file per repo (`.claude/file-placement.json`), ten rules from stray files in the root to orphan scripts and docs naming a script that doesn't exist, checked at the end of every turn and at commit. **No skill**, so it adds nothing to the context | Mike's own: social-media's `scripts/check-file-placement.py` (2026-11-09 to 2026-12-10), moved here 2026-12-10 | `claude-toolkit` (its own rules), `social-media` |
 | `higgsfield` | Three skills for Higgsfield: `higgsfield-generate` (images and videos through the `higgsfield` CLI), `higgsfield-soul-id` (a face model for identity-faithful generations) and `higgsfield-voice` (voice tracks from the Audio page, driven in a logged-in Chrome because it has no API) | Higgsfield's own skills for its CLI (version 0.3.0) and Mike's voice skill, all moved from `social-media/video-creation/skills/` on 2026-12-09 | `social-media` |
 | `headless-agent` | Python code that starts a Claude Code agent headless (`claude -p --agent`): the real `claude.exe`, a clean environment, one retry when the API is overloaded, one rerun on Opus when the Fable allowance is out. **No skill, hook or command**: pipelines import it | Mike's own: the three copies in social-media's two graphs and linkedin-automation's `find_jobs.py`, made one on 2026-12-09 | nothing to switch on: social-media and linkedin-automation import it |
 
@@ -43,9 +44,17 @@ What we changed in each, compared with the original:
   - The lint scans the folder it is given (`--root`).
 
 - **`harness-check`** (written here, not cloned)
-  - The agent-description check began as `social-media/scripts/check-agent-descriptions.py` and moved here the
+  - The agent-description check began as social-media's `check-agent-descriptions` script and moved here the
     same day, so every project runs the same one. Each project's limits are in its `.claude/harness-check.json`.
   - Details, the limits file and how to wire a commit hook: `plugins/harness-check/README.md`.
+
+- **`file-placement`** (moved from social-media, not cloned)
+  - The check reads only the repo's rules file. A rule a repo doesn't use is `off`, and the settings only it reads
+    may be left out; the fix messages are generic, and a repo replaces them with its own (`fix`, `fix_footer`).
+  - Proved the same before and after: on a stand-in repo with a file breaking every rule, the old and the new
+    check print the same thing and exit the same way in all four modes (full check, commit, paths, end of turn).
+  - This repo runs it on itself: `.claude/file-placement.json` and `.githooks/pre-commit`.
+  - Details, the rules file and how to switch it on in a repo: `plugins/file-placement/README.md`.
 
 - **`higgsfield`** (moved from social-media, not cloned)
   - The voice scripts save their screenshots in the temp folder and run from any folder (in social-media they used

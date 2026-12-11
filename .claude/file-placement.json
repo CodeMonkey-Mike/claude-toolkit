@@ -1,0 +1,51 @@
+{
+  "about": "Where files may live in claude-toolkit, read by its own file-placement plugin (plugins/file-placement). Every plugin is one folder under plugins/ and holds its own code, docs, hooks and tests. Change it only with Mike's OK.",
+
+  "modes_about": "enforce = blocks a commit and is reported at the end of every Claude turn (dead-pointer and orphan-script at commit only). report = listed by a full scan only. off = never runs: this repo has no areas, no shared library and nothing that moved out.",
+  "modes": {
+    "root": "enforce",
+    "moved-out": "off",
+    "path-bug": "enforce",
+    "skills": "enforce",
+    "area-top": "off",
+    "log-place": "enforce",
+    "temp-folder": "enforce",
+    "library": "off",
+    "orphan-script": "enforce",
+    "dead-pointer": "enforce"
+  },
+
+  "root_allowed_about": "Rule root: the marketplace file, the plugins, the docs and git's own files, and pytest's cache (it ignores itself in git, and every test run makes it again).",
+  "root_allowed": [".claude", ".claude-plugin", ".git", ".gitattributes", ".githooks", ".gitignore", ".pytest_cache",
+                   "README.md", "plugins"],
+
+  "skills": {
+    "about": "Rule skills: a skills/ folder holds code and docs only.",
+    "allow": [],
+    "artifact_ext": [".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".mp4", ".mov", ".webm", ".mkv", ".mp3", ".wav",
+                     ".flac", ".m4a", ".aac", ".pdf", ".log", ".tmp"],
+    "work_dirs": ["_previews", "_recon", "_debug", "shots", "downloads", "recon"]
+  },
+
+  "logs": {"about": "Rule log-place: no log lives in this repo; git never tracks one.", "allowed": []},
+
+  "temp": {
+    "about": "Rule temp-folder: this repo keeps no temp folder; a tool's throwaway output goes in the system's temp folder.",
+    "names": ["tmp", "temp", "tmp-*", "tmp_*", "_tmp*", "temp-*", "temp_*", "*-debug", "*_debug", "debug"]
+  },
+
+  "scripts": {
+    "about": "Rules orphan-script and dead-pointer. entry_points = scripts started from outside this repo (other repos' pipelines and commit hooks), with the reason.",
+    "ext": [".py", ".bat", ".cmd", ".ps1", ".sh"],
+    "not_orphans": ["**/__init__.py", "**/__main__.py", "**/conftest.py", "**/test_*.py", "**/*_test.py"],
+    "entry_points": [],
+    "history": ["**/*.log", "**/*.jsonl"],
+    "no_pointer_check": ["**/conftest.py", "**/test_*.py", "**/*_test.py", "plugins/*/tests/fixtures/**"],
+    "pointer_ignore_about": "Names that look like scripts but aren't this repo's: a web address (esm.sh), the Claude Code command on Windows (claude.CMD), and a script deleted on purpose that a record lists (_gen-toccata-be.sh, in the higgsfield-voice notes).",
+    "pointer_ignore": ["**/foo.*", "**/bar.*", "**/example.*", "esm.sh", "claude.cmd", "_gen-toccata-be.sh"],
+    "max_text_bytes": 2000000,
+    "sibling_repos": ["social-media", "linkedin-automation", "remotion"]
+  },
+
+  "prune_paths": [".venv/**", "**/node_modules/**"]
+}

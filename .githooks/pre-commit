@@ -1,0 +1,7 @@
+#!/bin/sh
+# Enable once per clone with:
+#   git config core.hooksPath .githooks
+#
+# Blocks a commit that adds a file where .claude/file-placement.json says it doesn't belong, names a script that
+# doesn't exist, or leaves a script nothing uses. The check is this repo's own file-placement plugin.
+python plugins/file-placement/scripts/check_file_placement.py --staged || exit 1
