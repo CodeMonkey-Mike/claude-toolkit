@@ -1,10 +1,16 @@
 {
   "name": "kitchen",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "A small crew for one order: a chef that plans tickets and never edits code, cooks that each build one ticket in their own git worktree, and a taster that checks every branch before its pull request. Each repo supplies its own rules in .claude/kitchen.md.",
   "author": {
     "name": "CodeMonkey Mike"
   },
   "defaultEnabled": false,
-  "keywords": ["agents", "coordinator", "worktree", "verify", "pull-request"]
+  "keywords": [
+    "agents",
+    "coordinator",
+    "worktree",
+    "verify",
+    "pull-request"
+  ]
 }
