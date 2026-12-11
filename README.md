@@ -26,6 +26,7 @@ script from this folder runs the file here, the current one.
 | `higgsfield` | Three skills for Higgsfield: `higgsfield-generate` (images and videos through the `higgsfield` CLI), `higgsfield-soul-id` (a face model for identity-faithful generations) and `higgsfield-voice` (voice tracks from the Audio page, driven in a logged-in Chrome because it has no API) | Higgsfield's own skills for its CLI (version 0.3.0) and Mike's voice skill, all moved from `social-media/video-creation/skills/` on 2026-12-09 | `social-media` |
 | `headless-agent` | Python code that starts a Claude Code agent headless (`claude -p --agent`): the real `claude.exe`, a clean environment, one retry when the API is overloaded, one rerun on Opus when the Fable allowance is out. **No skill, hook or command**: pipelines import it | Mike's own: the three copies in social-media's two graphs and linkedin-automation's `find_jobs.py`, made one on 2026-12-09 | nothing to switch on: social-media and linkedin-automation import it |
 | `kitchen` | A small crew for one order: a `chef` that plans tickets (one PR each) and never edits code, `cook`s that each build one ticket in their own git worktree, and a `taster` that checks every branch before its PR; the repo's PR reviewer is the critic. Each repo supplies its rules in `.claude/kitchen.md`; the chef's ledger is `plugins/kitchen/scripts/ledger.py`. Start it with `claude --agent chef` | Mike's own (2026-12-10), roadmap K12; design in `workflow-enhancements/cryptorich-dev-environment.md` | `social-media` (the pilot) |
+| `pr-review` | The `claude[bot]` second review on pull requests: the workflow template, `set-claude-token.sh` (saves the bot's token to one or more repos without ever showing it) and `check-claude-token.sh` (tests it). **No skill, hook or agent** | Mike's own (2026-12-11), roadmap K22; the workflow is social-media's | nothing to switch on: repos copy the workflow, and the scripts run from here |
 
 What we changed in each, compared with the original:
 
@@ -73,6 +74,11 @@ What we changed in each, compared with the original:
     pipeline calls with its own way of running the agent once (its log, its heartbeat, where a long prompt goes).
   - Details and the reason for each rule: `plugins/headless-agent/README.md`.
 
+- **`pr-review`** (written here; the workflow is social-media's)
+  - The token scripts turn the first setup's four failed tries into checks. The token is read hidden and joined
+    when the terminal wrapped it. Its start and length are checked before anything is saved. It is never printed.
+  - Details, adding the bot to a repo, and renewing the token: `plugins/pr-review/README.md`.
+
 The first commits of this repo hold each original unchanged, so `git log -- plugins/<name>` shows every change of ours.
 
 ## Switch a plugin on in a project
@@ -102,7 +108,8 @@ It takes effect in the next session started in that project. To switch one on ev
    `playwright`, Chrome, and one login: `python plugins/chatgpt-image/scripts/setup_chatgpt.py`. `harness-check`
    needs only Python, as `python` on the PATH. `higgsfield` needs the `higgsfield` CLI and its login, and for the
    voice skill Python with `playwright` and the logged-in `hfbot-profile` Chrome (`plugins/higgsfield/README.md`).
-   `headless-agent` is never installed or switched on: code imports it from this folder.
+   `headless-agent` is never installed or switched on: code imports it from this folder. Nor is `pr-review`: repos
+   copy its workflow, and its scripts run from this folder.
 
 ## Add a tool
 
