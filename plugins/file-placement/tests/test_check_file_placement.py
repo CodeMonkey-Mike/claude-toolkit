@@ -603,3 +603,20 @@ def test_a_commit_hook_naming_a_sibling_repos_script_is_not_blocked(tmp_path, ru
     p = subprocess.run([sys.executable, str(CHECK), "--root", str(r), "--config", str(rules), "--staged"], cwd=r,
                        env=env, capture_output=True, text=True, encoding="utf-8", errors="replace")
     assert p.returncode == 0, p.stdout + p.stderr
+
+
+def test_the_commit_check_lists_its_orphans_in_the_same_order_every_run(repo):
+    """The orphans come out of a set: without sorting, their order changed with Python's hash seed, run to run."""
+    for name in ("zz_b_tool.py", "zz_a_tool.py", "zz_c_tool.py"):
+        put(repo, f"scripts/{name}", "print(1)" + chr(10))
+    git(repo, "add", "-A")
+    outs = set()
+    for seed in ("1", "2", "3", "4", "5"):
+        p = subprocess.run([sys.executable, str(CHECK), "--root", str(repo), "--config", str(repo.parent / "rules.json"),
+                            "--staged"], env={**os.environ, "PYTHONHASHSEED": seed}, capture_output=True, text=True,
+                           encoding="utf-8", errors="replace")
+        outs.add(p.stdout + p.stderr)
+    assert len(outs) == 1, outs
+    out = outs.pop()
+    assert out.index("zz_a_tool.py") < out.index("zz_b_tool.py") < out.index("zz_c_tool.py")
+

@@ -796,7 +796,7 @@ def staged_orphans(ctx: Ctx) -> tuple[list[Finding], list[Finding]]:
         lost |= mentioned(text, stems) - mentioned(after.get(p, ""), stems)
     if not (added or lost or rules_changed):
         return [], []
-    found = rule_orphan_script(ctx)
+    found = sorted(rule_orphan_script(ctx))   # a set underneath: sorted, or the order changes run to run
     made = [f for f in found if rules_changed or f.path in added or Path(f.path).stem.lower() in lost]
     return made, [f for f in found if f not in made]
 
