@@ -36,7 +36,8 @@ template to `.claude/kitchen.md` and fill in every line. Each agent reads this f
 - **gh:** `gh`, or its full path if an agent's shell may not have it on the PATH
 - **Open a PR:** `gh pr create --repo <owner/repo> --base <default branch> --title "..." --body-file -`, the body
   on stdin (the chef writes no files). The body ends with `<the footer line>`.
-- **Reviews:** `gh pr view <n> --repo <owner/repo> --json reviews,reviewDecision`. The reviewer is <who>.
+- **Reviews:** `gh pr view <n> --repo <owner/repo> --json reviews,reviewDecision 2>/dev/null`. The reviewer is
+  <who>. (gh writes hints to stderr; keep them out of the answer.)
 - **Findings:** `gh api repos/<owner/repo>/pulls/<n>/comments`
 - **Reply in a thread:** `gh api repos/<owner/repo>/pulls/<n>/comments/<id>/replies -f body="..."`
 - **Start a review again** after a round of replies only: <the command>

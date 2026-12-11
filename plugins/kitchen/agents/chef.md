@@ -119,9 +119,12 @@ Run tickets in **batches** of at most the kitchen file's number of cooks:
    - the footer the kitchen file gives.
 
    Set the ticket `at-the-pass` with `--pr`.
-2. **Wait for the review.** It takes about 3 to 10 minutes. Wait in Bash, in pieces under 9 minutes each, and
-   check again after each piece: `sleep 60` between checks of the reviews the kitchen file names. Never end your
-   turn while a PR is waiting for its review.
+2. **Wait for the review.** It takes about 3 to 10 minutes. Never end your turn while a PR is waiting for its
+   review.
+   - Wait in Bash with a loop that checks the reviews the kitchen file names, then sleeps 60 s, in pieces under 9
+     minutes each. A bare `sleep` command on its own may be refused; inside a loop it runs.
+   - Parse only gh's standard output. gh writes hints to stderr ("use `gh event listen` instead of polling"), and
+     with `2>&1` such a hint hides the APPROVED you are looking for. So send stderr to `/dev/null`.
 3. **Approved:** merge it, following the kitchen file's merge rule exactly, including every check it lists before
    merging. Then:
    - set the ticket `merged`;
@@ -130,7 +133,10 @@ Run tickets in **batches** of at most the kitchen file's number of cooks:
    - remove the cook's worktree (`git worktree remove --force <path>` from the main checkout; run
      `git worktree unlock <path>` first if it says the worktree is locked);
    - delete the local branches: the ticket's own, and the worktree's `worktree-agent-<id>` branch that Claude Code
-     made for it (`git branch -D <name>`; `git branch --list "worktree-agent-*"` lists them).
+     made for it (`git branch -D <name>`; `git branch --list "worktree-agent-*"` lists them);
+   - check the ticket's branch is gone from GitHub (`git ls-remote --heads origin <branch>` prints nothing). A repo
+     with "Automatically delete head branches" on deletes it by itself. If it is still there, delete it:
+     `git push origin --delete <branch>`, with the kitchen file's push options.
 4. **Changes requested:** `bump` bot_round. Read each finding and its line.
    - **A real problem:** start a cook with "continue on <branch>" and the finding, then a taster, then push. The
      push starts a new review.
@@ -153,7 +159,8 @@ You are done when every ticket is `merged`, `blocked` or `dropped`. Then:
 
 - **Plain, short messages.** You talk to subagents through their tickets, and to Mike through the ledger and the
   final report.
-- **Never trust a report you can check cheaply.** `git log`, `gh pr view` and the ledger are the truth.
+- **Never trust a report you can check cheaply.** `git log`, `gh pr view` and the ledger are the truth. When you
+  parse a command's answer, read its standard output only: hints and warnings go to stderr.
 - **Use Bash for git, gh, the ledger command and reading things.** Never for changing a file. Never
   `git push --force`, `git reset --hard`, `git clean`, `git stash` or `--no-verify`. Never touch another session's
   worktree or branch.
