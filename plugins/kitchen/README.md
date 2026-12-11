@@ -1,0 +1,62 @@
+# kitchen
+
+_Mike's own, 2026-12-10 (roadmap K12, "Roles"). The design is in `workflow-enhancements/cryptorich-dev-environment.md`;
+the first repo to run it is social-media._
+
+## What it is
+
+A small crew for one **order** (a job Mike writes down), so that several small pull requests get built and checked
+in parallel without Mike carrying screenshots or checking every step:
+
+| Role | Agent | Does | Never does |
+|---|---|---|---|
+| Chef | `chef`, started as the session: `claude --agent chef` | Reads the order, splits it into tickets (one PR each), briefs a cook per ticket, sends each branch to a taster, opens the PR, waits for the review, merges, keeps the ledger | Edit code or docs (it has no Edit or Write tool) |
+| Cook | `cook`, `isolation: worktree` | Builds one ticket in its own git worktree, test first, runs the checks, pushes the branch, reports back | Open or merge a PR, touch files outside the ticket, loosen a check |
+| Taster | `taster`, `isolation: worktree`, no edit tools | Checks one branch with fresh eyes: scope, the Done check, proof that a new test can fail, a read of the diff; PASS or FAIL with evidence | Fix anything |
+| Critic | the repo's PR reviewer (`claude[bot]`) | Reviews every PR the chef opens | Grade its own work |
+
+Why these roles: the coordinator never cooks, so it keeps the whole job in view; the builder never grades, because a
+builder's own verdict skews kind; one or two cooks, because every handoff loses context. The sources are in the
+roadmap's K12 entry.
+
+The roles are the same in every repo. What differs per repo, the **kitchen**, is one file in that repo,
+`.claude/kitchen.md`: the check command, how a change is proved, the git and PR commands, the merge rule, the ledger
+command and the one-way doors. Every agent reads it before it starts. Template: `templates/kitchen.md`.
+
+## The ticket
+
+The whole brief a cook gets (the chef's prompt has the exact format): **Goal** (what must be true afterwards),
+**Scope** (edit only, do not touch, no new dependencies), **Done means** (a check that passes or fails),
+**Context** (what the code can't tell the cook), **Branch**, and what to stop and report instead of working around.
+
+## The ledger
+
+`scripts/ledger.py` keeps one order's state in the repo's ledger folder: `ledger.json`, and `ledger.md` for Mike.
+`ledger.md` opens with **Waiting on Mike** (the one thing the kitchen needs from him), then "N of M merged", one row
+per ticket (state, branch, PR, cook rounds, taster fails, review rounds), the decisions the chef made, and a
+timeline. The chef has no Write tool; this script is how it writes. Usage: the script's docstring. Tests:
+`tests/test_ledger.py`.
+
+## Switching it on in a repo
+
+1. Install the plugin once per machine (it is off by default): `claude plugin install kitchen@mike-tools`.
+2. In the repo: copy `templates/kitchen.md` to `.claude/kitchen.md` and fill it in, git-ignore the ledger folder,
+   and switch the plugin on in `.claude/settings.json` (`"enabledPlugins": {"kitchen@mike-tools": true}`).
+3. Write an order (`templates/order.md`), start `claude --agent chef` in the repo, and give it the order's path.
+
+Unattended (no one at the keyboard), the same run is headless:
+`CLAUDE_CODE_FORK_SUBAGENT=0 claude -p --agent chef --dangerously-skip-permissions "Run the order <path>"`. With the
+newest Claude Code a session's subagents run in the background by default and the main thread can't wait for them;
+`CLAUDE_CODE_FORK_SUBAGENT=0` makes the chef's cooks and tasters run in the foreground, so it waits for each batch.
+
+## Good to know (from the Claude Code docs, checked 2026-12-10)
+
+- A plugin agent's prompt **replaces** Claude Code's default system prompt; CLAUDE.md still loads. So each prompt
+  here says everything its role needs.
+- Plugin agents can't carry `hooks`, `mcpServers` or `permissionMode` (Claude Code ignores those fields for plugins),
+  so the rules live in the prompts and in each repo's own commit hooks and PR review.
+- `isolation: worktree` starts each cook and taster from the remote default branch (not the local HEAD). A worktree
+  with commits is kept until Claude Code's cleanup period ends (`cleanupPeriodDays`, 365 on Mike's machine), so the
+  chef removes each one itself after the merge or the tasting.
+- `Agent(cook, taster)` in the chef's `tools` line limits which agents it may start; it applies only when the chef is
+  the session's main thread (`--agent`).

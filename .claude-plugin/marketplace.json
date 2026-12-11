@@ -48,6 +48,12 @@
       "description": "Higgsfield image, video and voice generation: the CLI skills (generate, Soul ID) and a voice skill that drives the Audio page in a logged-in Chrome.",
       "source": "./plugins/higgsfield",
       "category": "productivity"
+    },
+    {
+      "name": "kitchen",
+      "description": "A small crew for one order: a chef that plans tickets and never edits code, cooks that build each ticket in their own worktree, and a taster that checks every branch. Each repo supplies .claude/kitchen.md.",
+      "source": "./plugins/kitchen",
+      "category": "productivity"
     }
   ]
 }

@@ -1,0 +1,52 @@
+# <repo> kitchen
+
+_The repo's rules for the kitchen plugin's chef, cook and taster (claude-toolkit `plugins/kitchen`). Copy this
+template to `.claude/kitchen.md` and fill in every line. Each agent reads this file before it starts._
+
+## The repo
+
+- **Default branch:** <main or master>
+- **Main checkout:** <absolute path>. Other sessions work here. The chef never edits, commits, stashes or switches
+  branches in it; it only fetches and fast-forwards after a merge (see Merge).
+- **Read first:** <the repo's PR playbook, if any, and anything else every agent needs>
+
+## The ledger
+
+- **Folder:** `<.kitchen>` in the main checkout, git-ignored.
+- **Command** (the chef's `LEDGER`): `python <absolute path to claude-toolkit>/plugins/kitchen/scripts/ledger.py`
+
+## The crew
+
+- **Cooks at once:** 2
+
+## Proof
+
+- **Check command:** `<the repo's one check command>`. Cooks and tasters run it.
+- **Commit hook:** <what the repo's pre-commit hook checks, and how it is switched on>
+- **How a change here is proved:** <for code with tests: the new test passes and the taster shows it red once; for
+  UI: the verify tool's before-and-after; and so on>
+
+## Git and pull requests
+
+- **Push:** `git push -u origin <branch>`
+- **Commit trailer:** `Co-Authored-By: <the model's line>`
+- **Open a PR:** `gh pr create --repo <owner/repo> --base <default branch> --title "..." --body-file <file>`. The
+  body ends with `<the footer line>`.
+- **Reviews:** `gh pr view <n> --repo <owner/repo> --json reviews,reviewDecision`. The reviewer is <who>.
+- **Findings:** `gh api repos/<owner/repo>/pulls/<n>/comments`
+- **Reply in a thread:** `gh api repos/<owner/repo>/pulls/<n>/comments/<id>/replies -f body="..."`
+- **Start a review again** after a round of replies only: <the command>
+
+## Merge
+
+- **Who decides:** <the merge rule, e.g. the reviewer's approval is enough>
+- **Before merging:** <checks: nothing running that loads the code, and so on>
+- **Merge:** `<the merge command>`
+- **After merging:** fetch in the main checkout, check no file the PR touched has local changes there, then
+  `git -C <main checkout> merge --ff-only origin/<default branch>`. If it has local changes, don't fast-forward;
+  record it with `decision`.
+
+## One-way doors: nobody in the kitchen does these
+
+- <e.g. push to the default branch, force-push, `--no-verify`, `git stash`>
+- <the repo's own: deploys, posting, deleting data, spending credits, editing checks to make them pass>
