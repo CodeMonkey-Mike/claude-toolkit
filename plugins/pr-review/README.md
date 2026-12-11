@@ -11,8 +11,8 @@ plugin is never installed. Files are copied from here, and the scripts are run f
 | File | What it does |
 |---|---|
 | `templates/claude-code-review.yml` | The review workflow. Copy it to `.github/workflows/` unchanged. It is the copy social-media and cryptorich-web run, with a header that doesn't name either repo |
-| `scripts/set-claude-token.sh` | Saves a token as the repo secret `CLAUDE_CODE_OAUTH_TOKEN` in one or more repos. It asks for the token without showing it, joins a token the terminal wrapped, and saves nothing until the token's start and length check out |
-| `scripts/check-claude-token.sh` | Tests the secret in one or more repos. It pushes a throwaway branch whose workflow asks Claude for one word, prints the answer, and deletes the branch |
+| `scripts/set-claude-token.sh` | Saves a token as the repo secret `CLAUDE_CODE_OAUTH_TOKEN` in one or more repos. Nothing typed or pasted shows while it runs, and anything it didn't read is thrown away, so the shell can't run it afterwards. It joins a token the terminal wrapped. It saves nothing until every repo lets the account change its secrets and the token's start and length check out |
+| `scripts/check-claude-token.sh` | Tests the secret in one or more repos. It pushes a throwaway branch whose workflow asks Claude for one word, and reports only the run of that commit. Then it deletes the branch and checks nothing is left. A run that was interrupted is cleared by the next one |
 
 ## Adding the bot to a repo
 
@@ -41,7 +41,8 @@ To make and save one, in Mike's own Git Bash (never in a chat):
    as arguments (`owner/repo`).
 3. Paste with Shift+Insert and press Enter. Nothing shows while you paste. The script prints each repo it saved
    to.
-4. A session runs `check-claude-token.sh` on every repo's local folder.
+4. A session runs `check-claude-token.sh` on every repo's local folder. It runs it in the background, because each
+   repo takes a few minutes.
 5. Revoke the old token at claude.ai/settings/claude-code, in the "Claude Code sign-ins" table. Every row there
    reads "Claude Code token", and "last used" says Unknown, so match the old token by its creation time against
    `gh secret list`. Deleting a GitHub secret does not revoke its token.
@@ -66,6 +67,26 @@ now a line in `set-claude-token.sh`:
   the conversation, and it was revoked. The token never goes near a chat now: `claude setup-token` and the script
   both run in Mike's own terminal.
 
+## What a fresh review found before the first use (2026-12-11)
+
+A reviewer with none of the author's context read both scripts before they were merged. It found seven real
+problems, now fixed and pinned by tests:
+
+- **The token test could report an old result.** GitHub keeps the runs of earlier checks, and the lookup took the
+  newest run on the branch. So a new token could "pass" on the last check's run without ever being tested. Now only
+  the run of the commit just pushed counts.
+- **A paste could outlive the script.** Text the script didn't read stayed in the terminal, and the shell ran it as
+  a command after the script ended: the first setup's incident again. Examples: a selection that began on the line
+  above the token, or ran past it, or a paste made before the prompt. Now everything left is thrown away on exit.
+- **The token showed if pasted early.** Input was hidden only while a read was waiting. Now nothing shows from start
+  to end. That needs a real terminal to test, so it is checked by hand.
+- **The repo check proved read access, not the right to change secrets.** Now it asks whether the account is the
+  repo's admin.
+- **An interrupted test left a branch that blocked every later run.** Now the next run clears it, but only a branch
+  whose last commit is the script's own, or that adds nothing to the default branch.
+- **A failed cleanup still printed "deleted".** Now each step is checked, and anything left behind is named.
+- **A short paste looked like a hang.** Now the script says how many characters came in.
+
 ## Where it runs
 
 social-media (since 2026-12-10, PR #2) and cryptorich-web (PR #47). claude-toolkit and coin-research are next, in
@@ -73,7 +94,18 @@ the kitchen rollout.
 
 ## Tests
 
-`python -m pytest -p no:cacheprovider plugins/pr-review/tests`: `set-claude-token.sh` run against a fake `gh`. The
-token reaches every repo exactly as pasted, even when wrapped. Nothing is saved when the token or a repo is wrong.
-The token never appears in the output. Both scripts also go through `bash -n`. `check-claude-token.sh` talks to
-GitHub, so it is tested by running it.
+`python -m pytest -p no:cacheprovider plugins/pr-review/tests`: 25 tests, about 50 s. Both scripts run against a fake
+`gh`, with gh pointed at an empty config and a host that doesn't exist, so a test can never reach GitHub.
+
+- `set-claude-token.sh`:
+  - the token reaches every repo exactly as pasted, even when wrapped;
+  - nothing is saved when the token or a repo is wrong;
+  - the token never appears in the output or in any command's arguments;
+  - nothing is left for the shell.
+- `check-claude-token.sh` uses a local bare repo as its "GitHub":
+  - only the pushed commit's run counts;
+  - every path leaves no branch or worktree;
+  - an interrupted run's leftovers are cleared;
+  - someone else's branch is never touched.
+
+Each of these was broken on purpose once, to see its test go red.

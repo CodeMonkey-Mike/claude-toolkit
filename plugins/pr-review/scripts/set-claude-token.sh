@@ -6,15 +6,18 @@
 #   set-claude-token.sh <owner/repo> [<owner/repo> ...]
 #
 # Run it in your own terminal, right after `claude setup-token` has printed a token:
-#   1. Copy the token. In Git Bash, selecting it with the mouse copies it.
-#   2. Run this script with every repo that should get it.
+#   1. Copy the token, and only the token. In Git Bash, selecting it with the mouse copies it.
+#   2. Run this script with every repo that should get it, and wait for "Paste the token now".
 #   3. Paste with Shift+Insert (Ctrl+V does not paste in Git Bash), then press Enter.
 #
-# The prompt hides what you paste, so the token never shows on screen, in the shell history or in a chat. A token
-# the terminal wrapped onto two lines is joined back together. Nothing is saved until the token's start and length
-# check out. Then each repo gets it through `gh secret set`, which reads it from stdin, so it is never a command
-# argument either. The script never prints the token. Test the result with check-claude-token.sh.
+# From start to end, nothing you type or paste shows on screen. Anything left unread when it ends is thrown away,
+# so no piece of a paste can reach the shell, run as a command and land in the history. A token the terminal
+# wrapped onto two lines is joined back together. Nothing is saved until every repo lets you change its secrets
+# and the token's start and length check out. Then each repo gets it through `gh secret set`, which reads it from
+# stdin, so it is never a command argument either. The script never prints the token.
+# Test the result with check-claude-token.sh.
 #
+# If the terminal stops showing what you type after an interrupted run, type `stty sane` and press Enter.
 # Why each step: claude-toolkit plugins/pr-review/README.md ("What went wrong the first time").
 set -u
 
@@ -27,6 +30,26 @@ if [ $# -eq 0 ]; then
   exit 2
 fi
 
+drain() {
+  # Throw away whatever is still waiting in the input (a paste that came early, or ran past the token).
+  local _junk
+  while IFS= read -rs -t 0.5 _junk; do :; done
+}
+saved_tty=""
+if [ -t 0 ]; then
+  saved_tty=$(stty -g 2>/dev/null)
+  stty -echo 2>/dev/null          # hide input for the whole run, not only while a read waits
+fi
+on_exit() {
+  token=""
+  drain
+  if [ -n "$saved_tty" ]; then
+    stty "$saved_tty" 2>/dev/null
+  fi
+}
+trap on_exit EXIT
+trap 'exit 130' INT TERM HUP
+
 gh=$(command -v gh || true)
 if [ -z "$gh" ] && [ -x "/c/Program Files/GitHub CLI/gh.exe" ]; then
   gh="/c/Program Files/GitHub CLI/gh.exe"
@@ -36,10 +59,13 @@ if [ -z "$gh" ]; then
   exit 1
 fi
 
-# Every repo is checked before the token is asked for, so a typo can't leave the token half saved.
+# Every repo is checked before the token is asked for, so a typo or a missing right can't leave it half saved.
+# Saving a secret needs admin rights on the repo; reading it is not enough.
 for repo in "$@"; do
-  if ! "$gh" repo view "$repo" --json name >/dev/null 2>&1; then
-    echo "gh can't reach $repo. Check the name, and that gh is signed in (gh auth status). Nothing was saved." >&2
+  admin=$("$gh" repo view "$repo" --json viewerCanAdminister --jq .viewerCanAdminister 2>/dev/null)
+  if [ "$admin" != "true" ]; then
+    echo "Can't change secrets in $repo: the name is wrong, gh isn't signed in (gh auth status), or the account isn't" \
+         "its admin. Nothing was saved." >&2
     exit 1
   fi
 done
@@ -55,9 +81,12 @@ token=""
 while [ ${#token} -lt $LENGTH ]; do
   IFS= read -rs line
   ended=$?                      # non-zero at the end of the input; the last piece may still be in $line
-  line=$(printf '%s' "$line" | tr -d '[:space:]')
+  line=${line//[[:space:]]/}
   if [ -n "$line" ]; then
     token="$token$line"
+    if [ ${#token} -lt $LENGTH ] && [ $ended -eq 0 ]; then
+      echo "Got ${#token} of $LENGTH characters. Paste the rest, or press Enter if that was all." >&2
+    fi
   elif [ -n "$token" ]; then
     break                       # an empty line after some text ends the input
   fi                            # (an empty line before any text is a stray Enter: keep reading)
@@ -68,12 +97,14 @@ echo
 case "$token" in
   "$PREFIX"*) ;;
   *)
-    echo "That isn't a Claude Code token: it should start with $PREFIX. Nothing was saved." >&2
+    echo "That isn't a Claude Code token: it should start with $PREFIX. Select only the token (not the line above" \
+         "it) and run this again. Nothing was saved." >&2
     exit 1
     ;;
 esac
 if [ ${#token} -ne $LENGTH ]; then
-  echo "That is ${#token} characters; a token is $LENGTH. Nothing was saved. Copy the whole token and run this again." >&2
+  echo "That is ${#token} characters; a token is $LENGTH. Copy the whole token, and nothing after it, then run this" \
+       "again. Nothing was saved." >&2
   exit 1
 fi
 echo "The token looks right: $LENGTH characters, starting with $PREFIX."
