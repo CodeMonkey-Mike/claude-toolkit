@@ -1,0 +1,103 @@
+#!/usr/bin/env python
+"""check.py: the one check command for claude-toolkit (roadmap K1, 2026-12-11). Exit 0 = every check passed.
+
+    python scripts/check.py              # every plugin's tests and the repo-wide checks, in parallel (under two minutes)
+    python scripts/check.py --only kitchen   # only the items whose name contains "kitchen"
+    python scripts/check.py --list       # what it would run, and how
+
+What it runs:
+- **Every plugin's tests:** `python -m pytest -q -p no:cacheprovider plugins/<name>/tests`, for each plugin with a
+  tests/ folder. A new plugin's tests join by themselves.
+- **The repo-wide checks** (CHECKS below): file placement, the full scan of this repo with its own rules file.
+
+Left out on purpose:
+- `plugins/chatgpt-image/scripts/test_chat_lifecycle.py`. It is an end-to-end test that drives the live ChatGPT
+  account in the logged-in Chrome profile: it creates and deletes real chats, and an early run deleted seven real
+  ones (its header). Only a person runs it, by hand, when no image job is running.
+- harness-check's limits. Its script checks a project's own CLAUDE.md and .claude folder, not the agents and skills
+  inside plugins/, so here it would check nothing.
+
+The kitchen's cooks and tasters run it (.claude/kitchen.md), and a session runs it before opening a pull request. It
+never fixes anything and never loosens a check: a red line is reported, and whoever owns the change fixes the cause.
+"""
+from __future__ import annotations
+
+import argparse
+import concurrent.futures
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+PY = sys.executable
+TIMEOUT_S = 600
+
+# Repo-wide checks: (name, command). Each runs from the repo root and exits 0 when clean.
+CHECKS = [
+    ("file placement (full scan)", [PY, "plugins/file-placement/scripts/check_file_placement.py"]),
+]
+
+
+def plugin_tests() -> list[tuple[str, list[str]]]:
+    """One pytest run per plugin that has a tests/ folder with test files in it."""
+    items = []
+    for tests in sorted((REPO_ROOT / "plugins").glob("*/tests")):
+        if any(tests.glob("test_*.py")):
+            rel = tests.relative_to(REPO_ROOT).as_posix()
+            items.append((f"{tests.parent.name} tests", [PY, "-m", "pytest", "-q", "-p", "no:cacheprovider", rel]))
+    return items
+
+
+def run_one(name: str, cmd: list[str]) -> tuple[str, int, float, str]:
+    start = time.monotonic()
+    try:
+        done = subprocess.run(cmd, cwd=REPO_ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                              timeout=TIMEOUT_S)
+        code, out = done.returncode, (done.stdout + done.stderr)
+    except subprocess.TimeoutExpired:
+        code, out = 124, f"timed out after {TIMEOUT_S} s"
+    return name, code, time.monotonic() - start, out
+
+
+def last_line(out: str) -> str:
+    lines = [line for line in out.strip().splitlines() if line.strip()]
+    return lines[-1].strip() if lines else ""
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="Run every check in claude-toolkit.")
+    ap.add_argument("--only", help="run only the items whose name contains this text")
+    ap.add_argument("--list", action="store_true", help="print what would run, and how, then stop")
+    args = ap.parse_args()
+
+    items = plugin_tests() + CHECKS
+    if args.only:
+        items = [item for item in items if args.only.lower() in item[0].lower()]
+    if not items:
+        print("check: nothing to run")
+        return 1
+    if args.list:
+        for name, cmd in items:
+            print(f"{name}: {' '.join(Path(c).name if c == PY else c for c in cmd)}")
+        return 0
+
+    start = time.monotonic()
+    failed = []
+    with concurrent.futures.ThreadPoolExecutor(max_workers=len(items)) as pool:
+        futures = [pool.submit(run_one, name, cmd) for name, cmd in items]
+        for future in concurrent.futures.as_completed(futures):
+            name, code, secs, out = future.result()
+            print(f"{'PASS' if code == 0 else 'FAIL'}  {name}  ({secs:.0f} s)  {last_line(out)}", flush=True)
+            if code != 0:
+                failed.append((name, out))
+    for name, out in failed:
+        tail = "\n".join(out.strip().splitlines()[-30:])
+        print(f"\n---- {name} (last 30 lines) ----\n{tail}")
+    total = len(items)
+    print(f"\ncheck: {total - len(failed)} of {total} passed in {time.monotonic() - start:.0f} s")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

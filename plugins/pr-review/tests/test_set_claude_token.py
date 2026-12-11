@@ -38,6 +38,7 @@ FAKE_GH = r"""#!/usr/bin/env bash
 printf '%s\n' "$*" >> "$FAKE_GH_ARGS"
 case "$1 $2" in
   "repo view")
+    [ -n "${FAKE_GH_STARTED:-}" ] && : > "$FAKE_GH_STARTED"  # tells a terminal test the script is running
     [ -n "${FAKE_GH_SLOW:-}" ] && sleep "$FAKE_GH_SLOW"     # a slow network: time to paste before the prompt
     case "$3" in *missing*) exit 1 ;; *readonly*) echo false; exit 0 ;; esac
     echo true
@@ -253,7 +254,7 @@ def test_terminal_nothing_reaches_the_shell_after_a_refusal(fake: Fake, tmp_path
 
 @needs_terminal
 def test_terminal_a_paste_before_the_prompt_is_hidden_and_thrown_away(fake: Fake, tmp_path: Path) -> None:
-    # The repo checks take 2 s each; the token is pasted during them, without Enter, and the second repo fails.
+    # The repo checks take 2 s each; the token is pasted during the first, without Enter, and the second repo fails.
     terminal, saved = drive(fake, tmp_path, "early_fail", slow="2")
     assert saved == ""
     assert "me/missing" in terminal

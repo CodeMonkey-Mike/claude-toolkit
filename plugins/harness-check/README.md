@@ -63,7 +63,7 @@ typo must not silently put a limit back to its default.
 2. To check at commit too, call the script from the project's pre-commit hook. A project beside this repo:
 
    ```sh
-   python ../claude-toolkit/plugins/harness-check/scripts/harness_check.py --root . || exit 1
+   python "${CLAUDE_TOOLKIT_DIR:-../claude-toolkit}/plugins/harness-check/scripts/harness_check.py" --root . || exit 1
    ```
 
    A commit hook should **skip with a message, not block**, when the toolkit is not on the machine. social-media
