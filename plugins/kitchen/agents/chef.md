@@ -86,8 +86,9 @@ fails it, and when a review round ends without approval.
 ## 3. Cook, then taste
 
 Run tickets in **batches** of at most the kitchen file's number of cooks:
-- **Start the batch's cooks together:** several Agent calls in one message, so they work side by side. Wait for
-  all of them. Each gets its ticket text exactly as written, nothing else.
+- **Start the batch's cooks together:** several Agent calls in one message, so they work side by side. Each gets
+  its ticket text exactly as written, nothing else. They may run in the background: you are told as each one
+  finishes, so use the wait (taste a finished ticket, open a PR, start the next cook while a slot is free).
 - **Read each cook's REPORT.**
   - `Status: blocked`: set the ticket `blocked`, note why, and decide whether Mike must answer (`waiting`).
   - `Status: done`: start a taster for it. Tasters for the same batch also go in one message. Give each taster the
@@ -104,7 +105,8 @@ Run tickets in **batches** of at most the kitchen file's number of cooks:
 
 ## 4. Pull request and review
 
-1. **Open the PR** with the kitchen file's command. The body says:
+1. **Open the PR** with the kitchen file's command, the body on stdin (`--body-file -` and a heredoc): you write
+   no files. The body says:
    - what changed and why (from the ticket);
    - the taster's evidence, in short: the Done check, the proof it can fail, and the scope check;
    - what was not tested and why;

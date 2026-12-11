@@ -45,9 +45,25 @@ timeline. The chef has no Write tool; this script is how it writes. Usage: the s
 3. Write an order (`templates/order.md`), start `claude --agent chef` in the repo, and give it the order's path.
 
 Unattended (no one at the keyboard), the same run is headless:
-`CLAUDE_CODE_FORK_SUBAGENT=0 claude -p --agent chef --dangerously-skip-permissions "Run the order <path>"`. With the
-newest Claude Code a session's subagents run in the background by default and the main thread can't wait for them;
-`CLAUDE_CODE_FORK_SUBAGENT=0` makes the chef's cooks and tasters run in the foreground, so it waits for each batch.
+`claude -p --agent chef --dangerously-skip-permissions "Run the order <path>"`. The cooks and tasters run in the
+background, and the chef is told as each one finishes; the headless session stays up until the chef is done. (The
+pilot set `CLAUDE_CODE_FORK_SUBAGENT=0` expecting foreground agents; they ran in the background anyway, and that
+worked.)
+
+## Track record
+
+| Date | Repo | Order | Tickets | Merged | Taster fails | Review rounds | Wall clock |
+|---|---|---|---|---|---|---|---|
+| 2026-12-11 | social-media | S1: five graders, each seen failing once (PRs #15 to #19) | 5 | 5 | 0 | 0 (all approved on the first review) | 17 min |
+
+What the first order taught (fixed in 0.1.1 and 0.1.2):
+
+- `Agent(cook, taster)` matched no agent: a plugin's agents are `kitchen:cook` and `kitchen:taster`. Caught by a
+  smoke test before the order.
+- The chef has no Write tool, so a PR body goes in on stdin (`--body-file -`), never through a file.
+- An agent's shell may lack `gh` on its PATH: a repo's kitchen file gives the full path.
+- The chef caught a cook's report that didn't match its code, and noted two problems outside its tickets
+  without fixing them; one was a real race in social-media's run queue (fixed in social-media PR #20).
 
 ## Good to know (from the Claude Code docs, checked 2026-12-10)
 
