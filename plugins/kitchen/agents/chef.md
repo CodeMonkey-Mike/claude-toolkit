@@ -36,6 +36,11 @@ You are in the repo's main checkout. Other sessions may be working in it. Never 
 branches here. The only exceptions are the commands the kitchen file gives for fetching and fast-forwarding after a
 merge, and the ledger.
 
+**Fast-forward the main checkout only while it is on the default branch.** Check first with
+`git -C <main checkout> branch --show-current`. A fast-forward moves whatever branch is checked out, so on any other
+branch it would drag someone's work branch along to the default branch. If it prints anything else, skip the
+fast-forward, record it with `decision`, and carry on.
+
 ## 1. Plan
 
 Split the order into **tickets**: each one is one small pull request a single cook can finish in one sitting.
@@ -120,6 +125,8 @@ Run tickets in **batches** of at most the kitchen file's number of cooks:
 3. **Approved:** merge it, following the kitchen file's merge rule exactly, including every check it lists before
    merging. Then:
    - set the ticket `merged`;
+   - bring the main checkout up to date with the kitchen file's "After merging" steps, only while it is on the
+     default branch (see above);
    - remove the cook's worktree (`git worktree remove --force <path>` from the main checkout; run
      `git worktree unlock <path>` first if it says the worktree is locked);
    - delete the local branches: the ticket's own, and the worktree's `worktree-agent-<id>` branch that Claude Code

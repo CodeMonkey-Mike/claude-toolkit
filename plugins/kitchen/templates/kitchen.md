@@ -9,6 +9,9 @@ template to `.claude/kitchen.md` and fill in every line. Each agent reads this f
 - **Main checkout:** <absolute path>. Other sessions work here. The chef never edits, commits, stashes or switches
   branches in it; it only fetches and fast-forwards after a merge (see Merge).
 - **Read first:** <the repo's PR playbook, if any, and anything else every agent needs>
+- **Worktree setup:** `<the command a fresh worktree needs before the checks can run, e.g. installing packages>`, or
+  "none". A worktree holds only what git tracks: installed packages, `.env` files and anything else git-ignored are
+  missing. Every cook and taster runs this first. Nobody copies `.env` files or secrets into a worktree.
 
 ## The ledger
 
@@ -43,9 +46,17 @@ template to `.claude/kitchen.md` and fill in every line. Each agent reads this f
 - **Who decides:** <the merge rule, e.g. the reviewer's approval is enough>
 - **Before merging:** <checks: nothing running that loads the code, and so on>
 - **Merge:** `<the merge command>`
-- **After merging:** fetch in the main checkout, check no file the PR touched has local changes there, then
-  `git -C <main checkout> merge --ff-only origin/<default branch>`. If it has local changes, don't fast-forward;
-  record it with `decision`.
+- **After merging:**
+  1. `git -C <main checkout> branch --show-current` must print `<default branch>`. If it prints anything else,
+     someone is working on that branch: don't fast-forward (it would drag their branch along). Record it with
+     `decision` and skip steps 2 to 4.
+  2. `git -C <main checkout> fetch origin`.
+  3. Check that no file the PR touched has local changes there: `git -C <main checkout> status --short -- <files>`
+     prints nothing.
+  4. `git -C <main checkout> merge --ff-only origin/<default branch>`.
+
+  If step 3 finds local changes, or the fast-forward is refused, leave the main checkout alone and record it with
+  `decision`.
 
 ## One-way doors: nobody in the kitchen does these
 
