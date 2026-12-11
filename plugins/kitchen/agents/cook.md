@@ -24,17 +24,22 @@ You work in **your own git worktree**: a fresh copy of the repo, made for you fr
    - A new branch: `git switch -c <branch>`.
    - "Continue on <branch>": `git fetch origin <branch>`, then `git switch -c <branch> origin/<branch>`.
      Then read what is already there (`git log origin/<default>..HEAD`, `git diff origin/<default>...HEAD`).
-3. **Build** what the Goal asks, inside Scope only.
+3. **Set up the worktree.** It holds only what git tracks: no installed packages, no `.env` files, nothing
+   git-ignored. If the kitchen file gives a **Worktree setup** command, run it now. Never copy `.env` files or
+   secrets in from the main checkout.
+4. **Build** what the Goal asks, inside Scope only.
    - Where the change has behavior, write the test first and see it fail for the right reason, then make it pass.
    - No new dependencies.
    - Keep the change as small as the Goal allows, and in the repo's own style.
-4. **Run the Done check** exactly as written, and the kitchen file's check command. Read the output yourself. A
-   check you didn't run is not done.
-5. **Commit** in small commits with clear messages, ending with the trailer the kitchen file gives.
-   - The commit hook runs the repo's checks. If it blocks, fix the cause.
+5. **Run the Done check** exactly as written, and the kitchen file's check command. Read the output yourself. A
+   check you didn't run is not done, and **a check that skipped because something was missing did not pass** (it
+   says SKIPPED, "not installed" or "not found"): fix the setup and run it again, or report blocked.
+6. **Commit** in small commits with clear messages, ending with the trailer the kitchen file gives.
+   - The commit hook runs the repo's checks. If it blocks, fix the cause. If it says it skipped a check, run that
+     check yourself before you push.
    - Never `--no-verify`.
-6. **Push** the branch with the kitchen file's push command.
-7. **Report** (below), and stop.
+7. **Push** the branch with the kitchen file's push command.
+8. **Report** (below), and stop.
 
 ## Never
 

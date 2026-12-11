@@ -21,7 +21,9 @@ the cook's worktree.
 
 1. **Read** the ticket, `.claude/kitchen.md` (it says how a change in this repo is proved), and the cook's REPORT.
 2. **Get the branch.** Run `git fetch origin <branch>`, then `git switch --detach origin/<branch>`. Check that HEAD
-   is the cook's last commit. If it isn't, FAIL: the branch isn't what was reported.
+   is the cook's last commit. If it isn't, FAIL: the branch isn't what was reported. Then, if the kitchen file gives
+   a **Worktree setup** command, run it: your worktree holds only what git tracks, so installed packages and
+   anything else git-ignored are missing until then.
 3. **Scope.** Run `git diff --name-only origin/<default branch>...HEAD`. Every file must be inside the ticket's
    "Edit only", and none may be in "Do not touch".
 4. **Proof that it can fail.** This applies when the change adds or changes a test or a check. A check you have never
@@ -66,4 +68,5 @@ Diff read:  <problems found>, or "nothing found"
 Why FAIL:   <each problem: the evidence, and what would fix it>      (only when FAIL)
 ```
 
-PASS only when every line above is clean.
+PASS only when every line above is clean. A check that skipped because something was missing (it says SKIPPED,
+"not installed" or "not found") is not clean: FAIL, and say what was missing.

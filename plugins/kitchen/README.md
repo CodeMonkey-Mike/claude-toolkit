@@ -41,7 +41,9 @@ timeline. The chef has no Write tool; this script is how it writes. Usage: the s
 
 1. Install the plugin once per machine (it is off by default): `claude plugin install kitchen@mike-tools`.
 2. In the repo: copy `templates/kitchen.md` to `.claude/kitchen.md` and fill it in, git-ignore the ledger folder,
-   and switch the plugin on in `.claude/settings.json` (`"enabledPlugins": {"kitchen@mike-tools": true}`).
+   and switch the plugin on in `.claude/settings.json` (`"enabledPlugins": {"kitchen@mike-tools": true}`). The
+   kitchen file's **Worktree setup** line says what a fresh worktree needs before the checks can run (installed
+   packages, for a Node repo).
 3. Write an order (`templates/order.md`), start `claude --agent chef` in the repo, and give it the order's path.
 
 Unattended (no one at the keyboard), the same run is headless:
@@ -64,6 +66,16 @@ What the first order taught (fixed in 0.1.1 and 0.1.2):
 - An agent's shell may lack `gh` on its PATH: a repo's kitchen file gives the full path.
 - The chef caught a cook's report that didn't match its code, and noted two problems outside its tickets
   without fixing them; one was a real race in social-media's run queue (fixed in social-media PR #20).
+
+Found while planning the next three repos (2026-12-11, fixed in 0.1.3):
+
+- **The fast-forward after a merge moves whatever branch the main checkout is on.** Mike's cryptorich-web folder
+  was on an old, merged branch, so the first merge there would have dragged that branch along to `main`. The chef
+  now fast-forwards only while the main checkout is on the default branch, and records it otherwise.
+- **A fresh worktree holds only what git tracks.** A new cryptorich-web worktree has no installed packages, and its
+  commit hook then skipped knip and let the commit through. The kitchen file now has a **Worktree setup** line that
+  every cook and taster runs first, and a check that skipped because something was missing counts as a failure,
+  for the cook and the taster alike.
 
 ## Good to know (from the Claude Code docs, checked 2026-12-10)
 
