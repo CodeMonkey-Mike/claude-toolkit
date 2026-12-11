@@ -58,5 +58,7 @@ newest Claude Code a session's subagents run in the background by default and th
 - `isolation: worktree` starts each cook and taster from the remote default branch (not the local HEAD). A worktree
   with commits is kept until Claude Code's cleanup period ends (`cleanupPeriodDays`, 365 on Mike's machine), so the
   chef removes each one itself after the merge or the tasting.
-- `Agent(cook, taster)` in the chef's `tools` line limits which agents it may start; it applies only when the chef is
-  the session's main thread (`--agent`).
+- A plugin's agents are named with the plugin first: `kitchen:cook`, `kitchen:taster`. In the chef's `tools` line,
+  `Agent(cook, taster)` matched nothing, and the chef could start no agent at all ("Available agents: none", seen
+  2026-12-10). So the line is `Agent(kitchen:cook, kitchen:taster)`, and the chef starts them by those names. The
+  limit applies only when the chef is the session's main thread (`--agent`).
