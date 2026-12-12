@@ -110,3 +110,40 @@ def test_a_pipe_in_a_title_does_not_break_the_table(d):
     run("add", d, "T1", "a | b")
     row = next(line for line in md(d).splitlines() if line.startswith("| T1 "))
     assert row.count("|") == 10  # 9 cells
+
+
+def test_an_unfinished_order_is_picked_up_not_started_again(d: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    run("add", d, "T1", "x")
+    run("set", d, "T1", "merged")
+    run("add", d, "T2", "y")
+    before = (d / "ledger.json").read_text(encoding="utf-8")
+    assert run("init", d, "--order", "./.kitchen/orders/s1.md", "--title", "S1 again") == 1  # the same order file
+    assert (d / "ledger.json").read_text(encoding="utf-8") == before and not list(d.glob("ledger-*"))
+    assert "1 of 2 merged" in capsys.readouterr().err
+    assert run("init", d, "--order", ".kitchen/orders/s1.md", "--title", "S1 over", "--fresh") == 0
+    assert state(d)["title"] == "S1 over" and len(list(d.glob("ledger-*"))) == 2
+
+
+def test_a_finished_order_may_start_again(d: Path) -> None:
+    run("add", d, "T1", "x")
+    run("set", d, "T1", "merged")
+    run("done", d, "--summary", "1 of 1 merged")
+    assert run("init", d, "--order", ".kitchen/orders/s1.md", "--title", "S1 again") == 0
+    assert state(d)["tickets"] == [] and not state(d)["finished"]
+
+
+def test_found_lists_what_the_tasters_saw_outside_the_tickets(d: Path) -> None:
+    assert "Found along the way" not in md(d)
+    assert run("found", d, "T2's taster: utils.py:40 swallows every error") == 0
+    text = md(d)
+    assert "## Found along the way\n\n- T2's taster: utils.py:40 swallows every error\n" in text
+    assert text.index("## Found along the way") < text.index("## Timeline")
+    assert state(d)["found"] == ["T2's taster: utils.py:40 swallows every error"]
+
+
+def test_found_works_on_a_ledger_written_before_it_existed(d: Path) -> None:
+    led = state(d)
+    del led["found"]
+    (d / "ledger.json").write_text(json.dumps(led), encoding="utf-8")
+    assert run("found", d, "a note") == 0
+    assert state(d)["found"] == ["a note"]

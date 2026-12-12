@@ -35,7 +35,8 @@ Commits use that same no-reply address, which this clone's git config sets.
   - `file-placement` and `harness-check`: commit hooks in social-media and cryptorich-web;
   - `headless-agent`: social-media's pipelines and linkedin-automation;
   - `chatgpt-image`: social-media's pipelines;
-  - `plugins/kitchen/scripts/ledger.py`: every kitchen.
+  - `plugins/kitchen/scripts/ledger.py`: every kitchen;
+  - `plugins/kitchen/scripts/run_order.py`: a session starting an order in any kitchen.
 
   Their paths, arguments and output are an interface. Change them only with Mike's OK, and update every caller in
   the same change.

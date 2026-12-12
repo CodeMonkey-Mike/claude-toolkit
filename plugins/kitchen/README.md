@@ -15,6 +15,18 @@ in parallel without Mike carrying screenshots or checking every step:
 | Taster | `taster`, `isolation: worktree`, no edit tools | Checks one branch with fresh eyes: scope, the Done check, proof that a new test can fail, a read of the diff; PASS or FAIL with evidence | Fix anything |
 | Critic | the repo's PR reviewer (`claude[bot]`) | Reviews every PR the chef opens | Grade its own work |
 
+**Models and effort** (Mike, 2026-12-12, from 0.2.0):
+
+| Role | Model | Effort | Why |
+|---|---|---|---|
+| Chef | Fable; Opus if Fable's weekly allowance runs out | high; max on Opus | It plans and judges, and carries the whole order |
+| Cook | Opus | extra high | It builds; up from high |
+| Taster | Opus | max | A taster that sees more catches more; up from Sonnet at extra high |
+
+The chef's model and effort come from the command line (`run_order.py` sets them): an agent file's `effort:` doesn't
+reach the session's main thread. Until 0.2.0 the chef's file said Opus at high, and it ran at medium (order C2's
+transcript, 2026-12-12). The cooks' and tasters' files do set theirs.
+
 Why these roles: the coordinator never cooks, so it keeps the whole job in view; the builder never grades, because a
 builder's own verdict skews kind; one or two cooks, because every handoff loses context. The sources are in the
 roadmap's K12 entry.
@@ -37,6 +49,11 @@ per ticket (state, branch, PR, cook rounds, taster fails, review rounds), the de
 timeline. The chef has no Write tool; this script is how it writes. Usage: the script's docstring. Tests:
 `tests/test_ledger.py`.
 
+- **Found along the way:** problems a taster saw in code its ticket didn't touch. They never fail a ticket and never
+  become tickets in the same order; Mike picks what becomes a later order.
+- **A stopped order is picked up, not started over:** `init` refuses while this order's ledger is unfinished, and
+  the chef carries on from each open ticket's branch and PR instead. `init --fresh` starts it over.
+
 ## Switching it on in a repo
 
 1. Install the plugin once per machine (it is off by default): `claude plugin install kitchen@mike-tools`.
@@ -52,12 +69,20 @@ timeline. The chef has no Write tool; this script is how it writes. Usage: the s
    `gh api -X PATCH repos/<owner>/<repo> -F delete_branch_on_merge=true`.
 4. Write an order (`templates/order.md`), start `claude --agent chef` in the repo, and give it the order's path.
 
-Unattended (no one at the keyboard), the same run is headless:
-`CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 claude -p --agent chef --dangerously-skip-permissions "Run the order <path>"`.
-The cooks and tasters run in the background, and the chef is told as each one finishes. Without that setting, a
-headless session stops any background agent still running 10 minutes after the chef's last turn: a cook that
-starts a copy of the site and proves a change in it takes longer (2026-12-12, order W2's first run). With it, the
-session stays up until the chef is done. (The pilot set `CLAUDE_CODE_FORK_SUBAGENT=0` expecting foreground agents;
+Unattended (no one at the keyboard), run it from the repo's main checkout with the launcher:
+`python <toolkit>/plugins/kitchen/scripts/run_order.py <order path>`, where `<toolkit>` is this repo's main
+checkout.
+- It starts the chef headless on Fable at high effort, and keeps each run's stream in the ledger folder
+  (`ledger-runs/`).
+- If Fable's allowance runs out before the ledger is finished, it resumes the same conversation once, on Opus at
+  max effort. It sets `CLAUDE_CODE_NO_MODEL_FALLBACK=1`, because otherwise Claude Code would quietly carry on with
+  another model at the chef's effort instead of stopping.
+- A run that ends early for any other reason is reported with the command that picks it up (`--pick-up <session>`),
+  not retried.
+- It also sets `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0`. The cooks and tasters run in the background, and the chef
+  is told as each one finishes. Without that setting, a headless session stops any background agent still running
+  10 minutes after the chef's last turn: a cook that starts a copy of the site and proves a change in it takes
+  longer (2026-12-12, order W2's first run). With it, the session stays up until the chef is done. (The pilot set `CLAUDE_CODE_FORK_SUBAGENT=0` expecting foreground agents;
 they ran in the background anyway, and that worked.)
 
 ## Track record
@@ -72,6 +97,7 @@ they ran in the background anyway, and that worked.)
 | 2026-12-12 | cryptorich-web | W1: 11 of knip's 13 unused exports deleted or un-exported, the two in login code left for Mike (PRs #54 to #57) | 4 | 4 | 0 | 0 | 30 min |
 | 2026-12-12 | claude-toolkit | T1: harness-check reads plugin agents, and the toolkit checks its own (PRs #15, #16). The first run Mike watched live | 2 | 2 | 0 | 0 | 20 min |
 | 2026-12-12 | cryptorich-web | W2: no page scrolls sideways at desktop widths (PR #60). The first ticket proved in running copies of the site, the cook's and the taster's own (roadmap K5 + K13) | 1 | 1 | 0 | 0 | 29 min |
+| 2026-12-12 | coin-research | C2: its token filter's four biggest functions brought within the code limits and strict types, an end-to-end test first, and the filter's main file under 500 lines (PRs #10 to #13). The last order on the old models | 4 | 4 | 0 | 0 | 44 min |
 
 What the first order taught (fixed in 0.1.1 and 0.1.2):
 
