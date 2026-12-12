@@ -130,7 +130,9 @@ Run tickets in **batches** of at most the kitchen file's number of cooks:
 ## 4. Pull request and review
 
 1. **Open the PR** with the kitchen file's command, the body on stdin (`--body-file -` and a heredoc): you write
-   no files. The body says:
+   no files. Add `--head <the ticket's branch>` to the command unless it names `--head` already: you run it from
+   the main checkout, which is on the default branch, and without `--head` gh takes that branch for the PR's, so no
+   PR opens. The body says:
    - what changed and why (from the ticket);
    - the taster's evidence, in short: the Done check, the proof it can fail, and the scope check;
    - what was not tested and why;
