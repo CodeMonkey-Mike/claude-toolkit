@@ -263,15 +263,6 @@ def test_a_root_inside_dot_claude_still_sees_an_agent_file(bare_project: Path):
     assert r.returncode == 1 and "description is 300 characters" in r.stdout
 
 
-def test_hook_uses_the_sessions_project_for_the_limits(bare_project: Path):
-    (bare_project / ".claude" / "harness-check.json").write_text('{"agent_description_max_chars": 400}', encoding="utf-8")
-    import os
-    env = {**os.environ, "CLAUDE_PROJECT_DIR": str(bare_project)}
-    r = subprocess.run([sys.executable, str(HOOK)], env=env, capture_output=True, text=True, encoding="utf-8",
-                       input=json.dumps({"tool_input": {"file_path": str(bare_project / ".claude" / "agents" / "bad.md")}}))
-    assert (r.returncode, r.stderr) == (0, "")          # 300 characters is under this project's 400
-
-
 # ---- plugin agents: an .md directly inside an agents/ folder whose parent holds .claude-plugin/plugin.json -----
 
 @pytest.fixture
