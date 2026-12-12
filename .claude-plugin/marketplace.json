@@ -60,6 +60,12 @@
       "description": "The claude[bot] second review on pull requests: the workflow template, a script that saves the bot's token to one or more repos without ever showing it, and a script that tests the token. Nothing to switch on.",
       "source": "./plugins/pr-review",
       "category": "productivity"
+    },
+    {
+      "name": "code-limits",
+      "description": "No god files, no god functions: size and complexity limits with a baseline of today's code that may only shrink.",
+      "source": "./plugins/code-limits",
+      "category": "productivity"
     }
   ]
 }
