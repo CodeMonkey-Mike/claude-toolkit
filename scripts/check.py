@@ -8,14 +8,13 @@
 What it runs:
 - **Every plugin's tests:** `python -m pytest -q -p no:cacheprovider plugins/<name>/tests`, for each plugin with a
   tests/ folder. A new plugin's tests join by themselves.
-- **The repo-wide checks** (CHECKS below): file placement, the full scan of this repo with its own rules file.
+- **The repo-wide checks** (CHECKS below): file placement, the full scan of this repo with its own rules file;
+  and harness-check over this repo: every agent's description (plugin agents included) and every CLAUDE.md.
 
 Left out on purpose:
 - `plugins/chatgpt-image/scripts/test_chat_lifecycle.py`. It is an end-to-end test that drives the live ChatGPT
   account in the logged-in Chrome profile: it creates and deletes real chats, and an early run deleted seven real
   ones (its header). Only a person runs it, by hand, when no image job is running.
-- harness-check's limits. Its script checks a project's own CLAUDE.md and .claude folder, not the agents and skills
-  inside plugins/, so here it would check nothing.
 
 The kitchen's cooks and tasters run it (.claude/kitchen.md), and a session runs it before opening a pull request. It
 never fixes anything and never loosens a check: a red line is reported, and whoever owns the change fixes the cause.
@@ -36,6 +35,7 @@ TIMEOUT_S = 600
 # Repo-wide checks: (name, command). Each runs from the repo root and exits 0 when clean.
 CHECKS = [
     ("file placement (full scan)", [PY, "plugins/file-placement/scripts/check_file_placement.py"]),
+    ("harness-check (this repo)", [PY, "plugins/harness-check/scripts/harness_check.py", "--root", "."]),
 ]
 
 
