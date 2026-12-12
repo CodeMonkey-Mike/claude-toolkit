@@ -1,6 +1,6 @@
 {
   "name": "stop-check",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Runs the repo's fast checks on the files an agent edited before it may finish its turn, and hands any failure back to it. Each repo lists its checks in .claude/stop-check.json. No skill, so it adds nothing to the context.",
   "author": {
     "name": "CodeMonkey Mike"

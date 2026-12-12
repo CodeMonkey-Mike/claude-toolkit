@@ -143,8 +143,9 @@ def load_baseline(root: Path) -> dict[str, dict[str, int]]:
 
 
 def save_baseline(root: Path, baseline: dict[str, dict[str, int]]) -> None:
-    data: dict[str, Any] = {"_about": "Written by code_limits.py (claude-toolkit's code-limits plugin), never by hand: "
-                            "what was over a limit when the check started, at that size. It may only shrink."}
+    # The note names no script file: in another repo, the file-placement check would call the name a dead pointer.
+    data: dict[str, Any] = {"_about": "Written by claude-toolkit's code-limits plugin, never by hand: what was over a "
+                            "limit when the check started, at that size. It may only shrink."}
     data.update({m: dict(sorted(baseline[m].items())) for m in MEASURES})
     (root / BASELINE).write_text(json.dumps(data, indent=1) + "\n", encoding="utf-8", newline="\n")
 
