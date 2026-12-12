@@ -394,3 +394,7 @@ def main(argv: list[str]) -> int:
 
 if __name__ == "__main__":
     sys.exit(main(sys.argv))
+
+
+def _planted_for_the_red_pr_proof():
+    return undefined_name_on_purpose
