@@ -46,6 +46,8 @@ timeline. The chef has no Write tool; this script is how it writes. Usage: the s
    packages, for a Node repo). Cooks and tasters work in copies inside the repo's folder (`.claude/worktrees/`),
    so git-ignore that folder too, and give a legacy ESLint config (`.eslintrc*`) `"root": true`. Otherwise a
    whole-folder scan like knip counts the copies' files, and lint in a copy also loads the main folder's config.
+   If the repo runs file-placement, add `.claude/kitchen/orders/**` to its `history`: an order names files its
+   tickets haven't made yet, which the dead-pointer rule would otherwise refuse.
 3. On GitHub, switch on "Automatically delete head branches", so a merged ticket's branch goes away by itself:
    `gh api -X PATCH repos/<owner>/<repo> -F delete_branch_on_merge=true`.
 4. Write an order (`templates/order.md`), start `claude --agent chef` in the repo, and give it the order's path.
