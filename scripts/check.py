@@ -32,8 +32,11 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import json
+import os
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -41,9 +44,24 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 PY = sys.executable
 TIMEOUT_S = 600
 
+
+
+def placement_args() -> list[str]:
+    """On GitHub's runner the sibling repos (.claude/file-placement.json, scripts.sibling_repos) aren't there, so the
+    dead-pointer rule, which also looks for a named script in them, would call every name of theirs dead. CI runs the
+    scan with that one rule off; on this machine it runs in full (here, at commit and at the end of every turn)."""
+    if os.environ.get("GITHUB_ACTIONS") != "true":
+        return []
+    rules = json.loads((REPO_ROOT / ".claude" / "file-placement.json").read_text(encoding="utf-8"))
+    rules["modes"]["dead-pointer"] = "off"
+    copy = Path(tempfile.gettempdir()) / "file-placement-ci.json"
+    copy.write_text(json.dumps(rules), encoding="utf-8")
+    return ["--config", str(copy)]
+
+
 # Repo-wide checks: (name, command). Each runs from the repo root and exits 0 when clean.
 CHECKS = [
-    ("file placement (full scan)", [PY, "plugins/file-placement/scripts/check_file_placement.py"]),
+    ("file placement (full scan)", [PY, "plugins/file-placement/scripts/check_file_placement.py", *placement_args()]),
     ("harness-check (this repo)", [PY, "plugins/harness-check/scripts/harness_check.py", "--root", "."]),
     ("Ruff", [PY, "-m", "ruff", "check", "--no-cache", "--quiet", "."]),
     ("types (basedpyright, strict)", [PY, "-m", "basedpyright"]),
