@@ -1,0 +1,6 @@
+{
+  "about": "No god files, no god functions (roadmap K4, 2026-12-12): plugins/code-limits. What was over a limit on 2026-12-12 is in code-limits-baseline.json at its size and may only shrink; anything new meets these limits.",
+  "files": ["**/*.py"],
+  "exclude": [".claude/**"],
+  "limits": {"file_lines": 500, "function_lines": 80, "complexity": 12, "nesting": 4}
+}

@@ -9,7 +9,16 @@ What it runs:
 - **Every plugin's tests:** `python -m pytest -q -p no:cacheprovider plugins/<name>/tests`, for each plugin with a
   tests/ folder. A new plugin's tests join by themselves.
 - **The repo-wide checks** (CHECKS below): file placement, the full scan of this repo with its own rules file;
-  and harness-check over this repo: every agent's description (plugin agents included) and every CLAUDE.md.
+  harness-check over this repo: every agent's description (plugin agents included) and every CLAUDE.md; and the code
+  checks of roadmap K4 (2026-12-12):
+  - **Ruff** (`ruff.toml`): undefined names, unused imports and variables, pycodestyle's errors.
+  - **Types:** basedpyright in strict mode for our own code (`pyrightconfig.json`). The errors that existed on
+    2026-12-12 are recorded in `.claude/basedpyright-baseline.json`; only new ones fail.
+  - **Code limits** (`.claude/code-limits.json`): file length, and each function's length, branches and nesting. What
+    was over a limit on 2026-12-12 is in `.claude/code-limits-baseline.json` at its size, and may not grow.
+  Both baselines only shrink: never write either again to make a check pass.
+
+What it needs beyond Python: `python -m pip install --user -r scripts/requirements-check.txt` (CI installs the same).
 
 Left out on purpose:
 - `plugins/chatgpt-image/scripts/test_chat_lifecycle.py`. It is an end-to-end test that drives the live ChatGPT
@@ -36,6 +45,9 @@ TIMEOUT_S = 600
 CHECKS = [
     ("file placement (full scan)", [PY, "plugins/file-placement/scripts/check_file_placement.py"]),
     ("harness-check (this repo)", [PY, "plugins/harness-check/scripts/harness_check.py", "--root", "."]),
+    ("Ruff", [PY, "-m", "ruff", "check", "--no-cache", "--quiet", "."]),
+    ("types (basedpyright, strict)", [PY, "-m", "basedpyright"]),
+    ("code limits", [PY, "plugins/code-limits/scripts/code_limits.py"]),
 ]
 
 

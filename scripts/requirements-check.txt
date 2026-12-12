@@ -1,0 +1,9 @@
+# What scripts/check.py needs beyond Python 3.12, pinned (roadmap K1 and K4, 2026-12-12). CI installs exactly this;
+# on this machine: python -m pip install --user -r scripts/requirements-check.txt
+pytest==9.1.1
+ruff==0.17.6
+basedpyright==1.40.2
+# Imported by plugin scripts. They are here so the type checker sees the same libraries everywhere: without them
+# their imports fail in CI and not on this machine.
+playwright==1.58.0
+pillow==12.2.0

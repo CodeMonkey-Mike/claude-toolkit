@@ -9,7 +9,6 @@ Run, from the claude-toolkit root: python -m pytest -p no:cacheprovider plugins/
 
 from __future__ import annotations
 
-import importlib.util
 import json
 import os
 import subprocess

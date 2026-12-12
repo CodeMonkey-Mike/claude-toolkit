@@ -1,0 +1,33 @@
+name: Check
+
+# The one check, scripts/check.py, on every pull request and on master (roadmap K1, 2026-12-12): every plugin's tests,
+# file placement, harness-check, Ruff, strict types and the code limits. It runs on Windows, like the machine these
+# tools run on. This repo is public, so the minutes cost nothing. GitHub requires it to pass before a merge.
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+
+concurrency:  # a newer push replaces a check still running on an older commit
+  group: check-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: scripts/requirements-check.txt
+      - run: python -m pip install -r scripts/requirements-check.txt
+      - run: |
+          git config --global user.name "check"
+          git config --global user.email "check@localhost"
+      - run: python scripts/check.py

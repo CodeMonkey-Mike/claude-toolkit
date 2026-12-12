@@ -1,6 +1,7 @@
 {
   "enabledPlugins": {
     "file-placement@mike-tools": true,
-    "kitchen@mike-tools": true
+    "kitchen@mike-tools": true,
+    "stop-check@mike-tools": true
   }
 }

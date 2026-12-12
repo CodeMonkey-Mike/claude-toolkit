@@ -1,6 +1,6 @@
 {
   "name": "code-limits",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "No god files, no god functions: limits on file length and on each Python function's length, branches and nesting, with a baseline of today's oversize code that may only shrink. A script that a repo's check runs; no skill or hook.",
   "author": {
     "name": "CodeMonkey Mike"

@@ -1,6 +1,6 @@
 {
   "name": "chatgpt-image",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Make images with ChatGPT by driving one logged-in Chrome profile, through a chat pool that registers, reuses and deletes every chat it opens.",
   "author": {
     "name": "CodeMonkey Mike"

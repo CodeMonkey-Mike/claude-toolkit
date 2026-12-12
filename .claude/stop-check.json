@@ -1,0 +1,8 @@
+{
+  "about": "What the stop-check plugin runs on the Python files an agent edited, before it may finish (roadmap K1, 2026-12-12). The full set is python scripts/check.py.",
+  "checks": [
+    {"name": "Ruff", "files": ["**/*.py"], "run": ["python", "-m", "ruff", "check", "--no-cache", "--quiet", "--force-exclude", "{files}"]},
+    {"name": "types (basedpyright, strict)", "files": ["**/*.py"], "run": ["python", "-m", "basedpyright", "{files}"]},
+    {"name": "code limits", "files": ["**/*.py"], "run": ["python", "plugins/code-limits/scripts/code_limits.py", "{files}"]}
+  ]
+}
