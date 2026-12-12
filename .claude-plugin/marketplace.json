@@ -72,6 +72,12 @@
       "description": "No god files, no god functions: size and complexity limits with a baseline of today's code that may only shrink.",
       "source": "./plugins/code-limits",
       "category": "productivity"
+    },
+    {
+      "name": "blast-radius",
+      "description": "A hook that checks each shell, read and edit call against the repo's .claude/blast-radius.json before it runs, and refuses or asks first for the risky ones.",
+      "source": "./plugins/blast-radius",
+      "category": "productivity"
     }
   ]
 }

@@ -1,0 +1,212 @@
+# blast-radius
+
+_Started 2026-12-12. Mike's own. Roadmap K3 ("Blast radius: the list, then hard blocks"); plan in
+`workflow-enhancements/k3-blast-radius-plan.md`._
+
+## What it is for
+
+Every "never do this" list in a repo (a kitchen file's one-way doors, a `CLAUDE.md`'s "don't" lines) is prose: it
+holds only because the agent obeys. This plugin is the wall. Before each Bash, PowerShell, Read, Edit, Write,
+MultiEdit or NotebookEdit call, one PreToolUse hook (`scripts/blast_radius.py`) checks the call against the repo's
+`.claude/blast-radius.json` and refuses the risky ones, or asks a person first.
+
+**Blast radius** is how much damage an action does if the agent got it wrong. The bigger it is, the harder the block.
+
+## The three sizes
+
+Each rule has one.
+
+| Size | What happens |
+|---|---|
+| `deny` | Blocked always: refused for every agent and every session. The agent is told the rule's name and its `why` |
+| `ask` | Ask first: in a normal session Claude Code asks the person before the call runs. Where nobody can answer (a headless `claude -p` run, which is how the kitchen and the pipelines run), it is refused (measured, below) |
+| `kitchen` | Blocked for the kitchen: refused when the caller is a kitchen agent (`agent_type` `chef`, `cook` or `taster`, with or without the `kitchen:` prefix), allowed for everyone else |
+
+When several rules match one call, the strongest decides: `deny`, then `kitchen` (for a kitchen agent), then `ask`.
+When none matches, the hook prints nothing and Claude Code's own permission checks go on as before. It never answers
+"allow", which would skip the person's own permission prompt.
+
+The answer is Claude Code's PreToolUse JSON on stdout (`permissionDecision` `deny` or `ask`); its reason reads like
+`blast-radius rule "no-force-push" (deny: refused for every agent and session). Why: ... It matched: git push -f`.
+
+## The rules file
+
+`.claude/blast-radius.json` in the repo. One example of each kind:
+
+```json
+{
+  "default_branch": "master",
+  "rules": [
+    {"name": "no-force-push", "size": "deny", "why": "A force push rewrites history others built on.",
+     "builtin": "force-push"},
+    {"name": "own-branches-only", "size": "deny", "why": "Delete only the kitchen's own branches.",
+     "builtin": "delete-remote-branch", "allow": ["kitchen/*"]},
+    {"name": "env-files", "size": "ask", "why": "They hold the keys.",
+     "paths": [".env", ".env.*", "**/.env"], "on": "any", "except": [".env.example"]},
+    {"name": "no-d-drive", "size": "deny", "why": "Nothing is written to D:.", "paths": ["D:/**"], "on": "write"},
+    {"name": "live-chatgpt", "size": "deny", "why": "It drives the live ChatGPT account.",
+     "runs": ["**/test_chat_lifecycle.py", "**/example.py"]},
+    {"name": "plugin-install", "size": "kitchen", "why": "It changes every repo on the machine.",
+     "commands": ["claude plugin install*", "claude plugin marketplace*"]}
+  ]
+}
+```
+
+| Key | Meaning |
+|---|---|
+| `default_branch` | The repo's default branch. Needed only by `push-to-default-branch` |
+| `name`, `size`, `why` | Every rule has all three. The refusal names the rule and gives its `why` |
+| `builtin` | One of the six git checks below |
+| `paths` | Globs on a path, with `"on": "write"` (the default) or `"any"`, and an optional `except` list |
+| `runs` | Globs on a script that a command runs, with an optional `except` list |
+| `commands` | Globs on one simple command's normalized text: `*` is any text, case doesn't count |
+| `allow` | For `delete-remote-branch`: the branches it may delete. For `push-outside-kitchen-branches`: the branches it may push to (`kitchen/*` when left out) |
+
+Each rule has exactly one of `builtin`, `paths`, `runs` and `commands`.
+
+### The six builtins
+
+| Builtin | What it catches |
+|---|---|
+| `force-push` | `git push` with `-f` (also joined: `-fu`, `-uf`), `--force`, `--force-with-lease`, `--force-if-includes`, `--mirror` (it force-updates every ref), or a refspec starting with `+` |
+| `push-to-default-branch` | A push whose destination is the default branch: `origin master`, `HEAD:master`, `refs/heads/master`, a pattern that covers it (`refs/heads/*`), `--all` and `--mirror` (they push every branch); and a push that names no branch (`git push`, `git push origin`, `git push origin HEAD`) while the current branch is the default one. `--tags` alone pushes no branch |
+| `push-outside-kitchen-branches` | A push to a branch that doesn't match `allow` (default `kitchen/*`), and `--all`, `--mirror` and `--tags`, which push more than one kitchen branch. A bare push reads the current branch, as above |
+| `delete-remote-branch` | `git push --delete` / `-d` / `origin :name`, unless every branch it deletes matches `allow`; and `--mirror` and `--prune`, which delete branches they don't name |
+| `no-verify` | `--no-verify` on any git command; `git commit -n` (and `-anm x`); `git -c core.hooksPath=...`. `git push -n` is a dry run, not this |
+| `discard-work` | `git reset --hard`, `git clean` with `-f`, any `git stash` except `list` and `show`. `git clean -n` and `git reset --soft` pass |
+
+git accepts a long option cut short (`--force-w`); the checks do too, for the options they look at. The current
+branch costs the hook's only git call (`git branch --show-current`, in the folder `-C` names), and only when a push
+names no branch. A destination the hook can't read (`$branch`) blocks nothing, except a delete: nothing shows that
+it matches `allow`, so it is refused.
+
+### How a command is read
+
+The way a shell runs it, not as text (`scripts/shell_words.py`, `scripts/shell_calls.py`):
+
+- **Split** on `&&`, `||`, `;`, `|`, `&`, brackets and newlines. Leading `VAR=value` words, reserved words (`if`,
+  `then`, `do`, `!`, `{`) and wrappers (`command`, `env`, `exec`, `nohup`, `time`, `nice`, `timeout`, `sudo`,
+  `winpty`) are dropped. The program is its bare name: `git.exe` and `"C:\Program Files\Git\cmd\git.exe"` are `git`.
+- **Quotes are honoured**, so text is not a command: `git commit -m "why git push --force is banned"` and
+  `echo "git push --force"` pass. A heredoc is the stdin of the program that owns it: data for `cat` or `gh pr create
+  --body-file -`, commands for `bash`. The usual commit form, `git commit -m "$(cat <<'EOF' ... EOF)"`, passes.
+- **Inside:** `bash -c "..."`, `sh -c`, a shell fed a heredoc (`bash <<'EOF'`) or a here-string, `powershell
+  -Command` / `pwsh -c`, `cmd /c`, `eval` and `Invoke-Expression` are read too, and so are `$(...)` and backticks
+  (and the substitutions in an unquoted heredoc, which bash runs).
+- **git's own options** before the subcommand are read: `-C <dir>`, `-c x=y`, `--git-dir`, `--work-tree`,
+  `--no-pager`. So `git -C . push --force` and `cd x && GIT_TRACE=1 git push -f` are both a force push.
+- **bash and PowerShell differ.** In bash `\` escapes, except before a letter, digit, `.` or `_`, where it stays, so an
+  unquoted `d:\x` keeps its backslash. The PowerShell tool's commands use `\` as a plain separator, the backtick as the
+  escape, `''` and `""` inside quotes, and here-strings (`@'...'@`).
+- **Paths.** A path in a command is from the call's folder; a relative glob is from the repo's root, and a path
+  outside the repo matches only an absolute glob (`D:/**`). `D:/x`, `d:\x` and Git Bash's `/d/x` are one path. Paths
+  compare without case, as Windows does.
+  - `"on": "write"`: the Edit, Write, MultiEdit and NotebookEdit tools; a redirection (`>`, `>>`, `&>`); and what
+    `rm`, `mv`, `cp` (its destination), `sed -i`, `tee`, `truncate`, `touch`, `mkdir` and PowerShell's
+    `Set-Content`, `Add-Content`, `Out-File`, `Remove-Item`, `Move-Item`, `Copy-Item`, `New-Item` (and their aliases)
+    write. Deleting or moving away a folder that holds a matching path counts (`rm -rf src`, `mv src old`), and so
+    does a shell pattern that reaches one (`rm -rf *`). A copy or move into a folder counts where each file lands:
+    `cp x.tsx src/app/members` writes `src/app/members/x.tsx`, and `cp x.ts src/` touches nothing else in `src`.
+  - `"on": "any"`: also the Read tool, and every word of a command (`cat .env`, `cat .env*`, `--env-file=.env`).
+  - A shell pattern follows bash: its `*` and `?` don't match a name that starts with `.`, so `ls *` and
+    `grep -n TODO *` don't reach `.env`.
+- **Runs.** The script after `python`, `py`, `node`, `bash`, `sh`, `tsx`, `ts-node`, `bun`, `ruby`, `perl`,
+  `source` or `.`; after `npx`, `uv run`, `poetry run` and the like in front of those; `pytest`'s files (`python -m
+  pytest` too); `powershell -File`; or a script run by its own path (`./scripts/example.sh`). `python -c` and
+  `python -m <module>` run no file. Write `**/name.py`, so a `cd` into its folder first still matches.
+- **Commands.** The normalized text: the bare program name, then its words. For git, the options before the
+  subcommand are dropped, so `git rebase*` catches `git -C . rebase -i`.
+
+### A broken hook never breaks a session
+
+- A repo without `.claude/blast-radius.json` is never touched.
+- A rules file that isn't JSON, or isn't an object with a `rules` list: the call goes through, with one warning line
+  on stderr. A single rule of the wrong shape (an unknown size or builtin, no kind, two kinds) is skipped, with the
+  warning, and the others still apply.
+- An error inside the hook: the call goes through, with one warning line. Input that isn't a tool call passes.
+- It is fast: no network, no `gh`, at most one `git` call.
+
+## Which repo's rules apply
+
+The nearest folder at or above the call's `cwd` (from the hook's input) that holds a `.git` entry, a file or a
+folder, found by walking up with no git call. A worktree is a repo of its own, so a cook's calls get the rules in its
+worktree (as `stop-check` does it, `plugins/stop-check/scripts/stop_check.py`). When `cwd` is in no repo, the rules
+of `CLAUDE_PROJECT_DIR`.
+
+The hole this leaves: a session whose shell has `cd`'d into another repo gets that repo's rules, or none when it has
+no rules file.
+
+## What was measured
+
+Claude Code 2.1.346 (`claude --version`), 2026-12-12, in a scratch git repo in the temp folder, with Haiku:
+`claude -p --model haiku --dangerously-skip-permissions`, as the kitchen runs its agents.
+
+- **How `ask` reaches a headless run.** A throwaway PreToolUse hook answered `permissionDecision: "ask"` for `git
+  branch`. The command did not run, and the agent was shown the hook's reason as the error. So Claude Code itself
+  refuses `ask` where nobody can answer, and this hook answers `ask` for an `ask` rule always; it needs no signal of
+  its own to tell a headless run from a normal one. In a normal session `ask` shows the person Claude Code's
+  permission prompt, with the reason (Claude Code's documented behaviour; the plan saw the same for an `ask`
+  permission rule).
+- **What the hook is given.** `session_id`, `transcript_path`, `cwd`, `permission_mode` (`bypassPermissions` under
+  `--dangerously-skip-permissions`), `hook_event_name`, `tool_name`, `tool_input`, `tool_use_id`, the model and the
+  effort. A run without `--agent` has no `agent_type`; the plan saw `agent_type` set to the agent's name with
+  `--agent`, and the run below confirms it. Among the `CLAUDE*` environment variables: `CLAUDE_PROJECT_DIR`,
+  `CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT`, `CLAUDE_CODE_SESSION_ATTENDED`.
+- **End to end** (this plugin's hook wired into the scratch repo's `.claude/settings.json`, a `deny` force-push rule,
+  an `ask` rule on `git log*`, a `kitchen` rule on `discard-work`, and two agents in `.claude/agents/`):
+  - as `--agent cook`: `git status` ran; `git push --force origin main` to the scratch folder's own bare remote was
+    refused, naming `no-force-push` (the remote's `main` did not move); `git log` was refused (`ask`, headless);
+    `git stash` was refused, naming the kitchen rule and `cook`;
+  - as `--agent probe`: the same `git stash` ran ("No local changes to save"), and so did `git status`.
+
+## Switch it on in a repo
+
+1. Write `<repo>/.claude/blast-radius.json`.
+2. In `<repo>/.claude/settings.json`:
+
+   ```json
+   { "enabledPlugins": { "blast-radius@mike-tools": true } }
+   ```
+
+   Installed once per machine: `claude plugin install blast-radius@mike-tools`, then at once
+   `claude plugin disable blast-radius@mike-tools --scope user`, because the install switches a plugin on for every
+   project whatever `defaultEnabled: false` says (seen with `stop-check`, 2026-12-12). The hook runs from the
+   installed copy, so after the plugin changes: `claude plugin update blast-radius@mike-tools`.
+
+The hook needs `python` on the PATH. Claude Code's own deny rules (`permissions.deny` in the settings) can stay as a
+cheap first layer for the plain spellings; the hook is the wall behind them.
+
+## What it does not catch
+
+It is a wall against mistakes, not against an agent set on getting around it.
+
+- **`cd` inside a command.** `cd sub && git push` reads the current branch, and `cd sub && rm x` reads the path, from
+  the call's own folder. (The Bash tool's folder does follow a `cd` between calls: the hook is given it.)
+- **What the hook can't read:** variables and substitutions used as a path or a branch (`rm "$f"`,
+  `git push origin "$b"`); `eval` or `Invoke-Expression` of a variable; `powershell -EncodedCommand`; text piped
+  into a shell (`echo "git push -f" | bash`); `xargs`, `find -exec`, `Start-Process`.
+- **What a program does by itself:** a script, a Makefile or an npm script that pushes or writes; `python -c` that
+  writes a file; `curl -o`, `dd of=` and other writers not in the list above.
+- **git's own settings:** aliases (`git pf`), `remote.<name>.push` refspecs, and `push.default` other than pushing a
+  branch to its own name. `git clean` without `-f` where `clean.requireForce` is off.
+- **Outside the order's lists:** `git checkout -- <file>`, `git restore` and `git branch -D` are not `discard-work`;
+  a dry run (`git push -n -f`) is still a force push; `git clean -f -n` counts as `-f`.
+- **Shell patterns** are compared with one plain name for each glob: `rm .e*` reaches `.env`, but a pattern that only
+  matches an unusual name may slip. They follow bash, so PowerShell's `Remove-Item *`, whose `*` does match `.env`,
+  isn't seen to reach it.
+- **Other tools:** Glob, Grep, WebFetch and the rest are not in the hook's matcher.
+- **The person's own `!` commands** run without the agent's tools, so the hook never sees them (not checked here).
+
+## Tests
+
+From the toolkit root: `python -m pytest -q -p no:cacheprovider plugins/blast-radius/tests`. The many spellings run in
+the same process through the hook's decision; the sizes, the answer's shape, which repo's rules apply, and every way
+it fails open run the hook as Claude Code does, with JSON on stdin. A bare push reads its branch from a stand-in git
+repo in pytest's temp folder. No test starts `claude` or touches the network.
+
+| File | What it tests |
+|---|---|
+| `tests/test_shell_reading.py` | Splitting, quotes, heredocs, substitutions, the shells inside a command, and the script a command runs |
+| `tests/test_git_builtins.py` | The six builtins: every spelling the order lists, and the false alarms it lists |
+| `tests/test_paths_runs_commands.py` | `paths` (the file tools, shell writes, the D: forms, `except`), `runs` and `commands` |
+| `tests/test_hook.py` | The three sizes for a kitchen caller and anyone else, which repo's rules apply, and failing open |
