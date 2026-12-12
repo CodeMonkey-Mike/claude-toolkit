@@ -1,0 +1,251 @@
+"""shell_calls.py: from what shell_words.py reads to the programs that run, for blast_radius.py (roadmap K3).
+
+    calls(text, ps)     -> every simple command that runs, each with `argv` set: the program first, without the
+                           `VAR=value` words, reserved words (if, then, do, !, {) and wrappers (command, env, exec,
+                           nohup, time, nice, timeout, sudo, winpty) in front of it. What a shell is handed to run is
+                           read too: bash/sh/zsh -c "...", a shell fed a heredoc or here-string, powershell/pwsh
+                           -Command ..., cmd /c ..., eval ..., Invoke-Expression ...
+    program(word)       -> a program's name: no folder, lower case, no .exe, .cmd, .bat or .com
+    scripts_run(argv)   -> the script files one command runs: python/py/node/bash/tsx/... <script>, npx or uv run
+                           in front of those, pytest's files, source and `.`, powershell -File, or a script run by
+                           its own path
+"""
+from __future__ import annotations
+
+import re
+
+from shell_words import Simple, parse
+
+MAX_DEPTH = 4  # a shell inside a shell inside a shell: deep enough for anything real
+ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:\[[^\]]*\])?\+?=")
+RESERVED = frozenset({"if", "then", "else", "elif", "fi", "do", "done", "while", "until", "!", "{", "}", "esac",
+                      "coproc"})
+# wrapper: (its options that take a value, the operands it takes before the command)
+WRAPPERS: dict[str, tuple[frozenset[str], int]] = {
+    "command": (frozenset(), 0), "builtin": (frozenset(), 0), "exec": (frozenset({"-a"}), 0),
+    "nohup": (frozenset(), 0), "time": (frozenset({"-f", "-o"}), 0), "nice": (frozenset({"-n"}), 0),
+    "env": (frozenset({"-u", "-C", "--unset", "--chdir"}), 0), "winpty": (frozenset(), 0),
+    "timeout": (frozenset({"-k", "-s", "--kill-after", "--signal"}), 1),
+    "sudo": (frozenset({"-u", "-g", "-h", "-p", "-C", "-D", "-r", "-t", "-U"}), 0),
+}
+SHELLS = frozenset({"bash", "sh", "zsh", "dash", "ksh"})
+POWERSHELLS = frozenset({"powershell", "pwsh"})
+SHELL_VALUE_OPTS = frozenset({"-o", "+o", "-O", "+O", "--rcfile", "--init-file"})
+PS_VALUE_PARAMS = frozenset({"-executionpolicy", "-ex", "-ep", "-windowstyle", "-w", "-inputformat", "-if",
+                             "-outputformat", "-of", "-workingdirectory", "-wd", "-configurationname", "-config",
+                             "-version", "-v", "-settingsfile", "-custompipename"})
+PYTHONS = frozenset({"python", "python3", "py", "pythonw"})
+# interpreter: (its options that take a value, its options after which no script file runs)
+INTERPRETERS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
+    **{p: (frozenset({"-W", "-X", "--check-hash-based-pycs"}), frozenset({"-c"})) for p in PYTHONS},
+    **{s: (SHELL_VALUE_OPTS, frozenset({"-c", "-s"})) for s in SHELLS},
+    "node": (frozenset({"-r", "--require", "--import", "--loader", "--experimental-loader", "--env-file", "-C",
+                        "--conditions"}), frozenset({"-e", "--eval", "-p", "--print", "-c", "--check"})),
+    "tsx": (frozenset(), frozenset({"-e", "--eval", "-p", "--print"})),
+    "ts-node": (frozenset({"-r", "--require"}), frozenset({"-e", "--eval", "-p", "--print"})),
+    "bun": (frozenset(), frozenset({"-e", "--eval"})),
+    "ruby": (frozenset({"-I", "-r"}), frozenset({"-e"})),
+    "perl": (frozenset({"-I"}), frozenset({"-e", "-E"})),
+    "source": (frozenset(), frozenset()), ".": (frozenset(), frozenset()),
+}
+# runner: its options that take a value; the command after them runs the script
+RUNNERS: dict[str, frozenset[str]] = {
+    "npx": frozenset({"-p", "--package"}), "bunx": frozenset({"-p", "--package"}), "pnpx": frozenset(),
+    "uv": frozenset({"--with", "--python", "-p", "--from", "--project", "--directory"}),
+    "poetry": frozenset(), "pipenv": frozenset(), "pnpm": frozenset(), "yarn": frozenset(),
+}
+RUNNER_VERBS = frozenset({"run", "exec", "dlx", "x"})
+SCRIPT_EXT = (".py", ".pyw", ".sh", ".bash", ".ps1", ".js", ".mjs", ".cjs", ".ts", ".mts", ".bat", ".cmd", ".rb",
+              ".pl", ".php")
+
+
+def program(word: str) -> str:
+    name = re.split(r"[\\/]", word)[-1].lower()
+    for ext in (".exe", ".cmd", ".bat", ".com"):
+        if name.endswith(ext):
+            return name[:-len(ext)]
+    return name
+
+
+def calls(text: str, ps: bool = False, depth: int = 0) -> list[Simple]:
+    found: list[Simple] = []
+    for simple in parse(text, ps):
+        simple.argv = strip(simple.words)
+        found.append(simple)
+        inner = inner_script(simple)
+        if inner is not None and depth < MAX_DEPTH:
+            found += calls(inner[0], inner[1], depth + 1)
+    return found
+
+
+# ---------------------------------------------------------------- the program that runs
+
+
+def strip(words: list[str]) -> list[str]:
+    """The words from the program on: `VAR=value`, reserved words and wrappers in front are taken off."""
+    w = words
+    for _ in range(10):  # wrappers stack: `command env X=1 nohup git push`
+        w = drop_leading(w)
+        name = program(w[0]) if w else ""
+        if name not in WRAPPERS:
+            return w
+        if name == "command" and w[1:2] in (["-v"], ["-V"]):
+            return []  # `command -v git` only says where git is
+        values, operands = WRAPPERS[name]
+        w = after_options(w[1:], values)[operands:]
+    return w
+
+
+def drop_leading(words: list[str]) -> list[str]:
+    i = 0
+    while i < len(words) and (words[i] in RESERVED or ASSIGNMENT.match(words[i])):
+        i += 1
+    return words[i:]
+
+
+def after_options(args: list[str], values: frozenset[str]) -> list[str]:
+    """`args` from the first one that isn't an option (or after `--`)."""
+    i = 0
+    while i < len(args) and args[i].startswith("-") and args[i] != "-":
+        if args[i] == "--":
+            return args[i + 1:]
+        i += 2 if args[i] in values else 1
+    return args[i:]
+
+
+# ---------------------------------------------------------------- what a shell is handed to run
+
+
+def inner_script(simple: Simple) -> tuple[str, bool] | None:
+    """(the text a shell in this command runs, read as PowerShell?), or None."""
+    argv = simple.argv
+    name = program(argv[0]) if argv else ""
+    if name in SHELLS:
+        return posix_shell_script(argv[1:], simple.stdin)
+    if name in POWERSHELLS:
+        return powershell_script(argv[1:], simple.stdin)
+    if name == "cmd":
+        return cmd_script(argv[1:])
+    if name == "eval":
+        return " ".join(argv[1:]), False
+    if name in ("iex", "invoke-expression"):
+        return " ".join(a for a in argv[1:] if a.lower() != "-command"), True
+    return None
+
+
+def shell_options(args: list[str]) -> tuple[set[str], list[str]]:
+    """The one-letter options given to bash or sh, and its operands."""
+    letters: set[str] = set()
+    i = 0
+    while i < len(args):
+        a = args[i]
+        if a in SHELL_VALUE_OPTS:
+            i += 2
+        elif a in ("--", "-"):
+            i += 1
+            break
+        elif a.startswith("--"):
+            i += 1
+        elif len(a) > 1 and a[0] in ("-", "+"):
+            letters |= set(a[1:]) if a[0] == "-" else set()
+            i += 1
+        else:
+            break
+    return letters, args[i:]
+
+
+def posix_shell_script(args: list[str], stdin: str | None) -> tuple[str, bool] | None:
+    letters, operands = shell_options(args)
+    if "c" in letters:
+        return (operands[0], False) if operands else None
+    if stdin is not None and (not operands or "s" in letters):
+        return stdin, False  # bash <<'EOF' ... EOF runs the heredoc
+    return None
+
+
+def is_ps_param(arg: str, name: str) -> bool:
+    """PowerShell takes any start of a parameter's name: -c, -com and -Command are all -Command."""
+    a = arg.lower()
+    return len(a) >= 2 and name.startswith(a)
+
+
+def powershell_script(args: list[str], stdin: str | None) -> tuple[str, bool] | None:
+    i = 0
+    while i < len(args):
+        a = args[i].lower()
+        if is_ps_param(a, "-command"):
+            rest = args[i + 1:]
+            return (stdin, True) if rest == ["-"] and stdin is not None else (" ".join(rest), True)
+        if is_ps_param(a, "-file"):
+            return None  # a script file: scripts_run() reads it
+        if not a.startswith("-"):
+            return None if a.endswith(".ps1") else (" ".join(args[i:]), True)
+        i += 2 if a in PS_VALUE_PARAMS else 1
+    return (stdin, True) if stdin is not None else None
+
+
+def cmd_script(args: list[str]) -> tuple[str, bool] | None:
+    for i, a in enumerate(args):
+        if a.lower() in ("/c", "/k", "/r"):
+            return " ".join(args[i + 1:]), False
+    return None
+
+
+# ---------------------------------------------------------------- the scripts a command runs
+
+
+def scripts_run(argv: list[str], depth: int = 0) -> list[str]:
+    name = program(argv[0]) if argv else ""
+    if not name or depth > MAX_DEPTH:
+        return []
+    if name in INTERPRETERS:
+        return interpreter_script(name, argv[1:])
+    if name in POWERSHELLS:
+        return powershell_file(argv[1:])
+    if name in RUNNERS:
+        return scripts_run(after_runner(name, argv[1:]), depth + 1)
+    if name == "pytest":
+        return pytest_files(argv[1:])
+    return [argv[0]] if is_script_path(argv[0]) else []
+
+
+def interpreter_script(name: str, args: list[str]) -> list[str]:
+    values, stops = INTERPRETERS[name]
+    i = 0
+    while i < len(args) and args[i].startswith("-") and args[i] != "-":
+        a = args[i]
+        if a in stops:
+            return []
+        if a == "-m" and name in PYTHONS:
+            return pytest_files(args[i + 2:]) if args[i + 1:i + 2] == ["pytest"] else []
+        if a == "--":
+            i += 1
+            break
+        i += 2 if a in values else 1
+    return [args[i]] if i < len(args) and args[i] != "-" else []
+
+
+def powershell_file(args: list[str]) -> list[str]:
+    for i, a in enumerate(args):
+        if is_ps_param(a, "-file") and i + 1 < len(args):
+            return [args[i + 1]]
+        if a.lower().endswith(".ps1") and not a.startswith("-"):
+            return [a]
+    return []
+
+
+def after_runner(name: str, args: list[str]) -> list[str]:
+    """The command an npx, uv run, poetry run or pnpm exec runs."""
+    rest = after_options(args, RUNNERS[name])
+    if name not in ("npx", "bunx", "pnpx") and rest[:1] and rest[0] in RUNNER_VERBS:
+        rest = after_options(rest[1:], RUNNERS[name])
+    return rest
+
+
+def pytest_files(args: list[str]) -> list[str]:
+    return [a.split("::")[0] for a in args if a.split("::")[0].lower().endswith(".py")]
+
+
+def is_script_path(word: str) -> bool:
+    w = word.lower()
+    return w.endswith(SCRIPT_EXT) or w.startswith(("./", ".\\"))

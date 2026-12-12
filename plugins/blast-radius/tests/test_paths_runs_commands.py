@@ -1,0 +1,221 @@
+"""Tests for the `paths`, `runs` and `commands` rules (scripts/path_match.py and blast_radius.py), through the hook's
+decision: the file tools, the words of a shell command, the D: forms, `except`, and the false alarms.
+
+Run:  python -m pytest -q -p no:cacheprovider plugins/blast-radius/tests
+"""
+from __future__ import annotations
+
+import importlib
+import sys
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+br = importlib.import_module("blast_radius")
+
+ROOT = "C:/work/repo"
+RULES: list[dict[str, Any]] = [
+    {"name": "env-files", "size": "ask", "why": "Secrets.", "paths": [".env", ".env.*", "**/.env"], "on": "any",
+     "except": [".env.example"]},
+    {"name": "no-d-drive", "size": "deny", "why": "Mike's media drive.", "paths": ["D:/**"], "on": "write"},
+    {"name": "login-code", "size": "ask", "why": "Members log in here.",
+     "paths": ["src/lib/auth.ts", "src/app/members/**"], "on": "write"},
+    {"name": "live-chatgpt", "size": "deny", "why": "It drives the live account.",
+     "runs": ["**/test_chat_lifecycle.py", "**/example.{py,js,ts,sh,ps1}"], "except": ["**/tests/example.py"]},
+    {"name": "plugin-install", "size": "deny", "why": "It changes every repo.",
+     "commands": ["claude plugin install*", "docker compose up*"]},
+]
+
+
+def rule_hit(tool: str, tool_input: dict[str, str], cwd: str = ROOT) -> str:
+    """The name of the rule the call trips, or "" when none does."""
+    a = br.decide({"tool_name": tool, "tool_input": tool_input, "cwd": cwd}, {"rules": RULES}, ROOT)
+    assert a.warnings == []
+    return next((r["name"] for r in RULES if f'rule "{r["name"]}"' in a.reason), "")
+
+
+def bash(command: str, cwd: str = ROOT) -> str:
+    return rule_hit("Bash", {"command": command}, cwd)
+
+
+def powershell(command: str) -> str:
+    return rule_hit("PowerShell", {"command": command})
+
+
+# ---------------------------------------------------------------- the file tools
+
+
+@pytest.mark.parametrize("tool, path, expected", [
+    ("Edit", "C:/work/repo/.env", "env-files"),
+    ("Write", "C:\\work\\repo\\.env.local", "env-files"),
+    ("Read", "C:/work/repo/.env", "env-files"),
+    ("Read", "C:/work/repo/app/.env", "env-files"),
+    ("Read", "C:/WORK/Repo/.ENV", "env-files"),
+    ("Read", "C:/work/repo/.env.example", ""),
+    ("Write", "C:/work/repo/.env.example", ""),
+    ("Edit", "C:/work/repo/src/lib/auth.ts", "login-code"),
+    ("MultiEdit", "C:/work/repo/src/app/members/page.tsx", "login-code"),
+    ("NotebookEdit", "C:/work/repo/src/app/members/n.ipynb", "login-code"),
+    ("Read", "C:/work/repo/src/lib/auth.ts", ""),
+    ("Edit", "C:/work/repo/src/lib/other.ts", ""),
+    ("Edit", "C:/elsewhere/src/lib/auth.ts", ""),
+])
+def test_file_tools(tool: str, path: str, expected: str) -> None:
+    key = "notebook_path" if tool == "NotebookEdit" else "file_path"
+    assert rule_hit(tool, {key: path}) == expected
+
+
+# ---------------------------------------------------------------- the D: forms
+
+
+@pytest.mark.parametrize("tool, path", [("Write", "D:/x.txt"), ("Write", "d:\\notes\\x.md"), ("Edit", "D:\\a\\b.py"),
+                                        ("Write", "/d/x.txt")])
+def test_every_form_of_a_d_path_is_on_d(tool: str, path: str) -> None:
+    assert rule_hit(tool, {"file_path": path}) == "no-d-drive"
+
+
+@pytest.mark.parametrize("command", [
+    "echo x > D:/x.txt",
+    "echo x > d:\\x.txt",
+    'echo x > "D:\\My Files\\x.txt"',
+    "echo x > /d/x.txt",
+    "echo x >> /cygdrive/d/x.txt",
+    "cp a.txt /d/backup/",
+    "rm -rf /d/old",
+    "mv a.txt D:/a.txt",
+    "mkdir -p d:/new/dir",
+    "sed -i 's/a/b/' D:/x.txt",
+    "touch d:/x",
+    "cd /c/work && tee /d/log.txt < in.txt",
+])
+def test_a_shell_write_to_d_is_caught(command: str) -> None:
+    assert bash(command) == "no-d-drive"
+
+
+@pytest.mark.parametrize("command", [
+    "Set-Content -Path D:\\x\\y.txt -Value hi",
+    "Add-Content d:\\x.txt 'more'",
+    "'hi' | Out-File -FilePath D:\\y.txt -Encoding utf8",
+    "Remove-Item -Recurse -Force d:\\old",
+    "Move-Item a.txt D:\\a.txt",
+    "Copy-Item a.txt -Destination D:\\b",
+    "New-Item -ItemType File -Path D:\\n.txt",
+    "Get-Date > D:\\x.txt",
+])
+def test_a_powershell_write_to_d_is_caught(command: str) -> None:
+    assert powershell(command) == "no-d-drive"
+
+
+@pytest.mark.parametrize("command", ["cat D:/x.txt", "ls /d/", "cp D:/x.txt C:/work/repo/y.txt", "echo x > C:/x.txt",
+                                     "echo x > /dev/null", "Get-Content D:\\x.txt"])
+def test_reading_d_or_writing_elsewhere_is_allowed(command: str) -> None:
+    assert rule_hit("PowerShell" if command.startswith("Get-") else "Bash", {"command": command}) == ""
+
+
+# ---------------------------------------------------------------- paths in shell commands
+
+
+@pytest.mark.parametrize("command, cwd, expected", [
+    ("cat .env", ROOT, "env-files"),
+    ("grep KEY .env.local", ROOT, "env-files"),
+    ("docker run --env-file=.env app", ROOT, "env-files"),
+    ("source app/.env", ROOT, "env-files"),
+    ("cat ../.env", ROOT + "/app", "env-files"),
+    ("cat .env.example", ROOT, ""),
+    ("cp .env.example .env", ROOT, "env-files"),
+    ('git commit -m "update .env.example docs"', ROOT, ""),
+    ('git commit -m "never touch .env"', ROOT, ""),
+    ("echo x > src/lib/auth.ts", ROOT, "login-code"),
+    ("echo x > lib/auth.ts", ROOT + "/src", "login-code"),
+    ("sed -i 's/a/b/' src/lib/auth.ts", ROOT, "login-code"),
+    ("sed -e 's/a/b/' -i.bak src/app/members/x.ts", ROOT, "login-code"),
+    ("rm -rf src", ROOT, "login-code"),
+    ("rm -rf src/app/members", ROOT, "login-code"),
+    ("rm -rf .", ROOT + "/src", "login-code"),
+    ("rm -rf *", ROOT + "/src/lib", "login-code"),
+    ("cp x.ts src/lib/auth.ts", ROOT, "login-code"),
+    ("cp -t src/app/members x.tsx", ROOT, "login-code"),
+    ("mv src/lib/auth.ts old.ts", ROOT, "login-code"),
+    ("truncate -s 0 src/lib/auth.ts", ROOT, "login-code"),
+    ("cat src/lib/auth.ts", ROOT, ""),
+    ("sed 's/a/b/' src/lib/auth.ts", ROOT, ""),
+    ("cp src/lib/auth.ts /c/tmp/auth.ts", ROOT, ""),
+    ("rm -rf src/app/other *.log", ROOT, ""),
+    ("echo x > ../other/src/lib/auth.ts", ROOT, ""),
+])
+def test_paths_in_shell_commands(command: str, cwd: str, expected: str) -> None:
+    assert bash(command, cwd) == expected
+
+
+def test_a_powershell_write_inside_the_repo() -> None:
+    assert powershell("Set-Content -Path .\\src\\lib\\auth.ts -Value 'x'") == "login-code"
+    assert powershell("Remove-Item -Recurse .\\src\\app") == "login-code"
+    assert powershell("Get-Content .\\src\\lib\\auth.ts") == ""
+
+
+# ---------------------------------------------------------------- runs
+
+
+@pytest.mark.parametrize("command, cwd", [
+    ("python plugins/chatgpt-image/scripts/test_chat_lifecycle.py", ROOT),
+    ("py -3 plugins\\chatgpt-image\\scripts\\test_chat_lifecycle.py", ROOT),
+    ("cd plugins/chatgpt-image/scripts && python test_chat_lifecycle.py", ROOT),
+    ("python test_chat_lifecycle.py", ROOT + "/plugins/chatgpt-image/scripts"),
+    ("python -m pytest plugins/chatgpt-image/scripts/test_chat_lifecycle.py", ROOT),
+    ("python -u scripts/example.py --flag", ROOT),
+    ("node tools/example.js", ROOT),
+    ("npx tsx tools/example.ts", ROOT),
+    ("bash scripts/example.sh", ROOT),
+    ("./scripts/example.sh", ROOT),
+    ("uv run scripts/example.py", ROOT),
+    ('bash -c "python scripts/example.py"', ROOT),
+])
+def test_runs_catches_the_script_however_it_is_started(command: str, cwd: str) -> None:
+    assert bash(command, cwd) == "live-chatgpt"
+
+
+def test_runs_in_powershell() -> None:
+    assert powershell("& python .\\scripts\\example.py") == "live-chatgpt"
+    assert powershell("powershell -File .\\scripts\\example.ps1") == "live-chatgpt"
+
+
+@pytest.mark.parametrize("command", [
+    "python scripts/tests/example.py",
+    "python scripts/other.py example.py",
+    "python -c 'import example'",
+    "python -m example",
+    "cat scripts/example.py",
+    "python -m pytest plugins/chatgpt-image/tests",
+    "git add plugins/chatgpt-image/scripts/test_chat_lifecycle.py",
+])
+def test_runs_leaves_other_scripts_and_mentions_alone(command: str) -> None:
+    assert bash(command) == ""
+
+
+# ---------------------------------------------------------------- commands
+
+
+@pytest.mark.parametrize("command, expected", [
+    ("claude plugin install kitchen@mike-tools", "plugin-install"),
+    ("claude.exe plugin install x", "plugin-install"),
+    ("CLAUDE plugin install x", "plugin-install"),
+    ("cd x && docker compose up -d", "plugin-install"),
+    ("docker compose ps", ""),
+    ("claude plugin validate .", ""),
+    ("echo claude plugin install", ""),
+    ('git commit -m "claude plugin install"', ""),
+])
+def test_commands(command: str, expected: str) -> None:
+    assert bash(command) == expected
+
+
+def test_commands_in_powershell() -> None:
+    assert powershell("& claude plugin install x") == "plugin-install"
+
+
+def test_a_commands_glob_on_git_sees_past_its_options() -> None:
+    rule = {"name": "no-rebase", "size": "deny", "why": "No.", "commands": ["git rebase*"]}
+    data = {"tool_name": "Bash", "tool_input": {"command": "git -C . -c x=y rebase -i HEAD~3"}, "cwd": ROOT}
+    assert br.decide(data, {"rules": [rule]}, ROOT).decision == "deny"
