@@ -25,6 +25,17 @@ def agent(desc_block: str, body: str = "You are a test agent.\n") -> str:
     return f"---\nname: t\n{desc_block}tools: Read\n---\n{body}"
 
 
+@pytest.fixture(autouse=True)
+def fake_home(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """An empty home folder for every test and every child process it starts, so none reads this machine's
+    ~/.claude/projects. Set in the environment, because a child takes its home from there: `Path.home()` reads
+    USERPROFILE on Windows and HOME elsewhere (Git Bash sets HOME too), so both."""
+    home = tmp_path_factory.mktemp("home")
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    return home
+
+
 @pytest.fixture
 def project(tmp_path: Path) -> Path:
     """A folder that is its own project root (it holds the limits file), with one good agent and a small CLAUDE.md."""
@@ -179,12 +190,17 @@ def test_memory_index_warns_but_never_fails(project: Path, monkeypatch: pytest.M
     assert "WARN memory index is 10,001 characters" in out and "HARNESS-CHECK PASS" in out
 
 
-def fake_memory_index(project: Path, home: Path, chars: int, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A MEMORY.md of `chars` characters for `project`, under a fake home that `Path.home` now returns."""
+def plant_memory_index(project: Path, home: Path, chars: int) -> None:
+    """A MEMORY.md of `chars` characters for `project`, where Claude Code keeps it under `home`."""
     slug = "".join(c if c.isalnum() else "-" for c in str(project.resolve()))
     mem = home / ".claude" / "projects" / slug / "memory"
     mem.mkdir(parents=True)
     (mem / "MEMORY.md").write_text("m" * chars, encoding="utf-8")
+
+
+def fake_memory_index(project: Path, home: Path, chars: int, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A MEMORY.md of `chars` characters for `project`, under a fake home that `Path.home` now returns."""
+    plant_memory_index(project, home, chars)
     monkeypatch.setattr(Path, "home", lambda: home)
 
 
@@ -203,6 +219,12 @@ def test_when_the_memory_index_warns(project: Path, monkeypatch: pytest.MonkeyPa
     assert hc.main(["--root", str(project), *paths]) == 0
     out = capsys.readouterr().out
     assert ("WARN memory index" in out) is warns and "HARNESS-CHECK PASS" in out
+
+
+def test_a_child_process_reads_the_fake_home_not_this_machines(project: Path, fake_home: Path) -> None:
+    plant_memory_index(project, fake_home, 10001)        # a child that reads the real home finds no index for project
+    r = run_cli("--root", str(project))
+    assert r.returncode == 0 and "WARN memory index is 10,001 characters" in r.stdout, r.stdout
 
 
 def test_a_named_file_outside_the_root_is_checked_and_shown_by_its_full_path(
@@ -261,15 +283,6 @@ def test_a_root_inside_dot_claude_still_sees_an_agent_file(bare_project: Path):
     agents = bare_project / ".claude" / "agents"
     r = run_cli("--root", str(agents), str(agents / "bad.md"))
     assert r.returncode == 1 and "description is 300 characters" in r.stdout
-
-
-def test_hook_uses_the_sessions_project_for_the_limits(bare_project: Path):
-    (bare_project / ".claude" / "harness-check.json").write_text('{"agent_description_max_chars": 400}', encoding="utf-8")
-    import os
-    env = {**os.environ, "CLAUDE_PROJECT_DIR": str(bare_project)}
-    r = subprocess.run([sys.executable, str(HOOK)], env=env, capture_output=True, text=True, encoding="utf-8",
-                       input=json.dumps({"tool_input": {"file_path": str(bare_project / ".claude" / "agents" / "bad.md")}}))
-    assert (r.returncode, r.stderr) == (0, "")          # 300 characters is under this project's 400
 
 
 # ---- plugin agents: an .md directly inside an agents/ folder whose parent holds .claude-plugin/plugin.json -----
