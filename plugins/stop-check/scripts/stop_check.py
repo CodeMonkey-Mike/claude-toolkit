@@ -179,21 +179,18 @@ def tail(text: str) -> str:
     return text if len(text) <= OUTPUT_TAIL else "[...]\n" + text[-OUTPUT_TAIL:]
 
 
-def run_check(root: Path, check: dict[str, Any], files: list[str], timeout_s: int) -> Failure | None:
-    name = str(check.get("name") or " ".join(check.get("run") or []))
-    run = [str(a) for a in check.get("run") or []]
-    if not run:
-        return Failure(name, root, "", f'the check has no "run" command in {CONFIG}.')
-    exe = shutil.which(run[0])
-    if exe is None:
-        return Failure(name, root, " ".join(run), f"couldn't start `{run[0]}`: it isn't on PATH. This check didn't "
-                       "run, so it hasn't passed. Install it, or tell the person.")
+def commands(exe: str, run: list[str], files: list[str]) -> list[list[str]]:
+    """The argv of each run: one per batch of CHUNK files where `run` has "{files}", else one with no files."""
     batches = [files[i:i + CHUNK] for i in range(0, len(files), CHUNK)] if "{files}" in run else [[]]
+    return [[exe] + [x for a in run[1:] for x in (batch if a == "{files}" else [a])] for batch in batches]
+
+
+def run_batches(name: str, root: Path, run: list[str], argvs: list[list[str]], timeout_s: int) -> Failure | None:
+    """Runs every batch, even after one fails. The Failure shows the last batch's command, as `run` writes it."""
     outputs: list[str] = []
     failed = False
     shown = ""
-    for batch in batches:
-        argv = [exe] + [x for a in run[1:] for x in (batch if a == "{files}" else [a])]
+    for argv in argvs:
         shown = " ".join([run[0]] + argv[1:])
         try:
             p = subprocess.run(argv, cwd=root, capture_output=True, text=True, encoding="utf-8", errors="replace",
@@ -208,6 +205,25 @@ def run_check(root: Path, check: dict[str, Any], files: list[str], timeout_s: in
     return Failure(name, root, shown, tail("\n".join(outputs)) or "(no output)") if failed else None
 
 
+def run_check(root: Path, check: dict[str, Any], files: list[str], timeout_s: int) -> Failure | None:
+    name = str(check.get("name") or " ".join(check.get("run") or []))
+    run = [str(a) for a in check.get("run") or []]
+    if not run:
+        return Failure(name, root, "", f'the check has no "run" command in {CONFIG}.')
+    exe = shutil.which(run[0])
+    if exe is None:
+        return Failure(name, root, " ".join(run), f"couldn't start `{run[0]}`: it isn't on PATH. This check didn't "
+                       "run, so it hasn't passed. Install it, or tell the person.")
+    return run_batches(name, root, run, commands(exe, run, files), timeout_s)
+
+
+def picked_files(check: dict[str, Any], rels: list[str]) -> list[str]:
+    """The files the check's `files` globs match and its `exclude` globs don't."""
+    globs = [str(g) for g in check.get("files") or []]
+    excludes = [str(g) for g in check.get("exclude") or []]
+    return [r for r in rels if matches(r, globs) and not matches(r, excludes)]
+
+
 def check_repo(root: Path, rels: list[str]) -> list[Failure]:
     try:
         cfg = load_config(root)
@@ -220,9 +236,7 @@ def check_repo(root: Path, rels: list[str]) -> list[Failure]:
     for check in cfg["checks"]:
         if not isinstance(check, dict):
             continue
-        globs = [str(g) for g in check.get("files") or []]
-        excludes = [str(g) for g in check.get("exclude") or []]
-        picked = [r for r in rels if matches(r, globs) and not matches(r, excludes)]
+        picked = picked_files(check, rels)
         if not picked:
             continue
         f = run_check(root, check, picked, int(check.get("timeout") or timeout_s))

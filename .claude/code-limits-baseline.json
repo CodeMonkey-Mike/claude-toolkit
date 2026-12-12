@@ -45,8 +45,6 @@
   "plugins/higgsfield/skills/higgsfield-voice/_cdp.py::wait_for_new_mp3": 14,
   "plugins/higgsfield/skills/higgsfield-voice/_gen_model.py::main": 23,
   "plugins/kitchen/scripts/ledger.py::render": 14,
-  "plugins/stop-check/scripts/stop_check.py::check_repo": 16,
-  "plugins/stop-check/scripts/stop_check.py::run_check": 20,
   "plugins/watch/scripts/setup.py::_read_env_key": 14,
   "plugins/watch/scripts/watch.py::main": 46,
   "scripts/check.py::main": 15
