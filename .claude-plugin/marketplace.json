@@ -66,6 +66,12 @@
       "description": "Runs the repo's fast checks on the files an agent edited before it may finish, and hands any failure back to it.",
       "source": "./plugins/stop-check",
       "category": "productivity"
+    },
+    {
+      "name": "code-limits",
+      "description": "No god files, no god functions: size and complexity limits with a baseline of today's code that may only shrink.",
+      "source": "./plugins/code-limits",
+      "category": "productivity"
     }
   ]
 }
