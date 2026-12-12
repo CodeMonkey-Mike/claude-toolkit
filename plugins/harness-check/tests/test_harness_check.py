@@ -216,6 +216,67 @@ def test_hook_uses_the_sessions_project_for_the_limits(bare_project: Path):
     assert (r.returncode, r.stderr) == (0, "")          # 300 characters is under this project's 400
 
 
+# ---- plugin agents: an .md directly inside an agents/ folder whose parent holds .claude-plugin/plugin.json -----
+
+@pytest.fixture
+def plugin_project(project: Path) -> Path:
+    """The `project` above plus one plugin, plugins/p, with an agents/ folder (its agents are added by each test)."""
+    (project / "plugins" / "p" / ".claude-plugin").mkdir(parents=True)
+    (project / "plugins" / "p" / ".claude-plugin" / "plugin.json").write_text('{"name": "p"}', encoding="utf-8")
+    (project / "plugins" / "p" / "agents").mkdir()
+    return project
+
+
+def test_plugin_agent_over_the_limit_fails(plugin_project: Path):
+    (plugin_project / "plugins" / "p" / "agents" / "a.md").write_text(agent("description: " + "x" * 201 + "\n"), encoding="utf-8")
+    r = run_cli("--root", str(plugin_project))
+    assert r.returncode == 1 and "description is 201 characters, the limit is 200" in r.stdout
+    assert "plugins/p/agents/a.md" in r.stdout
+
+
+def test_plugin_agent_exactly_at_the_limit_passes(plugin_project: Path):
+    (plugin_project / "plugins" / "p" / "agents" / "a.md").write_text(agent("description: " + "x" * 200 + "\n"), encoding="utf-8")
+    r = run_cli("--root", str(plugin_project))
+    assert r.returncode == 0 and "HARNESS-CHECK PASS 3 file(s)" in r.stdout
+
+
+def test_plugin_agent_named_as_a_path_and_by_the_hook(plugin_project: Path):
+    bad = plugin_project / "plugins" / "p" / "agents" / "a.md"
+    bad.write_text(agent("description: " + "x" * 201 + "\n"), encoding="utf-8")
+    r = run_cli("--root", str(plugin_project), str(bad))
+    assert r.returncode == 1 and "description is 201 characters, the limit is 200" in r.stdout
+    r = run_hook({"tool_name": "Write", "tool_input": {"file_path": str(bad)}})
+    assert r.returncode == 2 and r.stdout == ""
+    assert "description is 201 characters, the limit is 200" in r.stderr
+
+
+def test_agents_folder_without_a_plugin_json_is_not_checked(project: Path):
+    (project / "docs" / "agents").mkdir(parents=True)
+    x = project / "docs" / "agents" / "x.md"
+    x.write_text(agent("description: " + "x" * 300 + "\n"), encoding="utf-8")
+    r = run_cli("--root", str(project))
+    assert r.returncode == 0 and "HARNESS-CHECK PASS 2 file(s)" in r.stdout
+    r = run_cli("--root", str(project), str(x))
+    assert r.returncode == 0 and "HARNESS-CHECK PASS 0 file(s)" in r.stdout
+
+
+def test_plugin_agent_one_level_deeper_is_not_checked(plugin_project: Path):
+    (plugin_project / "plugins" / "p" / "agents" / "sub").mkdir()
+    x = plugin_project / "plugins" / "p" / "agents" / "sub" / "x.md"
+    x.write_text(agent("description: " + "x" * 300 + "\n"), encoding="utf-8")
+    r = run_cli("--root", str(plugin_project))
+    assert r.returncode == 0 and "HARNESS-CHECK PASS 2 file(s)" in r.stdout
+    assert run_cli("--root", str(plugin_project), str(x)).returncode == 0
+
+
+def test_is_agent_file_plugin_rule(plugin_project: Path):
+    a = plugin_project / "plugins" / "p" / "agents" / "a.md"
+    a.write_text(agent("description: Writes X.\n"), encoding="utf-8")
+    assert hc.is_agent_file(a.as_posix())
+    assert not hc.is_agent_file((plugin_project / "plugins" / "p" / "agents" / "a.txt").as_posix())
+    assert not hc.is_agent_file((plugin_project / "plugins" / "q" / "agents" / "a.md").as_posix())
+
+
 # ---- the hook --------------------------------------------------------------------------------------------------
 
 def test_hook_reports_a_long_description_with_exit_2(project: Path):
