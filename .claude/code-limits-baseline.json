@@ -41,8 +41,6 @@
   "plugins/file-placement/scripts/check_file_placement.py::rule_temp_folder": 17,
   "plugins/file-placement/scripts/check_file_placement.py::scan_old": 30,
   "plugins/file-placement/scripts/check_file_placement.py::staged_orphans": 29,
-  "plugins/harness-check/hooks/scripts/on_edit.py::main": 13,
-  "plugins/harness-check/scripts/harness_check.py::run": 13,
   "plugins/higgsfield/skills/higgsfield-voice/_batch_generate.py::main": 20,
   "plugins/higgsfield/skills/higgsfield-voice/_cdp.py::wait_for_new_mp3": 14,
   "plugins/higgsfield/skills/higgsfield-voice/_gen_model.py::main": 23,
