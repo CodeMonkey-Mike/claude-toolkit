@@ -6,15 +6,16 @@
     matches(word, globs, excepts, place, folders)
                              -> True when the path is one the globs name and no `except` glob names. A relative glob
                                 is from the repo's root (a path outside the repo never matches one); an absolute glob
-                                (`D:/**`) matches absolute paths. With `folders`, a folder that holds such a path, or
-                                a shell pattern (`rm -rf *`) that reaches one, counts too: deleting `src` deletes
-                                `src/lib/auth.ts`
-    written_by(argv)         -> the paths a command writes: rm, mv, cp, sed -i, tee, truncate, touch, mkdir and
-                                PowerShell's Set-Content, Add-Content, Out-File, Remove-Item, Move-Item, Copy-Item,
-                                New-Item (and their aliases)
+                                (`D:/**`) matches absolute paths. A shell pattern (`.env*`) counts when it matches a
+                                path the glob names. With `folders`, a folder that holds such a path counts too, and
+                                a pattern that matches that folder: deleting `src` deletes `src/lib/auth.ts`
+    written_by(argv)         -> (the paths a command writes, the paths it deletes or moves away): rm, mv, cp, sed -i,
+                                tee, truncate, touch, mkdir and PowerShell's Set-Content, Add-Content, Out-File,
+                                Remove-Item, Move-Item, Copy-Item, New-Item (and their aliases)
 
 Globs: `*` stays inside one folder, `**` crosses folders, `**/` is any number of folders, `?` is one character,
-`{a,b}` is either. Paths compare without case, as Windows does.
+`{a,b}` is either. Paths compare without case, as Windows does. A shell pattern in a command follows bash: its `*`
+and `?` don't match a name that starts with `.`, so `ls *` doesn't reach `.env`.
 """
 from __future__ import annotations
 
@@ -28,12 +29,13 @@ from shell_calls import program
 GIT_BASH_DRIVE = re.compile(r"^/(?:cygdrive/|mnt/)?([a-zA-Z])(?=/|$)")
 DRIVE = re.compile(r"^[a-zA-Z]:")
 WILDCARD = re.compile(r"[*?]")
-# program: which of its operands it writes. "all"; "last" (the destination); "first" (the file it writes to)
+# program: what it does to its operands. "remove": deletes them all; "move": moves all but the destination away;
+# "all": writes them all; "last": writes the destination; "first": writes the first (the file it writes to)
 WRITERS: dict[str, str] = {
-    "rm": "all", "rmdir": "all", "unlink": "all", "shred": "all", "mv": "all", "tee": "all", "truncate": "all",
-    "touch": "all", "mkdir": "all", "cp": "last", "install": "last", "ln": "last", "sed": "sed",
-    "remove-item": "all", "ri": "all", "del": "all", "erase": "all", "rd": "all", "md": "all",
-    "move-item": "all", "mi": "all", "move": "all", "copy-item": "last", "cpi": "last", "copy": "last",
+    "rm": "remove", "rmdir": "remove", "unlink": "remove", "shred": "remove", "mv": "move", "tee": "all",
+    "truncate": "all", "touch": "all", "mkdir": "all", "cp": "last", "install": "last", "ln": "last", "sed": "sed",
+    "remove-item": "remove", "ri": "remove", "del": "remove", "erase": "remove", "rd": "remove", "md": "all",
+    "move-item": "move", "mi": "move", "move": "move", "copy-item": "last", "cpi": "last", "copy": "last",
     "set-content": "first", "sc": "first", "add-content": "first", "ac": "first", "out-file": "first",
     "new-item": "first", "ni": "first", "tee-object": "first",
 }
@@ -129,14 +131,21 @@ def sample(glob: str, place: Place) -> str:
     return norm(WILDCARD.sub("x", g), "/")
 
 
+@functools.cache
+def shell_pattern(key: str) -> re.Pattern[str]:
+    """A shell pattern as bash expands it: a `*` or `?` that starts a name doesn't match a leading `.`."""
+    return re.compile(glob_regex(key).pattern.replace("/[^/]", "/(?!\\.)[^/]"), re.IGNORECASE)
+
+
 def reaches(key: str, glob: str, place: Place, folders: bool) -> bool:
-    """A folder that holds a path the glob names, or a shell pattern that matches one (or a folder above one)."""
+    """A shell pattern that matches a path the glob names; with `folders`, a folder above one, or a pattern that
+    matches such a folder."""
     one = sample(glob, place)
     candidates = [one]
     while folders and "/" in candidates[-1].rstrip("/"):
         candidates.append(candidates[-1].rsplit("/", 1)[0])
     if WILDCARD.search(key):
-        return any(glob_regex(key).match(c) for c in candidates)
+        return any(shell_pattern(key).match(c) for c in candidates)
     return folders and one.startswith(key.rstrip("/") + "/")
 
 
@@ -152,20 +161,34 @@ def matches(word: str, globs: list[str], excepts: list[str], place: Place, folde
 # ---------------------------------------------------------------- what a command writes
 
 
-def written_by(argv: list[str]) -> list[str]:
+def written_by(argv: list[str]) -> tuple[list[str], list[str]]:
+    """(the paths the command writes, the paths it deletes or moves away)."""
     name = program(argv[0]) if argv else ""
     how = WRITERS.get(name)
     if how is None:
-        return []
+        return [], []
     if how == "sed":
-        return sed_files(argv[1:])
+        return sed_files(argv[1:]), []
     targets = {"-destination"} | ({"-t", "--target-directory"} if name in TARGET_PROGRAMS else set())
     ops, target = operands(argv[1:], PS_VALUE_PARAMS | SHORT_VALUES.get(name, frozenset()), targets)
-    if target is not None:
-        return [target] + (ops if how == "all" else [])
-    if how == "last":
-        return ops[-1:]
-    return ops[:1] if how == "first" else ops
+    return split_operands(how, ops, target)
+
+
+def split_operands(how: str, ops: list[str], target: str | None) -> tuple[list[str], list[str]]:
+    if how == "remove":
+        return [], ops
+    if how in ("move", "last"):
+        sources, dest = (ops, target) if target is not None else (ops[:-1], ops[-1] if ops else "")
+        if not dest:
+            return [], []
+        written = [dest] + [into(dest, s) for s in sources]  # the destination may be a folder
+        return written, sources if how == "move" else []
+    return (ops[:1], []) if how == "first" else (ops, [])
+
+
+def into(folder: str, source: str) -> str:
+    """Where `source` lands when it is copied or moved into `folder`."""
+    return folder.rstrip("/\\") + "/" + re.split(r"[\\/]", source.rstrip("/\\"))[-1]
 
 
 def operands(args: list[str], values: frozenset[str], targets: set[str]) -> tuple[list[str], str | None]:

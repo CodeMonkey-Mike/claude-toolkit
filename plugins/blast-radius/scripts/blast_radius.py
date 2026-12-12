@@ -75,6 +75,7 @@ class Call:
     """What one tool call touches."""
     commands: list[Simple]  # Bash and PowerShell: every simple command that runs
     written: list[str]  # paths it writes
+    removed: list[str]  # paths it deletes or moves away (a folder counts for every path in it)
     words: list[str]  # every word and path it names, for "on": "any"
     place: Place
     git: GitContext
@@ -155,7 +156,7 @@ def read_call(data: dict[str, Any], root: str, default_branch: str | None) -> Ca
     tool = str(data.get("tool_name") or "")
     ti = tool_input(data)
     cwd = str(data.get("cwd") or root)
-    call = Call([], [], [], Place.of(root, cwd), GitContext(cwd, default_branch))
+    call = Call([], [], [], [], Place.of(root, cwd), GitContext(cwd, default_branch))
     path = str(ti.get("file_path") or ti.get("notebook_path") or "")
     if path and tool in WRITE_TOOLS:
         call.written.append(path)
@@ -169,7 +170,9 @@ def read_call(data: dict[str, Any], root: str, default_branch: str | None) -> Ca
 def add_commands(call: Call, commands: list[Simple]) -> None:
     call.commands = commands
     for s in commands:
-        call.written += s.writes + written_by(s.argv)
+        written, removed = written_by(s.argv)
+        call.written += s.writes + written
+        call.removed += removed
         call.words += s.words + s.reads + s.writes + [w.split("=", 1)[1] for w in s.words if "=" in w]
 
 
@@ -199,10 +202,10 @@ def builtin_hit(rule: Rule, call: Call) -> str | None:
 
 
 def paths_hit(rule: Rule, call: Call) -> str | None:
-    for path in call.written:
+    for path in call.removed:
         if matches(path, rule.globs, rule.excepts, call.place, folders=True):
             return path
-    words = call.words if rule.on == "any" else []
+    words = call.written + (call.words if rule.on == "any" else [])
     return next((w for w in words if matches(w, rule.globs, rule.excepts, call.place, folders=False)), None)
 
 

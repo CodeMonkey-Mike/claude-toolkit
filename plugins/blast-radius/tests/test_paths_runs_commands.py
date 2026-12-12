@@ -144,6 +144,16 @@ def test_reading_d_or_writing_elsewhere_is_allowed(command: str) -> None:
     ("cp src/lib/auth.ts /c/tmp/auth.ts", ROOT, ""),
     ("rm -rf src/app/other *.log", ROOT, ""),
     ("echo x > ../other/src/lib/auth.ts", ROOT, ""),
+    ("mv src old", ROOT, "login-code"),
+    ("mv src/app/members/a.tsx /c/tmp/", ROOT, "login-code"),
+    ("cp x.ts src/", ROOT, ""),
+    ("cp x.tsx src/app/members", ROOT, "login-code"),
+    ("cp -r assets src/app", ROOT, ""),
+    ("mv x.ts src/lib/", ROOT, ""),
+    ("sed -i 's/a/b/' src/lib/*.ts", ROOT, "login-code"),
+    ("cat .env*", ROOT, "env-files"),
+    ("ls *", ROOT, ""),
+    ("grep -n TODO *", ROOT, ""),
 ])
 def test_paths_in_shell_commands(command: str, cwd: str, expected: str) -> None:
     assert bash(command, cwd) == expected
@@ -152,6 +162,8 @@ def test_paths_in_shell_commands(command: str, cwd: str, expected: str) -> None:
 def test_a_powershell_write_inside_the_repo() -> None:
     assert powershell("Set-Content -Path .\\src\\lib\\auth.ts -Value 'x'") == "login-code"
     assert powershell("Remove-Item -Recurse .\\src\\app") == "login-code"
+    assert powershell("Copy-Item x.tsx -Destination src\\app\\members") == "login-code"
+    assert powershell("Copy-Item x.ts -Destination src") == ""
     assert powershell("Get-Content .\\src\\lib\\auth.ts") == ""
 
 
