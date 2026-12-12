@@ -5,11 +5,12 @@ the memory index. They grow a line at a time and nobody notices. This check give
 
 What it checks, for the project at --root:
 
-  1. AGENT DESCRIPTIONS (fails). Every .md under a `.claude/agents/` folder needs a `description:` of at most
-     `agent_description_max_chars` characters (default 200). A description says two things only: what the agent
-     produces, and when to use it. Everything else belongs in the agent's BODY, below the frontmatter: the body is
-     the agent's own instructions and loads only when that agent runs. An agent never reads its own description
-     (tested 2026-12-09), so nothing the agent must obey may live only there.
+  1. AGENT DESCRIPTIONS (fails). Every agent file needs a `description:` of at most `agent_description_max_chars`
+     characters (default 200). An agent file is any .md under a `.claude/agents/` folder, or a plugin agent: an .md
+     directly inside an `agents/` folder whose parent folder holds `.claude-plugin/plugin.json`. A description says
+     two things only: what the agent produces, and when to use it. Everything else belongs in the agent's BODY,
+     below the frontmatter: the body is the agent's own instructions and loads only when that agent runs. An agent
+     never reads its own description (tested 2026-12-09), so nothing the agent must obey may live only there.
   2. CLAUDE.md SIZE (fails). Every CLAUDE.md in the project is at most `claude_md_max_chars` characters (default
      40,000: past that, Claude Code cuts the file off when it loads part-way through a session) and at most
      `claude_md_max_lines` lines (default 200, the docs' target).
@@ -100,8 +101,20 @@ def load_limits(root: Path) -> dict:
 
 
 def is_agent_file(path: str) -> bool:
-    """`path` uses forward slashes; relative to the project or absolute, the answer is the same."""
-    return path.endswith(".md") and "/.claude/agents/" in "/" + path
+    """`path` uses forward slashes; relative to the project or absolute, the answer is the same. Two kinds: any .md
+    under a `.claude/agents/` folder (any depth), and a plugin agent: an .md directly inside an `agents/` folder
+    whose parent folder holds `.claude-plugin/plugin.json` (the one rule that looks at the filesystem)."""
+    if not path.endswith(".md"):
+        return False
+    if "/.claude/agents/" in "/" + path:
+        return True
+    folder = Path(path).parent
+    if folder.name != "agents":
+        return False
+    try:
+        return (folder.parent / ".claude-plugin" / "plugin.json").is_file()
+    except OSError:
+        return False
 
 
 def is_claude_md(path: str) -> bool:
