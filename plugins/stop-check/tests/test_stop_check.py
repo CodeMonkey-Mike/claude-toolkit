@@ -292,6 +292,15 @@ def test_a_check_without_a_name_is_named_by_its_command(tmp_path: Path) -> None:
                            "hasn't passed. Install it, or tell the person.")
 
 
+def test_the_name_joins_the_command_as_written(tmp_path: Path) -> None:
+    """The command's items are made text, but a check without a name is named by joining them as written, so an item
+    that isn't text breaks the hook itself (main prints that and lets the agent stop)."""
+    f = sc.run_check(tmp_path, {"name": "n", "run": ["no-such-program-xyz", 7]}, ["a.py"], 60)
+    assert f is not None and f.command == "no-such-program-xyz 7"
+    with pytest.raises(TypeError):
+        sc.run_check(tmp_path, {"run": ["no-such-program-xyz", 7]}, ["a.py"], 60)
+
+
 def test_every_batch_runs_and_the_failed_outputs_are_joined(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(sc, "CHUNK", 2)
     files = {"a.py": "bad", "b.py": "ok", "c.py": "ok", "d.py": "ok", "e.py": "ok", "f.py": "bad", "g.py": "ok"}
