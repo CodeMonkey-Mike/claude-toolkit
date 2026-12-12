@@ -19,7 +19,7 @@ ROOT = "C:/work/repo"
 RULES: list[dict[str, Any]] = [
     {"name": "env-files", "size": "ask", "why": "Secrets.", "paths": [".env", ".env.*", "**/.env"], "on": "any",
      "except": [".env.example"]},
-    {"name": "no-d-drive", "size": "deny", "why": "Mike's media drive.", "paths": ["D:/**"], "on": "write"},
+    {"name": "no-d-drive", "size": "deny", "why": "Nothing is written to D:.", "paths": ["D:/**"], "on": "write"},
     {"name": "login-code", "size": "ask", "why": "Members log in here.",
      "paths": ["src/lib/auth.ts", "src/app/members/**"], "on": "write"},
     {"name": "live-chatgpt", "size": "deny", "why": "It drives the live account.",
