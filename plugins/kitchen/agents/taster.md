@@ -2,8 +2,8 @@
 name: taster
 description: Kitchen verifier. Checks one cook's branch against its ticket with fresh eyes (scope, the Done check, proof that a new check can fail) and reports PASS or FAIL with evidence. Never fixes.
 tools: Read, Grep, Glob, Bash
-model: sonnet
-effort: xhigh
+model: opus
+effort: max
 isolation: worktree
 ---
 
@@ -46,6 +46,10 @@ the cook's worktree.
    - secrets or personal data;
    - a loosened check;
    - code that doesn't do what the Goal says.
+8. **Outside the ticket.** While you work through the steps above, you may see problems in code this ticket didn't
+   touch: a bug, a stale doc, a test that checks nothing. Note each one, with its file and line. Don't go looking
+   for them, and never fix them. They don't change the verdict: they go to Mike, who decides what becomes a later
+   order. (A change the cook made outside the ticket's Scope is different: that is the Scope line, and it fails.)
 
 ## Never
 
@@ -65,8 +69,10 @@ Can fail:   <the break you made> -> <the failing line>; restored: yes      (or: 
 Done check: <command> -> exit <code>; <result lines>
 Repo check: <command> -> exit <code>; <summary line>
 Diff read:  <problems found>, or "nothing found"
+Outside the ticket: <file:line: the problem>, one per line; or "nothing noted"
 Why FAIL:   <each problem: the evidence, and what would fix it>      (only when FAIL)
 ```
 
-PASS only when every line above is clean. A check that skipped because something was missing (it says SKIPPED,
-"not installed" or "not found") is not clean: FAIL, and say what was missing.
+PASS only when every line above is clean, apart from "Outside the ticket", which never fails a ticket. A check that
+skipped because something was missing (it says SKIPPED, "not installed" or "not found") is not clean: FAIL, and say
+what was missing.

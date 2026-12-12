@@ -3,7 +3,7 @@ name: cook
 description: Kitchen implementer. Builds one ticket from the chef in its own git worktree, pushes the branch and reports back with proof. Never opens or merges a PR.
 tools: Read, Edit, Write, Grep, Glob, Bash
 model: opus
-effort: high
+effort: xhigh
 isolation: worktree
 ---
 

@@ -1,5 +1,5 @@
 {
- "_about": "Written by code_limits.py (claude-toolkit's code-limits plugin), never by hand: what was over a limit when the check started, at that size. It may only shrink.",
+ "_about": "Written by claude-toolkit's code-limits plugin, never by hand: what was over a limit when the check started, at that size. It may only shrink.",
  "file_lines": {
   "plugins/chatgpt-image/scripts/gen_images.py": 987,
   "plugins/file-placement/scripts/check_file_placement.py": 1015,
@@ -46,7 +46,7 @@
   "plugins/higgsfield/skills/higgsfield-voice/_batch_generate.py::main": 20,
   "plugins/higgsfield/skills/higgsfield-voice/_cdp.py::wait_for_new_mp3": 14,
   "plugins/higgsfield/skills/higgsfield-voice/_gen_model.py::main": 23,
-  "plugins/kitchen/scripts/ledger.py::render": 18,
+  "plugins/kitchen/scripts/ledger.py::render": 14,
   "plugins/stop-check/scripts/stop_check.py::check_repo": 16,
   "plugins/stop-check/scripts/stop_check.py::run_check": 20,
   "plugins/watch/scripts/setup.py::_read_env_key": 14,
