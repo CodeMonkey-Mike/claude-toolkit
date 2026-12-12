@@ -36,5 +36,5 @@ Commits use that same no-reply address, which this clone's git config sets.
   Otherwise `claude plugin update` keeps the old copy. After the merge, a session runs
   `claude plugin marketplace update mike-tools`, then `claude plugin update <name>@mike-tools`.
 - **This repo is public.** No secrets, tokens, personal email or private data, in any file, commit or PR.
-- **Keep an agent's `description:` under 200 characters.** That is harness-check's limit, but harness-check doesn't
-  read plugin agents yet.
+- **Keep an agent's `description:` under 200 characters.** That is harness-check's limit, and
+  `python scripts/check.py` checks it.
