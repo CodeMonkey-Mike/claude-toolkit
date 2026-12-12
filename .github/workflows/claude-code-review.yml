@@ -5,9 +5,9 @@ name: Claude Code Review
 # questions, and ends with a verdict: approve, or request changes. The session fixes or answers each comment and
 # pushes, and the push starts a new review here.
 # From the claude-toolkit pr-review plugin's template (plugins/pr-review/templates/claude-code-review.yml). It needs
-# the repo secret CLAUDE_CODE_OAUTH_TOKEN, a token from Mike's Claude subscription: save it with the plugin's
-# set-claude-token.sh and test it with check-claude-token.sh. In a private repo, each review also uses GitHub Actions
-# minutes from the account's monthly allowance.
+# the repo secret CLAUDE_CODE_OAUTH_TOKEN, a token from Mike's Claude subscription. The plugin's README says how to
+# save it and test it. In a private repo, each review also uses GitHub Actions minutes from the account's monthly
+# allowance.
 # The stock prompt (the code-review plugin) stops when Claude has already commented on a PR, so it would never
 # re-review a fix. The instructions below replace it.
 
