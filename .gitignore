@@ -4,3 +4,7 @@ __pycache__/
 *.log
 # the kitchen's ledger (plugins/kitchen): working state, rewritten as the chef works; the orders are tracked
 .claude/kitchen/ledger*
+
+# a kitchen cook's worktree (git worktree add), and the lint's cache when it runs without --no-cache
+.claude/worktrees/
+.ruff_cache/

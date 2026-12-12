@@ -9,7 +9,16 @@ What it runs:
 - **Every plugin's tests:** `python -m pytest -q -p no:cacheprovider plugins/<name>/tests`, for each plugin with a
   tests/ folder. A new plugin's tests join by themselves.
 - **The repo-wide checks** (CHECKS below): file placement, the full scan of this repo with its own rules file;
-  and harness-check over this repo: every agent's description (plugin agents included) and every CLAUDE.md.
+  harness-check over this repo: every agent's description (plugin agents included) and every CLAUDE.md; and the code
+  checks of roadmap K4 (2026-12-12):
+  - **Ruff** (`ruff.toml`): undefined names, unused imports and variables, pycodestyle's errors.
+  - **Types:** basedpyright in strict mode for our own code (`pyrightconfig.json`). The errors that existed on
+    2026-12-12 are recorded in `.claude/basedpyright-baseline.json`; only new ones fail.
+  - **Code limits** (`.claude/code-limits.json`): file length, and each function's length, branches and nesting. What
+    was over a limit on 2026-12-12 is in `.claude/code-limits-baseline.json` at its size, and may not grow.
+  Both baselines only shrink: never write either again to make a check pass.
+
+What it needs beyond Python: `python -m pip install --user -r scripts/requirements-check.txt` (CI installs the same).
 
 Left out on purpose:
 - `plugins/chatgpt-image/scripts/test_chat_lifecycle.py`. It is an end-to-end test that drives the live ChatGPT
@@ -23,8 +32,11 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import json
+import os
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -32,10 +44,28 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 PY = sys.executable
 TIMEOUT_S = 600
 
+
+
+def placement_args() -> list[str]:
+    """On GitHub's runner the sibling repos (.claude/file-placement.json, scripts.sibling_repos) aren't there, so the
+    dead-pointer rule, which also looks for a named script in them, would call every name of theirs dead. CI runs the
+    scan with that one rule off; on this machine it runs in full (here, at commit and at the end of every turn)."""
+    if os.environ.get("GITHUB_ACTIONS") != "true":
+        return []
+    rules = json.loads((REPO_ROOT / ".claude" / "file-placement.json").read_text(encoding="utf-8"))
+    rules["modes"]["dead-pointer"] = "off"
+    copy = Path(tempfile.gettempdir()) / "file-placement-ci.json"
+    copy.write_text(json.dumps(rules), encoding="utf-8")
+    return ["--config", str(copy)]
+
+
 # Repo-wide checks: (name, command). Each runs from the repo root and exits 0 when clean.
 CHECKS = [
-    ("file placement (full scan)", [PY, "plugins/file-placement/scripts/check_file_placement.py"]),
+    ("file placement (full scan)", [PY, "plugins/file-placement/scripts/check_file_placement.py", *placement_args()]),
     ("harness-check (this repo)", [PY, "plugins/harness-check/scripts/harness_check.py", "--root", "."]),
+    ("Ruff", [PY, "-m", "ruff", "check", "--no-cache", "--quiet", "."]),
+    ("types (basedpyright, strict)", [PY, "-m", "basedpyright"]),
+    ("code limits", [PY, "plugins/code-limits/scripts/code_limits.py"]),
 ]
 
 

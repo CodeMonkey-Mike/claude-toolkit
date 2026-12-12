@@ -1,6 +1,6 @@
 {
   "name": "kitchen",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "A small crew for one order: a chef that plans tickets and never edits code, cooks that each build one ticket in their own git worktree, and a taster that checks every branch before its pull request. Each repo supplies its own rules in .claude/kitchen.md.",
   "author": {
     "name": "CodeMonkey Mike"

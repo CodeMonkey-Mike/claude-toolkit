@@ -1,6 +1,6 @@
 {
   "name": "excalidraw-diagram",
-  "version": "0.1.0-mike.1",
+  "version": "0.1.0-mike.2",
   "description": "Create Excalidraw diagram JSON files that make visual arguments, with a two-way live preview server and a render check.",
   "author": {
     "name": "Cole Medin"

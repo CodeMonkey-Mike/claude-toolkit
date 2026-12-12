@@ -15,9 +15,9 @@
     "dead-pointer": "enforce"
   },
 
-  "root_allowed_about": "Rule root: the marketplace file, the plugins, the docs and git's own files, GitHub's workflow folder (.github: the claude[bot] review, added 2026-12-11), the repo's own CLAUDE.md and check command (scripts/check.py), and pytest's cache (it ignores itself in git, and every test run makes it again).",
+  "root_allowed_about": "Rule root: the marketplace file, the plugins, the docs and git's own files, GitHub's workflow folder (.github: the claude[bot] review, added 2026-12-11), the repo's own CLAUDE.md and check command (scripts/check.py), the Python checks' settings (pyrightconfig.json and ruff.toml, added 2026-12-12 for roadmap K4), and the caches pytest and Ruff make (git ignores both, and every run makes them again).",
   "root_allowed": [".claude", ".claude-plugin", ".git", ".gitattributes", ".github", ".githooks", ".gitignore", ".pytest_cache",
-                   "CLAUDE.md", "README.md", "plugins", "scripts"],
+                   ".ruff_cache", "CLAUDE.md", "README.md", "plugins", "pyrightconfig.json", "ruff.toml", "scripts"],
 
   "skills": {
     "about": "Rule skills: a skills/ folder holds code and docs only.",

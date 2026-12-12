@@ -175,26 +175,30 @@ def complexity(fn: ast.AST) -> int:
     return count
 
 
+def child_blocks(st: ast.stmt) -> list[list[ast.stmt]]:
+    """The blocks one level deeper than this statement. An elif or a case is no deeper than its if or match."""
+    if isinstance(st, ast.If):
+        blocks = [st.body]
+        orelse = st.orelse
+        while len(orelse) == 1 and isinstance(orelse[0], ast.If):
+            blocks.append(orelse[0].body)
+            orelse = orelse[0].orelse
+        return [*blocks, orelse]
+    if isinstance(st, BLOCKS_LOOP):
+        return [st.body, st.orelse]
+    if isinstance(st, BLOCKS_WITH):
+        return [st.body]
+    if isinstance(st, (ast.Try, ast.TryStar)):
+        return [st.body, *[h.body for h in st.handlers], st.orelse, st.finalbody]
+    if isinstance(st, ast.Match):
+        return [c.body for c in st.cases]
+    return []
+
+
 def nesting(body: list[ast.stmt], depth: int = 0) -> int:
     deepest = depth
     for st in body:
-        blocks: list[list[ast.stmt]] = []
-        if isinstance(st, ast.If):
-            blocks.append(st.body)
-            orelse = st.orelse
-            while len(orelse) == 1 and isinstance(orelse[0], ast.If):  # an elif is no deeper than its if
-                blocks.append(orelse[0].body)
-                orelse = orelse[0].orelse
-            blocks.append(orelse)
-        elif isinstance(st, BLOCKS_LOOP):
-            blocks += [st.body, st.orelse]
-        elif isinstance(st, BLOCKS_WITH):
-            blocks.append(st.body)
-        elif isinstance(st, (ast.Try, ast.TryStar)):
-            blocks += [st.body, *[h.body for h in st.handlers], st.orelse, st.finalbody]
-        elif isinstance(st, ast.Match):
-            blocks += [c.body for c in st.cases]
-        for block in blocks:
+        for block in child_blocks(st):
             if block:
                 deepest = max(deepest, nesting(block, depth + 1))
     return deepest

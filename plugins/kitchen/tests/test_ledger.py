@@ -108,5 +108,5 @@ def test_a_new_init_moves_the_old_ledger_aside(d):
 
 def test_a_pipe_in_a_title_does_not_break_the_table(d):
     run("add", d, "T1", "a | b")
-    row = next(l for l in md(d).splitlines() if l.startswith("| T1 "))
+    row = next(line for line in md(d).splitlines() if line.startswith("| T1 "))
     assert row.count("|") == 10  # 9 cells

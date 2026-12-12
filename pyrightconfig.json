@@ -1,0 +1,96 @@
+{
+  "include": [
+    "plugins",
+    "scripts"
+  ],
+  "exclude": [
+    "**/__pycache__",
+    "**/node_modules",
+    ".claude"
+  ],
+  "pythonVersion": "3.12",
+  "typeCheckingMode": "strict",
+  "reportUnknownMemberType": false,
+  "reportUnknownArgumentType": false,
+  "reportUnknownVariableType": false,
+  "reportMissingTypeStubs": false,
+  "baselineFile": ".claude/basedpyright-baseline.json",
+  "executionEnvironments": [
+    {
+      "root": "plugins/chatgpt-image",
+      "extraPaths": [
+        "plugins/chatgpt-image/scripts"
+      ]
+    },
+    {
+      "root": "plugins/code-limits",
+      "extraPaths": [
+        "plugins/code-limits/scripts",
+        "plugins/code-limits/tests"
+      ]
+    },
+    {
+      "root": "plugins/excalidraw-diagram",
+      "extraPaths": [
+        "plugins/excalidraw-diagram/references"
+      ]
+    },
+    {
+      "root": "plugins/file-placement",
+      "extraPaths": [
+        "plugins/file-placement/scripts",
+        "plugins/file-placement/tests"
+      ]
+    },
+    {
+      "root": "plugins/harness-check",
+      "extraPaths": [
+        "plugins/harness-check/hooks/scripts",
+        "plugins/harness-check/scripts",
+        "plugins/harness-check/tests"
+      ]
+    },
+    {
+      "root": "plugins/headless-agent",
+      "extraPaths": [
+        "plugins/headless-agent/scripts",
+        "plugins/headless-agent/tests"
+      ]
+    },
+    {
+      "root": "plugins/higgsfield",
+      "extraPaths": [
+        "plugins/higgsfield/skills/higgsfield-voice"
+      ]
+    },
+    {
+      "root": "plugins/kitchen",
+      "extraPaths": [
+        "plugins/kitchen/scripts",
+        "plugins/kitchen/tests"
+      ]
+    },
+    {
+      "root": "plugins/pr-review",
+      "extraPaths": [
+        "plugins/pr-review/tests"
+      ]
+    },
+    {
+      "root": "plugins/stop-check",
+      "extraPaths": [
+        "plugins/stop-check/scripts",
+        "plugins/stop-check/tests"
+      ]
+    },
+    {
+      "root": "plugins/watch",
+      "extraPaths": [
+        "plugins/watch/scripts"
+      ]
+    },
+    {
+      "root": "scripts"
+    }
+  ]
+}
