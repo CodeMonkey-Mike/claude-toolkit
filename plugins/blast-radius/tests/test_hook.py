@@ -29,7 +29,7 @@ RULES: list[dict[str, Any]] = [
 
 
 def run_hook(data: object, cwd: Path, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
-    raw = data if isinstance(data, str) else json.dumps(data)
+    raw = data if isinstance(data, str) else json.dumps(data, ensure_ascii=False)  # raw UTF-8, as Claude Code sends
     return subprocess.run([sys.executable, str(HOOK)], input=raw, capture_output=True, text=True, encoding="utf-8",
                           cwd=cwd, env={**os.environ, **(env or {})}, timeout=60)
 
@@ -107,6 +107,13 @@ def test_no_match_prints_nothing_and_never_answers_allow(repo: Path) -> None:
 def test_the_strongest_size_wins_when_several_rules_match(repo: Path) -> None:
     got, reason = decision(run_hook(bash_call("cat .env && git push -f", repo), repo))
     assert got == "deny" and 'rule "no-force-push"' in reason
+
+
+def test_a_path_with_letters_beyond_ascii_is_read_as_claude_code_sends_it(tmp_path: Path) -> None:
+    rule = {"name": "café-notes", "size": "deny", "why": "Gardé.", "paths": ["docs/café/**"], "on": "write"}
+    root = repo_with(tmp_path / "accents", {"rules": [rule]})
+    got, reason = decision(run_hook(bash_call("echo x > docs/café/menu.md", root), root))
+    assert got == "deny" and 'rule "café-notes"' in reason and "Gardé." in reason
 
 
 def test_the_file_tools_are_checked(repo: Path) -> None:

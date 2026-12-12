@@ -292,6 +292,9 @@ def main() -> int:
         reconfigure = getattr(stream, "reconfigure", None)
         if reconfigure is not None:
             reconfigure(encoding="utf-8", errors="replace", newline="\n")
+    reconfigure_in = getattr(sys.stdin, "reconfigure", None)
+    if reconfigure_in is not None:  # Claude Code sends UTF-8; Windows would read a pipe as cp1252
+        reconfigure_in(encoding="utf-8", errors="replace")
     try:
         raw = sys.stdin.read()
         try:
