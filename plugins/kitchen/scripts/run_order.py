@@ -84,13 +84,24 @@ def is_limit_stop(e: dict[str, Any]) -> bool:
     kind = e.get("type")
     if kind == "rate_limit_event":
         return (e.get("rate_limit_info") or {}).get("status") == "rejected"
-    if e.get("parent_tool_use_id") or kind not in ("assistant", "result"):
+    if e.get("parent_tool_use_id"):
         return False  # a cook's or a taster's stop is the chef's to handle, not this script's
     if kind == "assistant":
-        failed = bool(e.get("error") or e.get("isApiErrorMessage"))
-        return e.get("error") == "rate_limit" or (failed and LIMIT_TEXT.search(text_of(e.get("message") or {})) is not None)
-    failed = bool(e.get("is_error"))
-    return e.get("api_error_status") == 429 or (failed and LIMIT_TEXT.search(str(e.get("result") or "")) is not None)
+        return assistant_hit_limit(e)
+    return kind == "result" and result_hit_limit(e)
+
+
+def says_limit(failed: bool, text: str) -> bool:
+    return failed and LIMIT_TEXT.search(text) is not None
+
+
+def assistant_hit_limit(e: dict[str, Any]) -> bool:
+    failed = bool(e.get("error") or e.get("isApiErrorMessage"))
+    return e.get("error") == "rate_limit" or says_limit(failed, text_of(e.get("message") or {}))
+
+
+def result_hit_limit(e: dict[str, Any]) -> bool:
+    return e.get("api_error_status") == 429 or says_limit(bool(e.get("is_error")), str(e.get("result") or ""))
 
 
 def read_run(log: Path) -> Run:
