@@ -66,6 +66,9 @@ worked.)
 | 2026-12-11 | claude-toolkit | T0: smoke test, the README names where the kitchen is on (PR #11) | 1 | 1 | 0 | 0 | 14 min |
 | 2026-12-11 | coin-research | T0: smoke test, the README and CLAUDE.md agree that dashboards stay local (PR #3) | 1 | 1 | 0 | 0 | 4 min |
 | 2026-12-11 | cryptorich-web | T0: smoke test, `FAQ.tsx`'s interfaces made file-local, three knip warnings gone (PR #51) | 1 | 1 | 0 | 0 | 18 min |
+| 2026-12-12 | coin-research | C1: 31 tests for its token filter's offline helpers, and a check that every dossier cites evidence and a source (PRs #5, #6) | 2 | 2 | 0 | 0 | 13 min |
+| 2026-12-12 | cryptorich-web | W1: 11 of knip's 13 unused exports deleted or un-exported, the two in login code left for Mike (PRs #54 to #57) | 4 | 4 | 0 | 0 | 30 min |
+| 2026-12-12 | claude-toolkit | T1: harness-check reads plugin agents, and the toolkit checks its own (PRs #15, #16). The first run Mike watched live | 2 | 2 | 0 | 0 | 20 min |
 
 What the first order taught (fixed in 0.1.1 and 0.1.2):
 
@@ -97,6 +100,20 @@ What cryptorich-web's smoke test taught (2026-12-11, fixed in that repo, PR #52)
 
   The fix was two lines in the repo, not the kitchen: `"root": true` in `.eslintrc.json`, and `.claude/worktrees/`
   in `.gitignore`. Setup step 2 now says so.
+
+What the first real orders taught (2026-12-12, C1, W1 and T1; not fixed yet):
+
+- **A check that only warns proves nothing.** cryptorich-web's knip lists unused exports as warnings and exits 0, so
+  neither the check command nor the commit hook would catch a new one. Only the tasters, reading knip's list line
+  by line, showed each ticket's names were gone.
+- **A commit hook runs from the main folder.** Each repo sets `core.hooksPath` to the main checkout's `.githooks`,
+  so every worktree runs main's copy. A ticket that changes the hook can be tried with a real commit only after it
+  merges; before that, the taster runs the hook script directly. This also means a cook can't edit the hook that
+  judges its own commit.
+- **Git Bash's `sed -i` writes LF line endings.** In a repo whose files are CRLF on disk (`core.autocrlf true`), two
+  cooks had to put CRLF back before committing.
+- **Two tasters running at once overwrote each other's check log,** because both wrote to the same file name. A
+  taster should keep its logs in its own worktree.
 
 Found while planning the next three repos (2026-12-11, fixed in 0.1.3):
 
