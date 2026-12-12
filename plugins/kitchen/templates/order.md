@@ -1,7 +1,7 @@
 # Order <id>: <what you want, in a few words>
 
 _From: <who and when, or the roadmap item>. Start the chef in the repo with `claude --agent chef` and give it this
-file's path._
+file's path, or run it unattended: `python <toolkit>/plugins/kitchen/scripts/run_order.py <this file's path>`._
 
 ## What I want
 
