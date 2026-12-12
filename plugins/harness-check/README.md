@@ -82,7 +82,7 @@ file.
 
 ## Tests
 
-`python -m pytest plugins/harness-check/tests -q` (42 tests). Every check is seen to fail once, including the hook.
+`python -m pytest plugins/harness-check/tests -q`. Every check is seen to fail once, including the hook.
 
 ## Needs
 
