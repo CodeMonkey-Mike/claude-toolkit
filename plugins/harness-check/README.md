@@ -22,7 +22,7 @@ hook prints nothing unless a limit is broken.
 
 | Check | Default limit | On a failure |
 |---|---|---|
-| Each agent's `description:` (any `.md` under a `.claude/agents/` folder) | 200 characters, and it must exist | Fails |
+| Each agent's `description:` (any `.md` under a `.claude/agents/` folder, and each plugin agent: an `.md` directly inside an `agents/` folder whose parent folder holds `.claude-plugin/plugin.json`) | 200 characters, and it must exist | Fails |
 | Every `CLAUDE.md` in the project | 40,000 characters and 200 lines | Fails |
 | The project's memory index (`MEMORY.md` under `~/.claude/projects/`) | 10,000 characters | Warns only |
 
@@ -82,7 +82,7 @@ file.
 
 ## Tests
 
-`python -m pytest plugins/harness-check/tests -q` (31 tests). Every check is seen to fail once, including the hook.
+`python -m pytest plugins/harness-check/tests -q` (42 tests). Every check is seen to fail once, including the hook.
 
 ## Needs
 
