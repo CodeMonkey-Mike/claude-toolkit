@@ -53,10 +53,12 @@ timeline. The chef has no Write tool; this script is how it writes. Usage: the s
 4. Write an order (`templates/order.md`), start `claude --agent chef` in the repo, and give it the order's path.
 
 Unattended (no one at the keyboard), the same run is headless:
-`claude -p --agent chef --dangerously-skip-permissions "Run the order <path>"`. The cooks and tasters run in the
-background, and the chef is told as each one finishes; the headless session stays up until the chef is done. (The
-pilot set `CLAUDE_CODE_FORK_SUBAGENT=0` expecting foreground agents; they ran in the background anyway, and that
-worked.)
+`CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 claude -p --agent chef --dangerously-skip-permissions "Run the order <path>"`.
+The cooks and tasters run in the background, and the chef is told as each one finishes. Without that setting, a
+headless session stops any background agent still running 10 minutes after the chef's last turn: a cook that
+starts a copy of the site and proves a change in it takes longer (2026-12-12, order W2's first run). With it, the
+session stays up until the chef is done. (The pilot set `CLAUDE_CODE_FORK_SUBAGENT=0` expecting foreground agents;
+they ran in the background anyway, and that worked.)
 
 ## Track record
 
@@ -69,6 +71,7 @@ worked.)
 | 2026-12-12 | coin-research | C1: 31 tests for its token filter's offline helpers, and a check that every dossier cites evidence and a source (PRs #5, #6) | 2 | 2 | 0 | 0 | 13 min |
 | 2026-12-12 | cryptorich-web | W1: 11 of knip's 13 unused exports deleted or un-exported, the two in login code left for Mike (PRs #54 to #57) | 4 | 4 | 0 | 0 | 30 min |
 | 2026-12-12 | claude-toolkit | T1: harness-check reads plugin agents, and the toolkit checks its own (PRs #15, #16). The first run Mike watched live | 2 | 2 | 0 | 0 | 20 min |
+| 2026-12-12 | cryptorich-web | W2: no page scrolls sideways at desktop widths (PR #60). The first ticket proved in running copies of the site, the cook's and the taster's own (roadmap K5 + K13) | 1 | 1 | 0 | 0 | 29 min |
 
 What the first order taught (fixed in 0.1.1 and 0.1.2):
 
@@ -114,6 +117,17 @@ What the first real orders taught (2026-12-12, C1, W1 and T1; not fixed yet):
   cooks had to put CRLF back before committing.
 - **Two tasters running at once overwrote each other's check log,** because both wrote to the same file name. A
   taster should keep its logs in its own worktree.
+
+What the first visible change taught (2026-12-12, cryptorich-web's W2):
+
+- **A headless run stops long background agents.** The first run's cook was stopped mid-proof, 10 minutes after the
+  chef's last turn: `claude -p` waits that long for background agents, then stops them. The unattended command above
+  now sets `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0`, and the rerun went through in 29 minutes.
+- **The chef measured before it planned.** It found the real cause the order had wrong (decorative lines drawn 800 px
+  right of the page's centre, not the footer glow the order named), and steered the ticket to it.
+- **The taster checked the design, not just the bug:** the home page's pixels, before and after, were the same apart
+  from the scroll bar. The run also showed why the obvious variant, `overflow-x: hidden`, was wrong: `/members` would
+  have scrolled inside the wrapper instead of the window.
 
 Found while planning the next three repos (2026-12-11, fixed in 0.1.3):
 
