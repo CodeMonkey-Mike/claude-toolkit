@@ -192,21 +192,23 @@ def memory_index(root: Path) -> Path | None:
     return None
 
 
-def run(root: Path, only: list[Path] | None = None) -> tuple[list[str], list[str], int]:
-    """(problems, warnings, files checked). `only` = check just these files (those that are an agent file or a
-    CLAUDE.md; anything else is skipped) and leave the memory index alone."""
-    limits = load_limits(root)
-    if only is None:
-        rels = project_files(root)
-    else:
-        rels = []
-        for p in only:
-            p = p.resolve()
-            try:
-                rels.append(p.relative_to(root).as_posix())
-            except ValueError:
-                rels.append(p.as_posix())
-    problems, warnings, checked = [], [], 0
+def _named_rels(root: Path, only: list[Path]) -> list[str]:
+    """The named files as they are shown: relative to `root` (forward slashes), or their full path when outside it."""
+    rels: list[str] = []
+    for p in only:
+        p = p.resolve()
+        try:
+            rels.append(p.relative_to(root).as_posix())
+        except ValueError:
+            rels.append(p.as_posix())
+    return rels
+
+
+def _check_files(root: Path, rels: list[str], limits: dict[str, int | None]) -> tuple[list[str], int]:
+    """(problems, files checked) for the agent files and CLAUDE.md files among `rels`, in sorted order, each once.
+    A path that is not a file, or is neither kind, is skipped."""
+    problems: list[str] = []
+    checked = 0
     for rel in sorted(set(rels)):
         path = Path(rel) if Path(rel).is_absolute() else root / rel
         if not path.is_file():
@@ -220,14 +222,31 @@ def run(root: Path, only: list[Path] | None = None) -> tuple[list[str], list[str
         elif is_claude_md(full):
             checked += 1
             problems += check_claude_md(path, rel, limits)
-    warn_at = limits["memory_index_warn_chars"]
-    if only is None and warn_at is not None:
-        index = memory_index(root)
-        if index is not None:
-            size = len(index.read_text(encoding="utf-8", errors="replace"))
-            if size > warn_at:
-                warnings.append(f"WARN memory index is {size:,} characters (warns over {warn_at:,}): {index}. It "
-                                "loads into every session of this project. Review the notes it points at.")
+    return problems, checked
+
+
+def _memory_warnings(root: Path, warn_at: int | None) -> list[str]:
+    """One WARN line when the project's memory index is over `warn_at` characters; none when `warn_at` is None (the
+    limit is off) or there is no memory index."""
+    if warn_at is None:
+        return []
+    index = memory_index(root)
+    if index is None:
+        return []
+    size = len(index.read_text(encoding="utf-8", errors="replace"))
+    if size > warn_at:
+        return [f"WARN memory index is {size:,} characters (warns over {warn_at:,}): {index}. It "
+                "loads into every session of this project. Review the notes it points at."]
+    return []
+
+
+def run(root: Path, only: list[Path] | None = None) -> tuple[list[str], list[str], int]:
+    """(problems, warnings, files checked). `only` = check just these files (those that are an agent file or a
+    CLAUDE.md; anything else is skipped) and leave the memory index alone."""
+    limits = load_limits(root)
+    rels = project_files(root) if only is None else _named_rels(root, only)
+    problems, checked = _check_files(root, rels, limits)
+    warnings = _memory_warnings(root, limits["memory_index_warn_chars"]) if only is None else []
     return problems, warnings, checked
 
 
