@@ -158,6 +158,16 @@ def test_a_repo_without_the_file_is_untouched(tmp_path: Path) -> None:
     assert r.returncode == 0 and r.stdout == "" and r.stderr == ""
 
 
+def test_a_rules_file_saved_with_a_bom_still_blocks(tmp_path: Path) -> None:
+    """Windows PowerShell 5.1's `Set-Content -Encoding UTF8` puts a byte order mark in front of the JSON."""
+    root = repo_with(tmp_path / "bom", None)
+    (root / ".claude" / "blast-radius.json").write_text(json.dumps({"rules": RULES}), encoding="utf-8-sig")
+    r = run_hook(bash_call("git push -f", root), root)
+    got, reason = decision(r)
+    assert got == "deny" and 'rule "no-force-push"' in reason
+    assert r.stderr == ""
+
+
 @pytest.mark.parametrize("config", ["{not json", "", "[]", '{"rules": {}}', '{"rules": []}', '"rules"',
                                     '{"default_branch": 3, "rules": []}'])
 def test_a_config_that_is_not_json_or_of_the_wrong_shape_lets_the_call_through(tmp_path: Path, config: str) -> None:

@@ -276,7 +276,7 @@ def answer_call(data: dict[str, Any]) -> None:
     if not config_file.is_file():
         return
     try:
-        raw_config = json.loads(config_file.read_text(encoding="utf-8"))
+        raw_config = json.loads(config_file.read_text(encoding="utf-8-sig"))  # a BOM in front, as Windows writes it
     except (OSError, ValueError) as e:
         warn(f"{config_file} can't be read ({e}); the call was let through, nothing was checked.")
         return
