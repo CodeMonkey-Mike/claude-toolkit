@@ -29,7 +29,7 @@
      "paths": ["ruff.toml", "pyrightconfig.json", "scripts/check.py", "scripts/requirements-check.txt",
                ".github/workflows/**", ".githooks/**", ".claude/*-baseline.json", ".claude/code-limits.json",
                ".claude/file-placement.json", ".claude/stop-check.json", ".claude/blast-radius.json",
-               ".claude/settings.json"],
+               ".claude/settings.json", ".claude/settings.local.json"],
      "why": "These files define the checks and the blast-radius rules and switch the plugins on, so that no agent loosens a check or a rule, or switches the plugin off, without Mike."},
 
     {"name": "no-live-chatgpt-test", "size": "deny",
