@@ -1,0 +1,109 @@
+{
+  "about": "This repo's rules for the blast-radius plugin (plugins/blast-radius/README.md says how each kind is read). The first twelve are Mike's list (roadmap K3, agreed 2026-12-12); the rest are the lines of the blast-radius list in .claude/kitchen.md that a hook can check, at kitchen size. A runs rule names each script twice: in this repo (**/name, so a cd into its folder first still matches) and anywhere on C: under its plugin's folder (the main checkout seen from a worktree, and the plugin cache).",
+  "default_branch": "master",
+  "rules": [
+    {"name": "no-force-push", "size": "deny", "builtin": "force-push",
+     "why": "A force push rewrites history that others built on, so push a new commit instead."},
+
+    {"name": "own-branches-only", "size": "deny", "builtin": "delete-remote-branch",
+     "allow": ["kitchen/*", "orders/*"],
+     "why": "Only the kitchen's own remote branches (kitchen/*, orders/*) are deleted; any other is someone's work."},
+
+    {"name": "no-push-to-master", "size": "kitchen", "builtin": "push-to-default-branch",
+     "why": "Every change reaches master through a pull request, so push your own branch instead."},
+
+    {"name": "no-skipped-hooks", "size": "kitchen", "builtin": "no-verify",
+     "why": "The commit hook runs the repo's checks, so fix what it reports instead of skipping it."},
+
+    {"name": "no-discarded-work", "size": "kitchen", "builtin": "discard-work",
+     "why": "git reset --hard, git clean and git stash lose work, and the stash is shared by every session, so commit it."},
+
+    {"name": "env-files", "size": "ask", "paths": ["**/.env", "**/.env.*"], "on": "any",
+     "except": ["**/.env.example"],
+     "why": "A .env file holds keys and this repo is public; .env.example holds none and stays open."},
+
+    {"name": "no-d-drive", "size": "deny", "paths": ["D:/**"],
+     "why": "Nothing is ever written to D: (Mike, 2026-11-08), so use the system temp folder instead."},
+
+    {"name": "check-files", "size": "ask",
+     "paths": ["ruff.toml", "pyrightconfig.json", "scripts/check.py", "scripts/requirements-check.txt",
+               ".github/workflows/**", ".githooks/**", ".claude/*-baseline.json", ".claude/code-limits.json",
+               ".claude/file-placement.json", ".claude/stop-check.json"],
+     "why": "These files define the checks, and Mike agrees before one changes, so that no check is loosened to pass."},
+
+    {"name": "no-live-chatgpt-test", "size": "deny",
+     "runs": ["**/test_chat_lifecycle.py", "C:/**/chatgpt-image/**/test_chat_lifecycle.py"],
+     "why": "test_chat_lifecycle.py drives Mike's live ChatGPT account, and only Mike runs it."},
+
+    {"name": "bot-token-scripts", "size": "ask",
+     "runs": ["**/set-claude-token.sh", "**/check-claude-token.sh", "C:/**/pr-review/**/set-claude-token.sh",
+              "C:/**/pr-review/**/check-claude-token.sh", "C:/**/bin/set-claude-token"],
+     "why": "set-claude-token saves a real claude[bot] token and check-claude-token.sh pushes a branch to every repo it is given; their tests use a fake gh."},
+
+    {"name": "bot-token-command", "size": "ask", "commands": ["set-claude-token*"],
+     "why": "Mike's set-claude-token command saves a real claude[bot] token into every repo that has the review."},
+
+    {"name": "no-plugin-changes", "size": "kitchen",
+     "commands": ["claude plugin install*", "claude plugin i *", "claude plugin update*", "claude plugin uninstall*",
+                  "claude plugin remove*", "claude plugin rm *", "claude plugin marketplace*"],
+     "why": "Installing, updating or removing a plugin, or any marketplace command, changes every repo on this machine at once."},
+
+    {"name": "no-home-claude", "size": "kitchen", "paths": ["C:/Users/mnede/.claude/**"],
+     "why": "The files under ~/.claude are this machine's Claude Code settings and plugins, shared by every repo."},
+
+    {"name": "no-live-chatgpt-tools", "size": "kitchen",
+     "runs": ["**/gen_images.py", "**/gen_batch.py", "**/generate_image.py", "**/generate_asset.py",
+              "**/delete_chats.py", "**/reconcile_chats.py", "**/list_chats_api.py", "**/probe_first_prompts.py",
+              "**/diag_chatgpt.py", "**/setup_chatgpt.py",
+              "C:/**/chatgpt-image/**/gen_images.py", "C:/**/chatgpt-image/**/gen_batch.py",
+              "C:/**/chatgpt-image/**/generate_image.py", "C:/**/chatgpt-image/**/generate_asset.py",
+              "C:/**/chatgpt-image/**/delete_chats.py", "C:/**/chatgpt-image/**/reconcile_chats.py",
+              "C:/**/chatgpt-image/**/list_chats_api.py", "C:/**/chatgpt-image/**/probe_first_prompts.py",
+              "C:/**/chatgpt-image/**/diag_chatgpt.py", "C:/**/chatgpt-image/**/setup_chatgpt.py"],
+     "why": "These chatgpt-image tools open Mike's live ChatGPT account; the lint, chatgpt-open-lint.py, stays open."},
+
+    {"name": "no-watch-downloads", "size": "kitchen",
+     "runs": ["**/watch.py", "**/download.py", "**/whisper.py",
+              "C:/**/watch/**/watch.py", "C:/**/watch/**/download.py", "C:/**/watch/**/whisper.py"],
+     "why": "The watch plugin's watch.py and download.py download videos, and whisper.py sends audio to a paid transcription API."},
+
+    {"name": "no-higgsfield-cli", "size": "kitchen",
+     "commands": ["higgsfield generate create*", "higgsfield marketing-studio dtc-ads generate*",
+                  "higgsfield soul-id create*"],
+     "why": "A Higgsfield generation or Soul ID training spends credits that cost real money."},
+
+    {"name": "no-higgsfield-voice", "size": "kitchen",
+     "runs": ["**/_generate.py", "**/_batch_generate.py", "**/_gen_model.py",
+              "C:/**/higgsfield-voice/_generate.py", "C:/**/higgsfield-voice/_batch_generate.py",
+              "C:/**/higgsfield-voice/_gen_model.py"],
+     "why": "These higgsfield-voice scripts generate speech and spend credits that cost real money."},
+
+    {"name": "no-moving-shared-scripts", "size": "kitchen",
+     "commands": [
+       "git mv *plugins?file-placement?scripts* *", "git mv *plugins?harness-check?scripts* *",
+       "git mv *plugins?headless-agent?scripts* *", "git mv *plugins?chatgpt-image?scripts* *",
+       "git mv *plugins?kitchen?scripts?ledger.py *", "git mv *plugins?kitchen?scripts?run_order.py *",
+       "mv *plugins?file-placement?scripts* *", "mv *plugins?harness-check?scripts* *",
+       "mv *plugins?headless-agent?scripts* *", "mv *plugins?chatgpt-image?scripts* *",
+       "mv *plugins?kitchen?scripts?ledger.py *", "mv *plugins?kitchen?scripts?run_order.py *",
+       "move *plugins?file-placement?scripts* *", "move *plugins?harness-check?scripts* *",
+       "move *plugins?headless-agent?scripts* *", "move *plugins?chatgpt-image?scripts* *",
+       "move *plugins?kitchen?scripts?ledger.py *", "move *plugins?kitchen?scripts?run_order.py *",
+       "move-item *plugins?file-placement?scripts* *", "move-item *plugins?harness-check?scripts* *",
+       "move-item *plugins?headless-agent?scripts* *", "move-item *plugins?chatgpt-image?scripts* *",
+       "move-item *plugins?kitchen?scripts?ledger.py *", "move-item *plugins?kitchen?scripts?run_order.py *",
+       "mi *plugins?file-placement?scripts* *", "mi *plugins?harness-check?scripts* *",
+       "mi *plugins?headless-agent?scripts* *", "mi *plugins?chatgpt-image?scripts* *",
+       "mi *plugins?kitchen?scripts?ledger.py *", "mi *plugins?kitchen?scripts?run_order.py *",
+       "rename-item *plugins?file-placement?scripts* *", "rename-item *plugins?harness-check?scripts* *",
+       "rename-item *plugins?headless-agent?scripts* *", "rename-item *plugins?chatgpt-image?scripts* *",
+       "rename-item *plugins?kitchen?scripts?ledger.py *", "rename-item *plugins?kitchen?scripts?run_order.py *",
+       "rni *plugins?file-placement?scripts* *", "rni *plugins?harness-check?scripts* *",
+       "rni *plugins?headless-agent?scripts* *", "rni *plugins?chatgpt-image?scripts* *",
+       "rni *plugins?kitchen?scripts?ledger.py *", "rni *plugins?kitchen?scripts?run_order.py *",
+       "ren *plugins?file-placement?scripts* *", "ren *plugins?harness-check?scripts* *",
+       "ren *plugins?headless-agent?scripts* *", "ren *plugins?chatgpt-image?scripts* *",
+       "ren *plugins?kitchen?scripts?ledger.py *", "ren *plugins?kitchen?scripts?run_order.py *"],
+     "why": "Other repos run these scripts straight from this folder, so a rename or move breaks them at once; set the ticket blocked."}
+  ]
+}
