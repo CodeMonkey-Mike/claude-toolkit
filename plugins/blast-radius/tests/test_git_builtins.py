@@ -67,6 +67,7 @@ FORCE_PUSHES = [
     "cd x && \\\n  git push -f",
     "git \\\n  push -f",
     "git -c http.version=HTTP/1.1 \\\n  push -f",
+    "function f { git push -f; }; f",
 ]
 
 

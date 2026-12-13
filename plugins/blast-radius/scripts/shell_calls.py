@@ -1,14 +1,14 @@
 """shell_calls.py: from what shell_words.py reads to the programs that run, for blast_radius.py (roadmap K3).
 
     calls(text, ps)     -> every simple command that runs, each with `argv` set: the program first, without the
-                           `VAR=value` words, reserved words (if, then, do, !, {) and wrappers (command, env, exec,
-                           nohup, time, nice, timeout, sudo, winpty) in front of it. What a shell is handed to run is
-                           read too: bash/sh/zsh -c "...", a shell fed a heredoc or here-string, powershell/pwsh
-                           -Command ..., cmd /c ..., eval ..., Invoke-Expression ...
+                           `VAR=value` words, reserved words (if, then, do, !, {, and `function f`) and wrappers
+                           (command, env, exec, nohup, time, nice, timeout, sudo, winpty) in front of it. What a shell
+                           is handed to run is read too: bash/sh/zsh -c "...", a shell fed a heredoc or here-string,
+                           powershell/pwsh -Command ..., cmd /c ..., eval ..., Invoke-Expression ...
     program(word)       -> a program's name: no folder, lower case, no .exe, .cmd, .bat or .com
-    scripts_run(argv)   -> the script files one command runs: python/py/node/bash/tsx/... <script>, npx or uv run
-                           in front of those, pytest's files, source and `.`, powershell -File, or a script run by
-                           its own path
+    scripts_run(argv)   -> the script files one command runs: python/python3.12/py/node/bash/tsx/... <script>, npx
+                           or uv run in front of those, pytest's files, source and `.`, powershell -File, or a script
+                           run by its own path
 """
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ from shell_words import Simple, parse
 MAX_DEPTH = 4  # a shell inside a shell inside a shell: deep enough for anything real
 ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:\[[^\]]*\])?\+?=")
 RESERVED = frozenset({"if", "then", "else", "elif", "fi", "do", "done", "while", "until", "!", "{", "}", "esac",
-                      "coproc"})
+                      "coproc", "function"})
 # wrapper: (its options that take a value, the operands it takes before the command)
 WRAPPERS: dict[str, tuple[frozenset[str], int]] = {
     "command": (frozenset(), 0), "builtin": (frozenset(), 0), "exec": (frozenset({"-a"}), 0),
@@ -35,6 +35,7 @@ PS_VALUE_PARAMS = frozenset({"-executionpolicy", "-ex", "-ep", "-windowstyle", "
                              "-outputformat", "-of", "-workingdirectory", "-wd", "-configurationname", "-config",
                              "-version", "-v", "-settingsfile", "-custompipename"})
 PYTHONS = frozenset({"python", "python3", "py", "pythonw"})
+PYTHON_VERSION = re.compile(r"\Apython\d[\d.]*\Z")  # python3.12, python311: a Python too
 # interpreter: (its options that take a value, its options after which no script file runs)
 INTERPRETERS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
     **{p: (frozenset({"-W", "-X", "--check-hash-based-pycs"}), frozenset({"-c"})) for p in PYTHONS},
@@ -99,7 +100,7 @@ def strip(words: list[str]) -> list[str]:
 def drop_leading(words: list[str]) -> list[str]:
     i = 0
     while i < len(words) and (words[i] in RESERVED or ASSIGNMENT.match(words[i])):
-        i += 1
+        i += 2 if words[i] == "function" else 1  # `function f { git push; }`: the function's name runs nothing
     return words[i:]
 
 
@@ -195,7 +196,7 @@ def cmd_script(args: list[str]) -> tuple[str, bool] | None:
 
 
 def scripts_run(argv: list[str], depth: int = 0) -> list[str]:
-    name = program(argv[0]) if argv else ""
+    name = PYTHON_VERSION.sub("python", program(argv[0]) if argv else "")
     if not name or depth > MAX_DEPTH:
         return []
     if name in INTERPRETERS:

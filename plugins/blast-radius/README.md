@@ -85,8 +85,12 @@ it matches `allow`, so it is refused.
 The way a shell runs it, not as text (`scripts/shell_words.py`, `scripts/shell_calls.py`):
 
 - **Split** on `&&`, `||`, `;`, `|`, `&`, brackets and newlines. Leading `VAR=value` words, reserved words (`if`,
-  `then`, `do`, `!`, `{`) and wrappers (`command`, `env`, `exec`, `nohup`, `time`, `nice`, `timeout`, `sudo`,
-  `winpty`) are dropped. The program is its bare name: `git.exe` and `"C:\Program Files\Git\cmd\git.exe"` are `git`.
+  `then`, `do`, `!`, `{`, `function f`) and wrappers (`command`, `env`, `exec`, `nohup`, `time`, `nice`, `timeout`,
+  `sudo`, `winpty`) are dropped. The program is its bare name: `git.exe` and `"C:\Program Files\Git\cmd\git.exe"` are
+  `git`.
+- **A line continuation** (`\`, or PowerShell's backtick, at the end of a line) is a space, so `cd x && \` with
+  `git push -f` on the next line is a force push, and `git push -u \` with `origin kitchen/x` on the next is a push to
+  `kitchen/x`.
 - **Quotes are honoured**, so text is not a command: `git commit -m "why git push --force is banned"` and
   `echo "git push --force"` pass. A heredoc is the stdin of the program that owns it: data for `cat` or `gh pr create
   --body-file -`, commands for `bash`. The usual commit form, `git commit -m "$(cat <<'EOF' ... EOF)"`, passes.
@@ -97,10 +101,14 @@ The way a shell runs it, not as text (`scripts/shell_words.py`, `scripts/shell_c
   `--no-pager`. So `git -C . push --force` and `cd x && GIT_TRACE=1 git push -f` are both a force push.
 - **bash and PowerShell differ.** In bash `\` escapes, except before a letter, digit, `.` or `_`, where it stays, so an
   unquoted `d:\x` keeps its backslash. The PowerShell tool's commands use `\` as a plain separator, the backtick as the
-  escape, `''` and `""` inside quotes, and here-strings (`@'...'@`).
+  escape, `''` and `""` inside quotes, and here-strings (`@'...'@`). In PowerShell an assignment in front of a command
+  is dropped, as `VAR=value` is in bash: `$r = git push -f` (or `[string]$r =`) is a force push, while a quoted value,
+  `$m = 'git push -f'`, is text.
 - **Paths.** A path in a command is from the call's folder; a relative glob is from the repo's root, and a path
   outside the repo matches only an absolute glob (`D:/**`). `D:/x`, `d:\x` and Git Bash's `/d/x` are one path. Paths
-  compare without case, as Windows does.
+  compare without case, as Windows does. A file tool's path is read as it is, so a route file such as
+  `app/routes/$id.tsx` matches `app/routes/**`; in a shell command, a word with `$` or a backtick may be a variable,
+  and is skipped (below).
   - `"on": "write"`: the Edit, Write, MultiEdit and NotebookEdit tools; a redirection (`>`, `>>`, `&>`); and what
     `rm`, `mv`, `cp` (its destination), `sed -i`, `tee`, `truncate`, `touch`, `mkdir` and PowerShell's
     `Set-Content`, `Add-Content`, `Out-File`, `Remove-Item`, `Move-Item`, `Copy-Item`, `New-Item` (and their aliases)
@@ -110,12 +118,12 @@ The way a shell runs it, not as text (`scripts/shell_words.py`, `scripts/shell_c
   - `"on": "any"`: also the Read tool, and every word of a command (`cat .env`, `cat .env*`, `--env-file=.env`).
   - A shell pattern follows bash: its `*` and `?` don't match a name that starts with `.`, so `ls *` and
     `grep -n TODO *` don't reach `.env`.
-- **Runs.** The script after `python`, `py`, `node`, `bash`, `sh`, `tsx`, `ts-node`, `bun`, `ruby`, `perl`,
-  `source` or `.`; after `npx`, `uv run`, `poetry run` and the like in front of those; `pytest`'s files (`python -m
-  pytest` too); `powershell -File`; or a script run by its own path (`./scripts/example.sh`). `python -c` and
-  `python -m <module>` run no file. Write `**/name.py`, so a `cd` into its folder first still matches.
+- **Runs.** The script after `python` (`python3.12` too), `py`, `node`, `bash`, `sh`, `tsx`, `ts-node`, `bun`,
+  `ruby`, `perl`, `source` or `.`; after `npx`, `uv run`, `poetry run` and the like in front of those; `pytest`'s
+  files (`python -m pytest` too); `powershell -File`; or a script run by its own path (`./scripts/example.sh`).
+  `python -c` and `python -m <module>` run no file. Write `**/name.py`, so a `cd` into its folder first still matches.
 - **Commands.** The normalized text: the bare program name, then its words. For git, the options before the
-  subcommand are dropped, so `git rebase*` catches `git -C . rebase -i`.
+  subcommand are dropped, so `git rebase*` catches `git -C . rebase -i`. For any other program they stay (below).
 
 ### A broken hook never breaks a session
 
@@ -191,6 +199,9 @@ It is a wall against mistakes, not against an agent set on getting around it.
   branch to its own name. `git clean` without `-f` where `clean.requireForce` is off.
 - **Outside the order's lists:** `git checkout -- <file>`, `git restore` and `git branch -D` are not `discard-work`;
   a dry run (`git push -n -f`) is still a force push; `git clean -f -n` counts as `-f`.
+- **Options before another program's subcommand.** Only git's are read, so a `commands` glob such as
+  `claude plugin install*` misses `claude --verbose plugin install x`: that program's options would need a list of
+  which take a value. List the spellings you need as globs of their own.
 - **Shell patterns** are compared with one plain name for each glob: `rm .e*` reaches `.env`, but a pattern that only
   matches an unusual name may slip. They follow bash, so PowerShell's `Remove-Item *`, whose `*` does match `.env`,
   isn't seen to reach it.

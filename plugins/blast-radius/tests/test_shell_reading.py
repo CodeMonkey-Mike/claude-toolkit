@@ -35,6 +35,8 @@ def argvs(text: str, ps: bool = False) -> list[list[str]]:
     ("winpty git push", [["git", "push"]]),
     ("command -v git", []),
     ("git status # git push -f", [["git", "status"]]),
+    ("function f { git push -f; }; f", [["git", "push", "-f"], ["f"]]),
+    ("function f() { git push -f; }", [["git", "push", "-f"]]),
 ])
 def test_commands_are_split_and_prefixes_dropped(text: str, expected: list[list[str]]) -> None:
     assert argvs(text) == expected
@@ -210,6 +212,8 @@ def test_a_script_given_to_a_shell_is_not_read_as_a_command() -> None:
     (". scripts/a.sh", False, "scripts/a.sh"),
     ("./scripts/a.sh", False, "./scripts/a.sh"),
     ("python -m pytest scripts/a.py::test_x", False, "scripts/a.py"),
+    ("python3.12 scripts/a.py", False, "scripts/a.py"),
+    ("python3.12 -m pytest scripts/a.py", False, "scripts/a.py"),
     ("pytest -q scripts/a.py", False, "scripts/a.py"),
     ("powershell -File scripts\\a.ps1", False, "scripts\\a.ps1"),
     ("& python .\\scripts\\a.py", True, ".\\scripts\\a.py"),
@@ -219,7 +223,8 @@ def test_the_script_a_command_runs_is_found(text: str, ps: bool, script: str) ->
     assert script in [x for s in shell.calls(text, ps) for x in shell.scripts_run(s.argv)]
 
 
-@pytest.mark.parametrize("text", ["python -c 'import a'", "python -m a", "node -e 'a()'", "cat scripts/a.py",
+@pytest.mark.parametrize("text", ["python -c 'import a'", "python3.12 -c 'import a'", "python -m a", "node -e 'a()'",
+                                  "cat scripts/a.py",
                                   "python - <<'EOF'\nprint(1)\nEOF", "bash -c 'echo hi'"])
 def test_no_script_file_runs(text: str) -> None:
     assert [x for s in shell.calls(text) for x in shell.scripts_run(s.argv)] == []

@@ -191,6 +191,7 @@ def test_a_powershell_write_inside_the_repo() -> None:
     ("uv run scripts/example.py", ROOT),
     ('bash -c "python scripts/example.py"', ROOT),
     ("cd x && \\\n  python scripts/example.py", ROOT),
+    ("python3.12 scripts/example.py", ROOT),
 ])
 def test_runs_catches_the_script_however_it_is_started(command: str, cwd: str) -> None:
     assert bash(command, cwd) == "live-chatgpt"
