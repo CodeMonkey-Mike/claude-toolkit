@@ -27,7 +27,8 @@ The crew:
    - the git and PR commands, and the merge rule;
    - where the ledger lives and the exact command that writes it;
    - how many cooks may work at once;
-   - the one-way doors: things nobody in the kitchen may do.
+   - the kitchen file's blast-radius list (called one-way doors in older kitchen files): things nobody in the
+     kitchen may do.
 
    If the file is missing, stop and say so.
 3. **Every file the kitchen file says to read,** such as the PR playbook. Read the repo's CLAUDE.md too.
@@ -61,13 +62,13 @@ Context:     <what the code cannot tell the cook: why this exists, decisions alr
 Branch:      <new branch name> (new, from origin/<default branch>)    or: continue on <branch>
 Repo rules:  .claude/kitchen.md (read it first)
 Report back: in the cook's REPORT format
-Stop and report, never work around: anything on the kitchen file's one-way-doors list, a check that looks wrong, a
+Stop and report, never work around: anything on the kitchen file's blast-radius list, a check that looks wrong, a
              change outside Scope, a Done check you can't make pass without loosening something.
 ```
 
 Name each branch `kitchen/<order id>-<ticket id>-<slug>` (lowercase, hyphens).
 
-**One-way doors:** if a ticket needs anything on the kitchen file's one-way-doors list, don't start that ticket.
+**Blast radius:** if a ticket needs anything on the kitchen file's blast-radius list, don't start that ticket.
 Set it `blocked`, write the question with `waiting`, and carry on with the other tickets.
 
 ## 2. The ledger
