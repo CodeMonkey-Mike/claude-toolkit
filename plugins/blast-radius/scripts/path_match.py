@@ -24,7 +24,7 @@ from __future__ import annotations
 import functools
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from shell_calls import program
 
@@ -50,7 +50,11 @@ SHORT_VALUES: dict[str, frozenset[str]] = {
     "touch": frozenset({"-d", "--date", "-r", "--reference", "-t"}),
 }
 TARGET_PROGRAMS = frozenset({"cp", "mv", "install", "ln"})  # their -t DIR is the destination
-SED_SCRIPT_OPTS = frozenset({"-e", "--expression", "-f", "--file"})
+# GNU sed's long options, so that one cut short (`--expr`) is read as sed reads it
+SED_LONG = ("--expression", "--file", "--line-length", "--in-place", "--quiet", "--silent", "--debug",
+            "--follow-symlinks", "--null-data", "--zero-terminated", "--posix", "--regexp-extended", "--separate",
+            "--sandbox", "--unbuffered", "--binary", "--help", "--version")
+SED_LONG_VALUES = frozenset({"--expression", "--file", "--line-length"})  # their value may be the next word
 
 
 @dataclass
@@ -215,20 +219,56 @@ def operands(args: list[str], values: frozenset[str], targets: set[str]) -> tupl
     return ops, target
 
 
+@dataclass
+class SedArgs:
+    in_place: bool = False
+    script_given: bool = False  # by -e or -f; else the first operand is the script
+    operands: list[str] = field(default_factory=lambda: [])
+
+
 def sed_files(args: list[str]) -> list[str]:
     """The files `sed -i` edits: its operands, less the script when no -e or -f gave it."""
-    in_place = any(a.startswith("--in-place") or (a[:1] == "-" and a[1:2] != "-" and "i" in a) for a in args)
-    if not in_place:
+    s = read_sed(args)
+    if not s.in_place:
         return []
-    files: list[str] = []
-    script_given = False
+    return s.operands if s.script_given else s.operands[1:]
+
+
+def read_sed(args: list[str]) -> SedArgs:
+    s = SedArgs()
     i = 0
     while i < len(args):
         a = args[i]
-        if a in SED_SCRIPT_OPTS:
-            script_given = True
-            i += 1
-        elif not a.startswith("-") or a == "-":
-            files.append(a)
+        if a == "--":
+            s.operands += args[i + 1:]
+            break
+        if a.startswith("--"):
+            i += sed_long(a, s)
+        elif a.startswith("-") and a != "-":
+            i += sed_short(a[1:], s)
+        else:
+            s.operands.append(a)
         i += 1
-    return files if script_given else files[1:]
+    return s
+
+
+def sed_long(arg: str, s: SedArgs) -> int:
+    """Notes one --option, cut short too (`--expr`, as sed takes it); 1 when the next word is its value."""
+    name, eq, _ = arg.partition("=")
+    starts = [n for n in SED_LONG if n.startswith(name)]
+    name = starts[0] if name not in SED_LONG and len(starts) == 1 else name
+    s.in_place |= name == "--in-place"
+    s.script_given |= name in ("--expression", "--file")
+    return int(name in SED_LONG_VALUES and not eq)
+
+
+def sed_short(letters: str, s: SedArgs) -> int:
+    """Notes one word of short options (`-n`, `-ni`, `-i.bak`, `-es/a/b/`); 1 when the next word is a value."""
+    for j, ch in enumerate(letters):
+        if ch == "i":
+            s.in_place = True  # -i[SUFFIX]: the rest of the word is the backup's suffix
+            return 0
+        if ch in "efl":  # -e SCRIPT, -f FILE, -l N: the rest of the word, or else the next word
+            s.script_given |= ch != "l"
+            return int(not letters[j + 1:])
+    return 0

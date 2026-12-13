@@ -174,6 +174,44 @@ def test_a_powershell_write_inside_the_repo() -> None:
     assert powershell("Get-Content .\\src\\lib\\auth.ts") == ""
 
 
+# ---------------------------------------------------------------- sed: every file `sed -i` is given
+
+
+@pytest.mark.parametrize("command", [
+    "sed --expression=s/a/b/ -i D:/x.txt",
+    "sed -i --expression=s/a/b/ D:/x.txt",
+    "sed --expression s/a/b/ -i D:/x.txt",
+    "sed -e s/a/b/ -i D:/x.txt",
+    "sed -es/a/b/ -i D:/x.txt",
+    "sed --expr=s/a/b/ -i D:/x.txt",
+    "sed -f fix.sed -i D:/x.txt",
+    "sed --file=fix.sed -i D:/x.txt",
+    "sed -i.bak 's/a/b/' D:/x.txt",
+    "sed --in-place=.bak --expression=s/a/b/ D:/x.txt",
+    "sed --in-place 's/a/b/' D:/x.txt",
+    "sed -ni 's/a/b/p' D:/x.txt",
+    "sed -ie 's/a/b/' D:/x.txt",  # GNU: -i with the suffix `e`, so the script is the first operand
+    "sed -i 's/a/b/' a.txt D:/x.txt",
+    "sed 's/a/b/' -i D:/x.txt",
+    "sed -i -- 's/a/b/' D:/x.txt",
+])
+def test_sed_in_place_writes_every_file_however_its_script_is_given(command: str) -> None:
+    assert bash(command) == "no-d-drive"
+
+
+@pytest.mark.parametrize("command", [
+    "sed --expression=s/a/b/ D:/x.txt",  # no -i: it prints
+    "sed -i -f D:/fix.sed a.txt",  # the script file is read, not written
+    "sed -i --file=D:/fix.sed a.txt",
+    "sed -i 's/a/b/' a.txt",
+    "sed -es/i/x/ D:/x.txt",  # the `i` is inside -e's script, not -i
+    "sed -es/i/x/ a.txt D:/x.txt",
+    "sed -n -e 's/a/b/p' D:/x.txt",
+])
+def test_sed_without_in_place_or_on_its_script_writes_nothing(command: str) -> None:
+    assert bash(command) == ""
+
+
 # ---------------------------------------------------------------- runs
 
 
