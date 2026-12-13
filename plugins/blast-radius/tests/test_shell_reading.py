@@ -80,6 +80,32 @@ def test_a_redirection_target_after_a_line_continuation_is_read() -> None:
     assert s.argv == ["echo", "x"] and s.writes == ["out.txt"]
 
 
+@pytest.mark.parametrize("text, expected", [
+    ("$r = git push -f origin kitchen/x", [["git", "push", "-f", "origin", "kitchen/x"]]),
+    ("$out = git push --force 2>&1; $out", [["git", "push", "--force"], ["$out"]]),
+    ("[string]$r = git push -f", [["git", "push", "-f"]]),
+    ("[string] $r = git push -f", [["git", "push", "-f"]]),
+    ("$r=git push -f", [["git", "push", "-f"]]),
+    ("$r =git push -f", [["git", "push", "-f"]]),
+    ("$script:n += git rev-list --count HEAD", [["git", "rev-list", "--count", "HEAD"]]),
+])
+def test_a_powershell_assignment_runs_the_command_after_it(text: str, expected: list[list[str]]) -> None:
+    assert argvs(text, ps=True) == expected
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("$m = 'git push -f'", [["$m", "=", "git push -f"]]),
+    ('$s = "scripts/a.py"', [["$s", "=", "scripts/a.py"]]),
+    ("$r='git push -f'", [["$r=git push -f"]]),
+])
+def test_a_quoted_value_in_a_powershell_assignment_is_not_a_command(text: str, expected: list[list[str]]) -> None:
+    assert argvs(text, ps=True) == expected
+
+
+def test_in_bash_a_dollar_word_is_the_program_not_an_assignment() -> None:
+    assert argvs("$r = git push -f") == [["$r", "=", "git", "push", "-f"]]
+
+
 def test_powershell_script_blocks_are_read() -> None:
     assert argvs("if ($ok) { git push } else { Write-Output no }", ps=True) == [
         ["$ok"], ["git", "push"], ["Write-Output", "no"]]

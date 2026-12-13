@@ -103,6 +103,7 @@ def test_a_shell_write_to_d_is_caught(command: str) -> None:
     "Copy-Item a.txt -Destination D:\\b",
     "New-Item -ItemType File -Path D:\\n.txt",
     "Get-Date > D:\\x.txt",
+    "$null = New-Item -ItemType File -Path D:\\n.txt",
 ])
 def test_a_powershell_write_to_d_is_caught(command: str) -> None:
     assert powershell(command) == "no-d-drive"
@@ -194,6 +195,8 @@ def test_runs_catches_the_script_however_it_is_started(command: str, cwd: str) -
 def test_runs_in_powershell() -> None:
     assert powershell("& python .\\scripts\\example.py") == "live-chatgpt"
     assert powershell("powershell -File .\\scripts\\example.ps1") == "live-chatgpt"
+    assert powershell("$out = python .\\scripts\\example.py") == "live-chatgpt"
+    assert powershell("$s = '.\\scripts\\example.ps1'") == ""
 
 
 @pytest.mark.parametrize("command", [
@@ -228,6 +231,8 @@ def test_commands(command: str, expected: str) -> None:
 
 def test_commands_in_powershell() -> None:
     assert powershell("& claude plugin install x") == "plugin-install"
+    assert powershell("$r = claude plugin install x") == "plugin-install"
+    assert powershell("$m = 'claude plugin install x'") == ""
 
 
 def test_a_commands_glob_on_git_sees_past_its_options() -> None:
