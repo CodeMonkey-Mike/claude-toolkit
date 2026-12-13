@@ -192,9 +192,29 @@ def test_a_powershell_write_inside_the_repo() -> None:
     ('bash -c "python scripts/example.py"', ROOT),
     ("cd x && \\\n  python scripts/example.py", ROOT),
     ("python3.12 scripts/example.py", ROOT),
+    ("bun run tools/example.ts", ROOT),
+    ("deno run -A tools/example.ts", ROOT),
+    ("tsx watch tools/example.ts", ROOT),
 ])
 def test_runs_catches_the_script_however_it_is_started(command: str, cwd: str) -> None:
     assert bash(command, cwd) == "live-chatgpt"
+
+
+@pytest.mark.parametrize("command, expected", [
+    ("bun run build", ""),
+    ("bun build", ""),
+    ("deno task build", ""),
+    ("npm run build", ""),
+    ("bun run ./build", "no-build-file"),
+    ("deno run tools/build", "no-build-file"),
+])
+def test_a_package_script_is_not_a_file(command: str, expected: str) -> None:
+    """`bun run build` and `deno task build` run a script that package.json or deno.json names, not the file `build`;
+    `./build` and `tools/build` are files."""
+    rule = {"name": "no-build-file", "size": "deny", "why": "No.", "runs": ["**/build"]}
+    data = {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": ROOT}
+    a = br.decide(data, {"rules": [rule]}, ROOT)
+    assert ("no-build-file" if 'rule "no-build-file"' in a.reason else "") == expected
 
 
 def test_runs_in_powershell() -> None:

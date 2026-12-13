@@ -8,7 +8,9 @@
     program(word)       -> a program's name: no folder, lower case, no .exe, .cmd, .bat or .com
     scripts_run(argv)   -> the script files one command runs: python/python3.12/py/node/bash/tsx/... <script>, npx
                            or uv run in front of those, pytest's files, source and `.`, powershell -File, or a script
-                           run by its own path
+                           run by its own path; `bun run`, `deno run` and `tsx watch` <script> too. After bun or
+                           deno a word is the script only when it looks like a file (an extension, or a folder):
+                           `bun run build` and `deno task x` run a package script, not a file
 """
 from __future__ import annotations
 
@@ -42,13 +44,20 @@ INTERPRETERS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
     **{s: (SHELL_VALUE_OPTS, frozenset({"-c", "-s"})) for s in SHELLS},
     "node": (frozenset({"-r", "--require", "--import", "--loader", "--experimental-loader", "--env-file", "-C",
                         "--conditions"}), frozenset({"-e", "--eval", "-p", "--print", "-c", "--check"})),
-    "tsx": (frozenset(), frozenset({"-e", "--eval", "-p", "--print"})),
+    "tsx": (frozenset({"--tsconfig", "--include", "--exclude"}), frozenset({"-e", "--eval", "-p", "--print"})),
     "ts-node": (frozenset({"-r", "--require"}), frozenset({"-e", "--eval", "-p", "--print"})),
-    "bun": (frozenset(), frozenset({"-e", "--eval"})),
+    "bun": (frozenset({"--cwd", "-r", "--preload", "--env-file", "-c", "--config"}), frozenset({"-e", "--eval"})),
+    "deno": (frozenset({"-c", "--config", "--import-map", "--cert", "--location", "--seed", "--ext", "-L",
+                        "--log-level", "--preload"}), frozenset()),
     "ruby": (frozenset({"-I", "-r"}), frozenset({"-e"})),
     "perl": (frozenset({"-I"}), frozenset({"-e", "-E"})),
     "source": (frozenset(), frozenset()), ".": (frozenset(), frozenset()),
 }
+# interpreter: the word in front of the script that says "run it" (bun run x.ts, deno run x.ts, tsx watch x.ts)
+SCRIPT_VERBS = {"bun": "run", "deno": "run", "tsx": "watch"}
+# their first word may be one of their own commands or a package script (bun install, bun run build, deno task x),
+# so there a word is the script only when it looks like a file
+COMMANDS_TOO = frozenset({"bun", "deno"})
 # runner: its options that take a value; the command after them runs the script
 RUNNERS: dict[str, frozenset[str]] = {
     "npx": frozenset({"-p", "--package"}), "bunx": frozenset({"-p", "--package"}), "pnpx": frozenset(),
@@ -56,8 +65,8 @@ RUNNERS: dict[str, frozenset[str]] = {
     "poetry": frozenset(), "pipenv": frozenset(), "pnpm": frozenset(), "yarn": frozenset(),
 }
 RUNNER_VERBS = frozenset({"run", "exec", "dlx", "x"})
-SCRIPT_EXT = (".py", ".pyw", ".sh", ".bash", ".ps1", ".js", ".mjs", ".cjs", ".ts", ".mts", ".bat", ".cmd", ".rb",
-              ".pl", ".php")
+SCRIPT_EXT = (".py", ".pyw", ".sh", ".bash", ".ps1", ".js", ".mjs", ".cjs", ".jsx", ".ts", ".mts", ".cts", ".tsx",
+              ".bat", ".cmd", ".rb", ".pl", ".php")
 
 
 def program(word: str) -> str:
@@ -223,7 +232,17 @@ def interpreter_script(name: str, args: list[str]) -> list[str]:
             i += 1
             break
         i += 2 if a in values else 1
-    return [args[i]] if i < len(args) and args[i] != "-" else []
+    return script_operand(name, args[i:])
+
+
+def script_operand(name: str, rest: list[str]) -> list[str]:
+    """The script among an interpreter's operands: the first one, or the one after its verb (`bun run x.ts`)."""
+    verb = SCRIPT_VERBS.get(name)
+    if verb and rest[:1] == [verb]:
+        return interpreter_script(name, rest[1:])
+    if not rest or rest[0] == "-" or (name in COMMANDS_TOO and not looks_like_file(rest[0])):
+        return []  # stdin; or `bun install`, `bun run build`, `deno task x`: a command or a package script
+    return [rest[0]]
 
 
 def powershell_file(args: list[str]) -> list[str]:
@@ -250,3 +269,8 @@ def pytest_files(args: list[str]) -> list[str]:
 def is_script_path(word: str) -> bool:
     w = word.lower()
     return w.endswith(SCRIPT_EXT) or w.startswith(("./", ".\\"))
+
+
+def looks_like_file(word: str) -> bool:
+    """A script's extension, or a folder in front: `tools/build` is a file, `build` may be a package script."""
+    return is_script_path(word) or "/" in word or "\\" in word

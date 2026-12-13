@@ -239,6 +239,16 @@ def test_a_script_given_to_a_shell_is_not_read_as_a_command() -> None:
     ("powershell -File scripts\\a.ps1", False, "scripts\\a.ps1"),
     ("& python .\\scripts\\a.py", True, ".\\scripts\\a.py"),
     (". .\\scripts\\a.ps1", True, ".\\scripts\\a.ps1"),
+    ("bun tools/a.ts", False, "tools/a.ts"),
+    ("bun a.tsx", False, "a.tsx"),
+    ("bun run tools/a.ts", False, "tools/a.ts"),
+    ("bun --watch run tools/a.ts", False, "tools/a.ts"),
+    ("bun run --hot ./a.tsx", False, "./a.tsx"),
+    ("deno run -A tools/a.ts", False, "tools/a.ts"),
+    ("deno run --allow-net=example.com --config deno.json tools/a.ts", False, "tools/a.ts"),
+    ("deno tools/a.ts", False, "tools/a.ts"),
+    ("tsx watch tools/a.ts", False, "tools/a.ts"),
+    ("npx tsx watch --clear-screen=false tools/a.ts", False, "tools/a.ts"),
 ])
 def test_the_script_a_command_runs_is_found(text: str, ps: bool, script: str) -> None:
     assert script in [x for s in shell.calls(text, ps) for x in shell.scripts_run(s.argv)]
@@ -246,6 +256,8 @@ def test_the_script_a_command_runs_is_found(text: str, ps: bool, script: str) ->
 
 @pytest.mark.parametrize("text", ["python -c 'import a'", "python3.12 -c 'import a'", "python -m a", "node -e 'a()'",
                                   "cat scripts/a.py",
-                                  "python - <<'EOF'\nprint(1)\nEOF", "bash -c 'echo hi'"])
+                                  "python - <<'EOF'\nprint(1)\nEOF", "bash -c 'echo hi'",
+                                  "bun run build", "bun install", "bun build ./a.ts", "deno task dev",
+                                  "deno eval 'a()'", "npm run build", "pnpm run build", "tsx watch"])
 def test_no_script_file_runs(text: str) -> None:
     assert [x for s in shell.calls(text) for x in shell.scripts_run(s.argv)] == []
