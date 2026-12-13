@@ -10,6 +10,9 @@
   that owns it: data, unless that command is a shell (shell_calls.py looks inside those).
 - **PowerShell:** `'...'` (`''` is a quote), `"..."` (`""` is a quote), here-strings `@'...'@` and `@"..."@`; the
   backtick escapes and `\\` is a plain path separator. `{`, `}` split too, so a script block's commands are read.
+- **Both:** a line continuation (bash's `\\`, PowerShell's backtick, then a newline or `\\r\\n`) is blank space, so
+  `cd x && \\` on one line and `git push -f` on the next is one command after another, and `git \\` then `push -f`
+  is one command.
 
 Commands inside `$(...)` and backticks (and inside an unquoted heredoc's body, where bash runs them too) are read as
 commands of their own; the word that holds one keeps its text, `$(...)` and all. Variables are never expanded.
@@ -41,6 +44,10 @@ PS_SEPARATOR = re.compile(r"&&|\|\||[;|&(){}<\n]")
 WRITE_OPS = frozenset({">", ">>", ">|", "&>", "&>>", ">&", "<>"})
 READ_OPS = frozenset({"<", "<&", "<>"})
 HERESTRING_START = re.compile(r"@(['\"])[ \t]*\r?\n")
+# blank space between words: spaces, tabs, a `\r`, and line continuations (`\` or, in PowerShell, a backtick, then a
+# newline, `\r\n` too)
+BASH_BLANKS = re.compile(r"(?:[ \t\r]|\\\r?\n)*")
+PS_BLANKS = re.compile(r"(?:[ \t\r]|`\r?\n)*")
 Handler = Callable[[list[str]], None]
 
 
@@ -81,8 +88,8 @@ class Reader:
             if stop and c == stop and depth == 0:
                 self.i += 1
                 break
-            if c in " \t\r":
-                self.i += 1
+            if self.skip_blanks():
+                pass
             elif c == "#":
                 self.skip_comment()
             elif self.redirect(cmd):
@@ -112,9 +119,14 @@ class Reader:
         self.i = m.end()
         return m.group()
 
-    def skip_blanks(self) -> None:
-        while self.i < len(self.s) and self.s[self.i] in " \t":
-            self.i += 1
+    def skip_blanks(self) -> bool:
+        """Steps over spaces, tabs, a `\\r` and line continuations, which are all blank space between words; True when
+        there were any."""
+        m = (PS_BLANKS if self.ps else BASH_BLANKS).match(self.s, self.i)
+        if not m or m.end() == self.i:
+            return False
+        self.i = m.end()
+        return True
 
     # ---------------------------------------------------------------- redirections and heredocs
 
@@ -203,8 +215,8 @@ class Reader:
     def escape(self, out: list[str]) -> None:
         nxt = self.s[self.i + 1:self.i + 2]
         self.quoted = True
-        if nxt == "\n":
-            self.i += 2  # a line continuation
+        if self.s.startswith(("\\\n", "\\\r\n"), self.i):
+            self.i += 2 + (nxt == "\r")  # a line continuation
         elif nxt and not BASH_KEEP_BACKSLASH.match(nxt):
             out.append(nxt)
             self.i += 2
@@ -215,6 +227,9 @@ class Reader:
     def ps_escape(self, out: list[str]) -> None:
         nxt = self.s[self.i + 1:self.i + 2]
         self.quoted = True
+        if self.s.startswith("`\r\n", self.i):
+            self.i += 3  # a line continuation
+            return
         out.append({"n": "\n", "t": "\t", "\n": ""}.get(nxt, nxt))
         self.i += 2
 

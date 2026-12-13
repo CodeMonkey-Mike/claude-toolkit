@@ -104,6 +104,11 @@ def test_no_match_prints_nothing_and_never_answers_allow(repo: Path) -> None:
     assert r.returncode == 0 and r.stdout == "" and r.stderr == ""
 
 
+def test_a_command_split_over_two_lines_is_read_as_one(repo: Path) -> None:
+    got, reason = decision(run_hook(bash_call("cd sub && \\\n  git push --force origin kitchen/x", repo, "cook"), repo))
+    assert got == "deny" and 'rule "no-force-push"' in reason
+
+
 def test_the_strongest_size_wins_when_several_rules_match(repo: Path) -> None:
     got, reason = decision(run_hook(bash_call("cat .env && git push -f", repo), repo))
     assert got == "deny" and 'rule "no-force-push"' in reason

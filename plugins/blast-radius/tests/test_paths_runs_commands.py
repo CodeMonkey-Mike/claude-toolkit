@@ -154,6 +154,8 @@ def test_reading_d_or_writing_elsewhere_is_allowed(command: str) -> None:
     ("cat .env*", ROOT, "env-files"),
     ("ls *", ROOT, ""),
     ("grep -n TODO *", ROOT, ""),
+    ("cd x && \\\n  rm -rf src", ROOT, "login-code"),
+    ("echo x > \\\n  src/lib/auth.ts", ROOT, "login-code"),
 ])
 def test_paths_in_shell_commands(command: str, cwd: str, expected: str) -> None:
     assert bash(command, cwd) == expected
@@ -183,6 +185,7 @@ def test_a_powershell_write_inside_the_repo() -> None:
     ("./scripts/example.sh", ROOT),
     ("uv run scripts/example.py", ROOT),
     ('bash -c "python scripts/example.py"', ROOT),
+    ("cd x && \\\n  python scripts/example.py", ROOT),
 ])
 def test_runs_catches_the_script_however_it_is_started(command: str, cwd: str) -> None:
     assert bash(command, cwd) == "live-chatgpt"

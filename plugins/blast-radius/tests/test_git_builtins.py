@@ -64,6 +64,9 @@ FORCE_PUSHES = [
     'powershell -Command "git push -f"',
     "eval 'git push -f'",
     "git status && git push origin kitchen/x -f 2>&1 | tail -5",
+    "cd x && \\\n  git push -f",
+    "git \\\n  push -f",
+    "git -c http.version=HTTP/1.1 \\\n  push -f",
 ]
 
 
@@ -79,6 +82,7 @@ def test_force_push_is_caught_in_every_spelling(command: str) -> None:
     "git push -f; if ($?) { Write-Output ok }",
     "Invoke-Expression 'git push -f'",
     "git push origin +kitchen/x",
+    "Set-Location x; `\n  git push -f",
 ])
 def test_force_push_is_caught_in_powershell(command: str) -> None:
     assert answer(command, "force-push", tool="PowerShell")[0] == "deny"
@@ -118,6 +122,7 @@ def test_text_and_ordinary_pushes_are_not_a_force_push(command: str) -> None:
     "git push --all origin",
     "git push --mirror origin",
     "git -C sub push origin master",
+    "git fetch && \\\n  git push origin master",
 ])
 def test_push_to_the_default_branch_is_caught(command: str) -> None:
     assert answer(command, "push-to-default-branch")[0] == "deny"
@@ -183,6 +188,8 @@ def test_a_push_outside_the_kitchen_branches_is_caught(command: str) -> None:
     "git push origin HEAD:kitchen/x",
     "git push origin refs/heads/kitchen/x",
     "git push origin --delete kitchen/old",
+    "git push -u \\\n  origin kitchen/x-y",
+    "git -c http.version=HTTP/1.1 push -u \\\n  origin kitchen/x-y",
 ])
 def test_a_push_to_a_kitchen_branch_is_allowed(command: str) -> None:
     assert answer(command, "push-outside-kitchen-branches")[0] == ""
@@ -275,6 +282,7 @@ def test_a_dry_run_push_and_a_message_are_not_no_verify(command: str) -> None:
     "git stash drop",
     "git stash clear",
     "git -C x stash apply",
+    "cd x && \\\n  git reset --hard",
 ])
 def test_discarding_work_is_caught(command: str) -> None:
     assert answer(command, "discard-work")[0] == "deny"

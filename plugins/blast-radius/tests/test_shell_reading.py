@@ -61,6 +61,25 @@ def test_powershell_quotes_are_taken_off(text: str, expected: list[str]) -> None
     assert argvs(text, ps=True) == [expected]
 
 
+@pytest.mark.parametrize("text, ps, expected", [
+    ("cd x && \\\n  git push -f", False, [["cd", "x"], ["git", "push", "-f"]]),
+    ("git \\\n  push -f", False, [["git", "push", "-f"]]),
+    ("git push -u \\\n  origin kitchen/x-y", False, [["git", "push", "-u", "origin", "kitchen/x-y"]]),
+    ("git push -u \\\r\n  origin kitchen/x-y", False, [["git", "push", "-u", "origin", "kitchen/x-y"]]),
+    ("git push -u\\\r\n  origin kitchen/x-y", False, [["git", "push", "-u", "origin", "kitchen/x-y"]]),
+    ("Set-Location x; `\n  git push -f", True, [["Set-Location", "x"], ["git", "push", "-f"]]),
+    ("git push -u `\r\n  origin kitchen/x", True, [["git", "push", "-u", "origin", "kitchen/x"]]),
+    ("git push -u`\r\n  origin kitchen/x", True, [["git", "push", "-u", "origin", "kitchen/x"]]),
+])
+def test_a_line_continuation_is_blank_space(text: str, ps: bool, expected: list[list[str]]) -> None:
+    assert argvs(text, ps) == expected
+
+
+def test_a_redirection_target_after_a_line_continuation_is_read() -> None:
+    [s] = shell.calls("echo x > \\\n  out.txt")
+    assert s.argv == ["echo", "x"] and s.writes == ["out.txt"]
+
+
 def test_powershell_script_blocks_are_read() -> None:
     assert argvs("if ($ok) { git push } else { Write-Output no }", ps=True) == [
         ["$ok"], ["git", "push"], ["Write-Output", "no"]]
