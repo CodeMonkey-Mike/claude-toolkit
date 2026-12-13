@@ -35,7 +35,7 @@ here 2026-12-11, kitchen rollout Phase 1). Each agent reads this file before it 
 - **How a change here is proved:**
   - **A new or changed test:** it passes, and the taster shows it red once by breaking the code it tests in its own
     worktree, then restoring it.
-  - **A change to a script:** its own test. Never a real run of anything on the one-way-doors list.
+  - **A change to a script:** its own test. Never a real run of anything on the blast-radius list.
   - **A change to an agent, skill or hook that Claude Code loads:**
     - the plugin's version goes up in its `.claude-plugin/plugin.json` (`CLAUDE.md` says why);
     - `claude plugin validate plugins/<name>` passes.
@@ -84,10 +84,10 @@ here 2026-12-11, kitchen rollout Phase 1). Each agent reads this file before it 
   If step 3 finds local changes, or the fast-forward is refused, leave the main checkout alone and record it with
   `decision`.
 - **A merged change to an agent, skill or hook** reaches Claude Code only after `claude plugin update`. That command
-  is a one-way door, so the kitchen never runs it. Put "plugin update needed: <name>" on the Waiting line; a session
+  is on the blast-radius list, so the kitchen never runs it. Put "plugin update needed: <name>" on the Waiting line; a session
   runs it after reading the diff.
 
-## One-way doors: nobody in the kitchen does these
+## Blast radius: nobody in the kitchen does these
 
 - **Git:** push to master, force-push, `--no-verify`, `git stash`, `git reset --hard`, `git clean`, or delete a branch
   that isn't the kitchen's own.

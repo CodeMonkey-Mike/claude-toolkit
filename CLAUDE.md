@@ -28,7 +28,7 @@ shows what it runs, and `--only <text>` runs a few. First time on a machine:
 | Change | What counts as proof |
 |---|---|
 | A new or changed test | It passes; the taster breaks the code it tests in its own worktree, sees it red, restores it |
-| A change to a script | Its own test. Never a real run of anything on the kitchen file's one-way-doors list |
+| A change to a script | Its own test. Never a real run of anything on the kitchen file's blast-radius list |
 | Agent, skill or hook, or a script a hook runs | **Bump the version**; `claude plugin validate plugins/<name>` passes |
 | A script other repos run (below) | Also one read-only run on a caller, before and after: same output and exit code |
 | The check command or CI | The PR's CI run passes; a new check is in `--list`, shown red once, then restored |
@@ -93,6 +93,6 @@ shows what it runs, and `--only <text>` runs a few. First time on a machine:
 - **finding**: a problem a review or a check reports; on a PR, a comment from `claude[bot]`.
 - **ledger**: one order's state, `.claude/kitchen/ledger.*` (git-ignored), kept by `plugins/kitchen/scripts/ledger.py`.
 - **Waiting on Mike**: the ledger's line for the one thing the kitchen needs from Mike.
-- **one-way door**: a step nobody in the kitchen takes; the kitchen file lists them.
+- **blast radius**: how much damage an action does if the agent got it wrong; the kitchen file's blast-radius list names the steps nobody in the kitchen takes, and the blast-radius plugin enforces part of that list.
 - **roadmap**: Mike's numbered plan (K1, K4, K12), kept outside this repo; docs and commits cite its items.
 - **stand-in repo**: a throwaway git repo a test builds, so that no test touches a real one.

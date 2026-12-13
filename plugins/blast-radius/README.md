@@ -5,7 +5,8 @@ _Started 2026-12-12. Mike's own. Roadmap K3 ("Blast radius: the list, then hard 
 
 ## What it is for
 
-Every "never do this" list in a repo (a kitchen file's one-way doors, a `CLAUDE.md`'s "don't" lines) is prose: it
+Every "never do this" list in a repo (a kitchen file's blast-radius list (called one-way doors in older kitchen files),
+a `CLAUDE.md`'s "don't" lines) is prose: it
 holds only because the agent obeys. This plugin is the wall. Before each Bash, PowerShell, Read, Edit, Write,
 MultiEdit or NotebookEdit call, one PreToolUse hook (`scripts/blast_radius.py`) checks the call against the repo's
 `.claude/blast-radius.json` and refuses the risky ones, or asks a person first.
