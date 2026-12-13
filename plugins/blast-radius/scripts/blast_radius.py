@@ -79,6 +79,7 @@ class Call:
     words: list[str]  # every word and path it names, for "on": "any"
     place: Place
     git: GitContext
+    literal: bool = False  # its paths are a file tool's, read as they are (`$id.tsx`), not shell words
 
 
 # ---------------------------------------------------------------- the rules file
@@ -158,9 +159,10 @@ def read_call(data: dict[str, Any], root: str, default_branch: str | None) -> Ca
     cwd = str(data.get("cwd") or root)
     call = Call([], [], [], [], Place.of(root, cwd), GitContext(cwd, default_branch))
     path = str(ti.get("file_path") or ti.get("notebook_path") or "")
+    call.literal = tool in WRITE_TOOLS or tool == "Read"
     if path and tool in WRITE_TOOLS:
         call.written.append(path)
-    if path and (tool in WRITE_TOOLS or tool == "Read"):
+    if path and call.literal:
         call.words.append(path)
     if tool in SHELL_TOOLS:
         add_commands(call, calls(str(ti.get("command") or ""), SHELL_TOOLS[tool]))
@@ -206,7 +208,7 @@ def paths_hit(rule: Rule, call: Call) -> str | None:
         if matches(path, rule.globs, rule.excepts, call.place, folders=True):
             return path
     words = call.written + (call.words if rule.on == "any" else [])
-    return next((w for w in words if matches(w, rule.globs, rule.excepts, call.place, folders=False)), None)
+    return next((w for w in words if matches(w, rule.globs, rule.excepts, call.place, False, call.literal)), None)
 
 
 def runs_hit(rule: Rule, call: Call) -> str | None:

@@ -61,6 +61,10 @@ def powershell(command: str) -> str:
     ("Read", "C:/work/repo/src/lib/auth.ts", ""),
     ("Edit", "C:/work/repo/src/lib/other.ts", ""),
     ("Edit", "C:/elsewhere/src/lib/auth.ts", ""),
+    ("Edit", "C:/work/repo/src/app/members/$id.tsx", "login-code"),  # a route file: the `$` is part of its name
+    ("Write", "C:/work/repo/src/app/members/$id/route.tsx", "login-code"),
+    ("NotebookEdit", "C:/work/repo/src/app/members/$n.ipynb", "login-code"),
+    ("Read", "C:/work/repo/app/$x/.env", "env-files"),
 ])
 def test_file_tools(tool: str, path: str, expected: str) -> None:
     key = "notebook_path" if tool == "NotebookEdit" else "file_path"

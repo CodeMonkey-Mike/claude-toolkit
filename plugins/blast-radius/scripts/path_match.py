@@ -3,12 +3,14 @@
     norm(word, cwd)          -> the path absolute, with `/`, in lower case; `d:\\x`, `D:/x` and Git Bash's `/d/x`
                                 all become `d:/x`. A relative path is from `cwd`
     Place(root, cwd)         -> the repo's root and the call's folder, normalized
-    matches(word, globs, excepts, place, folders)
+    matches(word, globs, excepts, place, folders, literal)
                              -> True when the path is one the globs name and no `except` glob names. A relative glob
                                 is from the repo's root (a path outside the repo never matches one); an absolute glob
                                 (`D:/**`) matches absolute paths. A shell pattern (`.env*`) counts when it matches a
                                 path the glob names. With `folders`, a folder that holds such a path counts too, and
-                                a pattern that matches that folder: deleting `src` deletes `src/lib/auth.ts`
+                                a pattern that matches that folder: deleting `src` deletes `src/lib/auth.ts`. A shell
+                                word with `$` or a backtick in it is skipped (a variable); with `literal` (a file
+                                tool's path, such as a route file `$id.tsx`) it is not
     written_by(argv)         -> (the paths a command writes, the paths it deletes or moves away): rm, mv, cp, sed -i,
                                 tee, truncate, touch, mkdir and PowerShell's Set-Content, Add-Content, Out-File,
                                 Remove-Item, Move-Item, Copy-Item, New-Item (and their aliases)
@@ -149,9 +151,10 @@ def reaches(key: str, glob: str, place: Place, folders: bool) -> bool:
     return folders and one.startswith(key.rstrip("/") + "/")
 
 
-def matches(word: str, globs: list[str], excepts: list[str], place: Place, folders: bool) -> bool:
-    if not word or "$" in word or "`" in word:
-        return False  # a variable or a substitution: the hook can't know the path
+def matches(word: str, globs: list[str], excepts: list[str], place: Place, folders: bool,
+            literal: bool = False) -> bool:
+    if not word or (not literal and ("$" in word or "`" in word)):
+        return False  # in a shell word, a variable or a substitution: the hook can't know the path
     key = norm(word, place.cwd)
     if any(names(key, g, place) for g in excepts):
         return False
