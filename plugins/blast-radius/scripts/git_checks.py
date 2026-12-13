@@ -23,7 +23,6 @@ A destination the hook can't read (`$branch`) blocks nothing, except a delete: n
 from __future__ import annotations
 
 import re
-import subprocess
 from dataclasses import dataclass, field
 from typing import Callable
 
@@ -95,6 +94,8 @@ class GitContext:
 
 
 def run_git_branch(cwd: str, where: list[str]) -> str | None:
+    import subprocess  # here, not at the top: most hook runs make no git call, and the import costs time
+
     try:
         p = subprocess.run(["git", "-C", cwd, *where, "branch", "--show-current"], capture_output=True, text=True,
                            encoding="utf-8", errors="replace", timeout=5, stdin=subprocess.DEVNULL)
