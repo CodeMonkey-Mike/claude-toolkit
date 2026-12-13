@@ -10,8 +10,8 @@
   that owns it: data, unless that command is a shell (shell_calls.py looks inside those).
 - **PowerShell:** `'...'` (`''` is a quote), `"..."` (`""` is a quote), here-strings `@'...'@` and `@"..."@`; the
   backtick escapes and `\\` is a plain path separator. `{`, `}` split too, so a script block's commands are read.
-  An assignment in front of a command is dropped (`$r = git push -f` runs `git push -f`; `[string]$r =` and
-  `$env:X +=` too), unless the value is quoted: `$m = 'git push -f'` is text.
+  An assignment in front of a command is dropped (`$r = git push -f` runs `git push -f`; `[string]$r =`,
+  `$env:X +=`, `$a.b =`, `$a[0] =` and `$a, $b =` too), unless the value is quoted: `$m = 'git push -f'` is text.
 - **Both:** a line continuation (bash's `\\`, PowerShell's backtick, then a newline or `\\r\\n`) is blank space, so
   `cd x && \\` on one line and `git push -f` on the next is one command after another, and `git \\` then `push -f`
   is one command.
@@ -50,8 +50,10 @@ HERESTRING_START = re.compile(r"@(['\"])[ \t]*\r?\n")
 # newline, `\r\n` too)
 BASH_BLANKS = re.compile(r"(?:[ \t\r]|\\\r?\n)*")
 PS_BLANKS = re.compile(r"(?:[ \t\r]|`\r?\n)*")
-# the start of a PowerShell assignment, its words joined: `$r=`, `[string]$r=`, `$env:X+=`, `${a b}=`
-PS_ASSIGNMENT = re.compile(r"(?:\[[^=$]*?\])*\$(?:\{[^}]*\}|[\w:]+)(?:[-+*/%]|\?\?)?=")
+# what a PowerShell assignment assigns to: `$r`, `[string]$r`, `$env:X`, `${a b}`, `$a.b`, `$a[0]`, `$h['k'].v`
+PS_TARGET = r"(?:\[[^=$]*?\])*\$(?:\{[^}]*\}|[\w:]+)(?:\.\w+|\[[^\]=]*\])*"
+# the start of a PowerShell assignment, its words joined: `$r=`, `$env:X+=`, `$a.b=`, `$a[0]=`, `$a,$b=`
+PS_ASSIGNMENT = re.compile(rf"{PS_TARGET}(?:,{PS_TARGET})*(?:[-+*/%]|\?\?)?=")
 Handler = Callable[[list[str]], None]
 
 

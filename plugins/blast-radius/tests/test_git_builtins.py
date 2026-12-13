@@ -87,6 +87,10 @@ def test_force_push_is_caught_in_every_spelling(command: str) -> None:
     "$r = git push -f origin kitchen/x",
     "$out = git push --force origin kitchen/x 2>&1; $out",
     "[string]$r = git push -f",
+    "$a.b = git push -f",
+    "$a[0] = git push -f",
+    "$a, $b = git push -f",
+    "$a,$b = git push -f",
 ])
 def test_force_push_is_caught_in_powershell(command: str) -> None:
     assert answer(command, "force-push", tool="PowerShell")[0] == "deny"

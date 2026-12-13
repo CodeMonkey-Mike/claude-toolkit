@@ -90,6 +90,13 @@ def test_a_redirection_target_after_a_line_continuation_is_read() -> None:
     ("$r=git push -f", [["git", "push", "-f"]]),
     ("$r =git push -f", [["git", "push", "-f"]]),
     ("$script:n += git rev-list --count HEAD", [["git", "rev-list", "--count", "HEAD"]]),
+    ("$a.b = git push -f", [["git", "push", "-f"]]),
+    ("$a.b.c=git push -f", [["git", "push", "-f"]]),
+    ("$a[0] = git push -f", [["git", "push", "-f"]]),
+    ("$h['k'].v = git push -f", [["git", "push", "-f"]]),
+    ("$a, $b = git push -f", [["git", "push", "-f"]]),
+    ("$a,$b = git push -f", [["git", "push", "-f"]]),
+    ("[int]$a, $b.c = git push -f", [["git", "push", "-f"]]),
 ])
 def test_a_powershell_assignment_runs_the_command_after_it(text: str, expected: list[list[str]]) -> None:
     assert argvs(text, ps=True) == expected
@@ -99,6 +106,9 @@ def test_a_powershell_assignment_runs_the_command_after_it(text: str, expected: 
     ("$m = 'git push -f'", [["$m", "=", "git push -f"]]),
     ('$s = "scripts/a.py"', [["$s", "=", "scripts/a.py"]]),
     ("$r='git push -f'", [["$r=git push -f"]]),
+    ("$a.b = 'git push -f'", [["$a.b", "=", "git push -f"]]),
+    ("$a, $b = 'git push -f', 'x'", [["$a,", "$b", "=", "git push -f,", "x"]]),
+    ("Write-Output $a.b = git push -f", [["Write-Output", "$a.b", "=", "git", "push", "-f"]]),
 ])
 def test_a_quoted_value_in_a_powershell_assignment_is_not_a_command(text: str, expected: list[list[str]]) -> None:
     assert argvs(text, ps=True) == expected
