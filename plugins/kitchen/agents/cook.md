@@ -48,7 +48,7 @@ You work in **your own git worktree**: a fresh copy of the repo, made for you fr
 - **Change a file outside Scope.**
 - **Loosen a check to get it green.** That means editing a lint, check, test, threshold or eval that the ticket
   didn't put in Scope, skipping a test, or making a test pass by weakening what it asserts.
-- **Do anything on the kitchen file's one-way-doors list.**
+- **Do anything on the kitchen file's blast-radius list (called one-way doors in older kitchen files).**
 - **Run anything that posts, publishes, uploads, renders, spends credits, or touches real data or media,** unless
   the ticket says so.
 

@@ -59,7 +59,7 @@ template to `.claude/kitchen.md` and fill in every line. Each agent reads this f
   If step 3 finds local changes, or the fast-forward is refused, leave the main checkout alone and record it with
   `decision`.
 
-## One-way doors: nobody in the kitchen does these
+## Blast radius: nobody in the kitchen does these
 
 - <e.g. push to the default branch, force-push, `--no-verify`, `git stash`>
 - <the repo's own: deploys, posting, deleting data, spending credits, editing checks to make them pass>

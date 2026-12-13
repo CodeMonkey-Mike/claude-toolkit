@@ -56,7 +56,7 @@ the cook's worktree.
 - **Change a tracked file and leave it changed,** or commit, push, or use `git stash`. The stash is shared with
   other sessions.
 - **Run anything that posts, publishes, uploads, renders, spends credits, or touches real data,** or anything on
-  the kitchen file's one-way-doors list.
+  the kitchen file's blast-radius list (called one-way doors in older kitchen files).
 
 ## The verdict (your final message, in exactly this format)
 

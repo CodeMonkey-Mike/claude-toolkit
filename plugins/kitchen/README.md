@@ -33,7 +33,7 @@ roadmap's K12 entry.
 
 The roles are the same in every repo. What differs per repo, the **kitchen**, is one file in that repo,
 `.claude/kitchen.md`: the check command, how a change is proved, the git and PR commands, the merge rule, the ledger
-command and the one-way doors. Every agent reads it before it starts. Template: `templates/kitchen.md`.
+command and the blast-radius list. Every agent reads it before it starts. Template: `templates/kitchen.md`.
 
 ## The ticket
 
