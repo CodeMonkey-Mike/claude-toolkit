@@ -20,7 +20,7 @@ Each rule has one.
 | Size | What happens |
 |---|---|
 | `deny` | Blocked always: refused for every agent and every session. The agent is told the rule's name and its `why` |
-| `ask` | Ask first: in a normal session Claude Code asks the person before the call runs. Where nobody can answer (a headless `claude -p` run, which is how the kitchen and the pipelines run), it is refused (measured, below) |
+| `ask` | Ask first. With prompts off (`permission_mode` `bypassPermissions`, which `--dangerously-skip-permissions` gives, and which is how the kitchen and the pipelines run), nobody can be asked, so the hook itself answers `deny`: left to Claude Code, an `ask` there was seen to let a call through (measured, below). In every other mode, and when the input has no `permission_mode`, the hook answers `ask`, and in an interactive session Claude Code asks the person before the call runs. What Claude Code does with `ask` in a headless run with prompts on, or in `dontAsk` or `auto` mode, was not measured |
 | `kitchen` | Blocked for the kitchen: refused when the caller is a kitchen agent (`agent_type` `chef`, `cook` or `taster`, with or without the `kitchen:` prefix), allowed for everyone else |
 
 When several rules match one call, the strongest decides: `deny`, then `kitchen` (for a kitchen agent), then `ask`.
@@ -29,6 +29,8 @@ When none matches, the hook prints nothing and Claude Code's own permission chec
 
 The answer is Claude Code's PreToolUse JSON on stdout (`permissionDecision` `deny` or `ask`); its reason reads like
 `blast-radius rule "no-force-push" (deny: refused for every agent and session). Why: ... It matched: git push -f`.
+An `ask` rule refused with prompts off says so: `blast-radius rule "env-files" (ask: an ask-first rule, and nobody can
+be asked while permission prompts are off, so it is refused). Why: ... It matched: .env`.
 
 ## The rules file
 
@@ -184,12 +186,19 @@ no rules file.
 Claude Code 2.1.346 (`claude --version`), 2026-12-12, in a scratch git repo in the temp folder, with Haiku:
 `claude -p --model haiku --dangerously-skip-permissions`, as the kitchen runs its agents.
 
-- **How `ask` reaches a headless run.** A throwaway PreToolUse hook answered `permissionDecision: "ask"` for `git
-  branch`. The command did not run, and the agent was shown the hook's reason as the error. So Claude Code itself
-  refuses `ask` where nobody can answer, and this hook answers `ask` for an `ask` rule always; it needs no signal of
-  its own to tell a headless run from a normal one. In a normal session `ask` shows the person Claude Code's
-  permission prompt, with the reason (Claude Code's documented behaviour; the plan saw the same for an `ask`
-  permission rule).
+- **How `ask` reaches a run with prompts off.** A throwaway PreToolUse hook answered `permissionDecision: "ask"` for
+  `git branch`, a call outside `.claude/`. The command did not run, and the agent was shown the hook's reason as the
+  error. From that one call, 0.1.0 took it that Claude Code itself refuses `ask` where nobody can answer, and answered
+  `ask` for an `ask` rule always. That holds for some calls, not all (the next point). In a normal session `ask` shows
+  the person Claude Code's permission prompt, with the reason (Claude Code's documented behaviour; the plan saw the
+  same for an `ask` permission rule).
+- **Not for a file inside `.claude/`** (Mike's finding, 2026-12-13). The T9-A taster found it, and Mike's session
+  confirmed it in clean stand-ins: Claude Code 2.1.346, `claude -p --agent cook --model haiku
+  --dangerously-skip-permissions`, the installed 0.1.0 hook, one call per fresh repo. The hook answered `ask` every
+  time. Claude Code refused the call for `protected.txt` (Edit and `echo >>`), `.githooks/pre-commit` (Edit and
+  `echo >>`) and `git log`, but ran it for `.claude/blast-radius.json` (Edit and `echo x >`) and `.claude/other.txt`
+  (Edit and `echo >>`). A `deny` there does stop the call (the T9-A tasters' own live runs). So since 0.1.1 the hook
+  reads `permission_mode`, and with prompts off (`bypassPermissions`) it answers an `ask` rule with `deny` itself.
 - **What the hook is given.** `session_id`, `transcript_path`, `cwd`, `permission_mode` (`bypassPermissions` under
   `--dangerously-skip-permissions`), `hook_event_name`, `tool_name`, `tool_input`, `tool_use_id`, the model and the
   effort. A run without `--agent` has no `agent_type`; the plan saw `agent_type` set to the agent's name with
@@ -198,7 +207,8 @@ Claude Code 2.1.346 (`claude --version`), 2026-12-12, in a scratch git repo in t
 - **End to end** (this plugin's hook wired into the scratch repo's `.claude/settings.json`, a `deny` force-push rule,
   an `ask` rule on `git log*`, a `kitchen` rule on `discard-work`, and two agents in `.claude/agents/`):
   - as `--agent cook`: `git status` ran; `git push --force origin main` to the scratch folder's own bare remote was
-    refused, naming `no-force-push` (the remote's `main` did not move); `git log` was refused (`ask`, headless);
+    refused, naming `no-force-push` (the remote's `main` did not move); `git log` was refused (the hook answered `ask`
+    then, and Claude Code refused it);
     `git stash` was refused, naming the kitchen rule and `cook`;
   - as `--agent probe`: the same `git stash` ran ("No local changes to save"), and so did `git status`.
 
@@ -275,4 +285,4 @@ repo in pytest's temp folder. No test starts `claude` or touches the network.
 | `tests/test_shell_reading.py` | Splitting, quotes, comments, heredocs, substitutions, the shells inside a command, and the script a command runs |
 | `tests/test_git_builtins.py` | The six builtins: every spelling the order lists, and the false alarms it lists |
 | `tests/test_paths_runs_commands.py` | `paths` (the file tools, shell writes, the D: forms, PowerShell's parameters, `sed -i`, `except`), `runs` and `commands` |
-| `tests/test_hook.py` | The three sizes for a kitchen caller and anyone else, which repo's rules apply, and failing open |
+| `tests/test_hook.py` | The three sizes for a kitchen caller and anyone else, in each permission mode (an `ask` rule refused with prompts off), which repo's rules apply, and failing open |
