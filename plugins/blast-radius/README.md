@@ -113,10 +113,37 @@ The way a shell runs it, not as text (`scripts/shell_words.py`, `scripts/shell_c
   doesn't keep which quotes a word had, so that write is not seen (below).
   - `"on": "write"`: the Edit, Write, MultiEdit and NotebookEdit tools; a redirection (`>`, `>>`, `&>`); and what
     `rm`, `mv`, `cp` (its destination), `sed -i`, `tee`, `truncate`, `touch`, `mkdir` and PowerShell's
-    `Set-Content`, `Add-Content`, `Out-File`, `Remove-Item`, `Move-Item`, `Copy-Item`, `New-Item` (and their aliases)
-    write. Deleting or moving away a folder that holds a matching path counts (`rm -rf src`, `mv src old`), and so
-    does a shell pattern that reaches one (`rm -rf *`). A copy or move into a folder counts where each file lands:
-    `cp x.tsx src/app/members` writes `src/app/members/x.tsx`, and `cp x.ts src/` touches nothing else in `src`.
+    `Set-Content`, `Add-Content`, `Out-File`, `Tee-Object`, `Remove-Item`, `Move-Item`, `Copy-Item`, `New-Item` (and
+    their aliases) write. Deleting or moving away a folder that holds a matching path counts (`rm -rf src`,
+    `mv src old`), and so does a shell pattern that reaches one (`rm -rf *`). A copy or move into a folder counts
+    where each file lands: `cp x.tsx src/app/members` writes `src/app/members/x.tsx`, and `cp x.ts src/` touches
+    nothing else in `src`.
+  - For `"on": "write"`, **PowerShell's parameters** are bound as PowerShell binds them (`scripts/ps_binding.py`),
+    in a command the PowerShell tool runs or one inside `powershell -Command`:
+    - **By name first.** The paths are `-Path`, `-LiteralPath` (and its aliases `-PSPath`, `-LP`), Out-File's and
+      Tee-Object's `-FilePath` (and its alias `-Path`), and Move-Item's and Copy-Item's `-Destination`. In any case;
+      as `-Path x`, `-Path:x` or `-Path: x`; and cut short (`-Lit`, `-Dest`), unless the start fits parameters that
+      are read differently: for Set-Content, `-Pa` fits `-Path` and the switch `-PassThru`, so PowerShell refuses
+      the call, and the hook reads `-Pa` as a switch.
+    - **Then by position.** The words left fill the positions in order: the path, then `-Value` (Set-Content,
+      Add-Content), `-Encoding` (Out-File) or `-Destination`. So `Set-Content 'y' -Path D:\x` writes `D:\x`, and
+      `Set-Content 'D:\x' -Path notes.txt` writes only `notes.txt`: there `D:\x` is the text. A parameter that holds
+      no path (`-Value`, `-InputObject`, Tee-Object's `-Variable`) is never read as one. A word left over once the
+      positions are filled is dropped: PowerShell refuses that call (`rm a.txt b.txt` is Remove-Item with one path
+      too many).
+    - **Comma lists.** A path parameter takes a list (`a,D:\x`, `a, D:\x`), and each path in it counts. The hook
+      doesn't keep which quotes a word had, so a quoted name with a comma in it, `'a,b.txt'`, is read as two paths,
+      `a` and `b.txt`.
+    - **New-Item**, and `mkdir` and `md`, which wrap it, write each `-Path` joined to `-Name`
+      (`New-Item -Path src\lib -Name auth.ts` writes `src\lib\auth.ts`), and `-Name` alone in the call's folder.
+      Move-Item and Copy-Item with no `-Destination` go into the call's folder.
+    - **In bash**, `rm`, `cp`, `mv`, `mkdir` and `tee` are the Unix programs: their flags stay flags (`cp -p`,
+      `mkdir -p`, `tee -a`), and a comma is part of a name.
+  - **`sed -i`** (`-i.bak`, `--in-place`, `--in-place=.bak`, or joined, `-ni`) writes every file it is given,
+    however its script is given: `-e s/a/b/`, `-es/a/b/`, `--expression=s/a/b/`, `--expression s/a/b/`,
+    `-f fix.sed`, `--file=fix.sed`, a long option cut short as sed takes it (`--expr=`), or as the first word that
+    isn't an option. An option after the files counts too (`sed 's/a/b/' -i x.txt`), as GNU sed reads it. The file
+    `-f` names is read, not written, and an `i` inside a joined script (`-es/i/x/`) is not `-i`.
   - `"on": "any"`: also the Read tool, and every word of a command, each read as a path (`cat .env`, `cat .env*`,
     `--env-file=.env`). A commit message is a word too: `git commit -m "update app/.env"` asks, because `**/.env`
     names that message read as a path (a folder `update app`, then `.env`).
@@ -207,7 +234,21 @@ mistakes, not against an agent set on getting around it.
   is `Get-ChildItem`'s word, and `Remove-Item` names none), and the commands that `xargs`, `find -exec` and
   `Start-Process` run.
 - **What a program does by itself:** a script, a Makefile or an npm script that pushes or writes; `python -c` that
-  writes a file; `curl -o`, `dd of=` and other writers not in the list above.
+  writes a file; `curl -o`, `dd of=`, `perl -pi`, PowerShell's `Clear-Content` and `[IO.File]::WriteAllText()`, and
+  other writers not in the list above.
+- **`env -S`.** Its string isn't split into words, so `env -S 'git push -f origin kitchen/x'` isn't read as a push:
+  the whole string is taken as one program's name.
+- **An arithmetic `<<`.** Inside `(( ))` it is read as the start of a heredoc, which hides the lines after it: with
+  `(( x = 1 << 2 ))` on one line and `git push -f origin kitchen/x` on the next, the push isn't read.
+- **`git --config-env`.** Only `-c core.hooksPath=...` is read as pointing the hooks elsewhere, so
+  `git --config-env=core.hooksPath=HP commit -m x`, which does the same from a variable, isn't `no-verify`.
+- **PowerShell's dot-sourcing.** The command after a `.` isn't read: `. git push -f origin kitchen/x` runs the push
+  and isn't seen as one (`& git push -f` is read).
+- **PowerShell's splatting and expressions.** A path given in a hashtable (`Remove-Item @p`) or made by an
+  expression (`Set-Content -Path (Join-Path D:\ x) -Value y`) isn't read.
+- **pwsh on Linux or macOS** runs the Unix programs for `rm`, `cp`, `mv`, `mkdir` and `tee`, but the PowerShell
+  tool's commands are still read with PowerShell's aliases for them: there `rm a.txt /data/x` removes both, and the
+  hook reads only `a.txt`.
 - **git's own settings:** aliases (`git pf`), `remote.<name>.push` refspecs, and `push.default` other than pushing a
   branch to its own name. `git clean` without `-f` where `clean.requireForce` is off.
 - **Outside the order's lists:** `git checkout -- <file>`, `git restore` and `git branch -D` are not `discard-work`;
@@ -232,5 +273,5 @@ repo in pytest's temp folder. No test starts `claude` or touches the network.
 |---|---|
 | `tests/test_shell_reading.py` | Splitting, quotes, comments, heredocs, substitutions, the shells inside a command, and the script a command runs |
 | `tests/test_git_builtins.py` | The six builtins: every spelling the order lists, and the false alarms it lists |
-| `tests/test_paths_runs_commands.py` | `paths` (the file tools, shell writes, the D: forms, `except`), `runs` and `commands` |
+| `tests/test_paths_runs_commands.py` | `paths` (the file tools, shell writes, the D: forms, PowerShell's parameters, `sed -i`, `except`), `runs` and `commands` |
 | `tests/test_hook.py` | The three sizes for a kitchen caller and anyone else, which repo's rules apply, and failing open |
