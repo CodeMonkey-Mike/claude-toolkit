@@ -107,3 +107,7 @@ here 2026-12-11, kitchen rollout Phase 1). Each agent reads this file before it 
 - **Checks:** editing a test, a check or `.claude/file-placement.json` to make something pass, unless the ticket's
   Scope names it.
 - **D:** writing anything to it (Mike, 2026-11-08).
+- **Enforced:** the blast-radius plugin refuses part of this list, from `.claude/blast-radius.json`. A refusal is never
+  worked around: set the ticket `blocked`.
+- **`ask`:** Mike agreed that the files that define the checks, and `.env` files, are `ask`. In the kitchen nobody can
+  answer, so `ask` is refused, and a ticket whose Scope edits one of those files can't run in the kitchen.
