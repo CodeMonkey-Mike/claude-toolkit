@@ -1,0 +1,282 @@
+"""path_match.py: paths and globs for blast_radius.py (roadmap K3, 2026-12-12).
+
+    norm(word, cwd)          -> the path absolute, with `/`, in lower case; `d:\\x`, `D:/x` and Git Bash's `/d/x`
+                                all become `d:/x`. A relative path is from `cwd`
+    Place(root, cwd)         -> the repo's root and the call's folder, normalized
+    matches(word, globs, excepts, place, folders, literal)
+                             -> True when the path is one the globs name and no `except` glob names. A relative glob
+                                is from the repo's root (a path outside the repo never matches one); an absolute glob
+                                (`D:/**`) matches absolute paths. A shell pattern (`.env*`) counts when it matches a
+                                path the glob names. With `folders`, a folder that holds such a path counts too, and
+                                a pattern that matches that folder: deleting `src` deletes `src/lib/auth.ts`. A shell
+                                word with `$` or a backtick in it is skipped (a variable); with `literal` (a file
+                                tool's path, such as a route file `$id.tsx`) it is not
+    written_by(argv, ps)     -> (the paths a command writes, the paths it deletes or moves away): rm, mv, cp, sed -i,
+                                tee, truncate, touch, mkdir and PowerShell's Set-Content, Add-Content, Out-File,
+                                Remove-Item, Move-Item, Copy-Item, New-Item (and their aliases). With `ps` (the command
+                                was read as PowerShell) a cmdlet or alias binds as PowerShell binds it (ps_binding.py);
+                                else each word that isn't an option is an operand. sed -i: every file it is given,
+                                however its script is given (-e, -f, --expression=, --file=, joined: -es/a/b/)
+
+Globs: `*` stays inside one folder, `**` crosses folders, `**/` is any number of folders, `?` is one character,
+`{a,b}` is either. Paths compare without case, as Windows does. A shell pattern in a command follows bash: its `*`
+and `?` don't match a name that starts with `.`, so `ls *` doesn't reach `.env`.
+"""
+from __future__ import annotations
+
+import functools
+import os
+import re
+from dataclasses import dataclass, field
+
+from ps_binding import bind
+from shell_calls import program
+
+GIT_BASH_DRIVE = re.compile(r"^/(?:cygdrive/|mnt/)?([a-zA-Z])(?=/|$)")
+DRIVE = re.compile(r"^[a-zA-Z]:")
+WILDCARD = re.compile(r"[*?]")
+# program: what it does to its operands. "remove": deletes them all; "move": moves all but the destination away;
+# "all": writes them all; "last": writes the destination; "first": writes the first (the file it writes to)
+WRITERS: dict[str, str] = {
+    "rm": "remove", "rmdir": "remove", "unlink": "remove", "shred": "remove", "mv": "move", "tee": "all",
+    "truncate": "all", "touch": "all", "mkdir": "all", "cp": "last", "install": "last", "ln": "last", "sed": "sed",
+    "remove-item": "remove", "ri": "remove", "del": "remove", "erase": "remove", "rd": "remove", "md": "all",
+    "move-item": "move", "mi": "move", "move": "move", "copy-item": "last", "cpi": "last", "copy": "last",
+    "set-content": "first", "sc": "first", "add-content": "first", "ac": "first", "out-file": "first",
+    "new-item": "first", "ni": "first", "tee-object": "first",
+}
+# options whose value is not a path: PowerShell's (any writer), and each Unix writer's own
+PS_VALUE_PARAMS = frozenset({"-value", "-itemtype", "-type", "-encoding", "-filter", "-include", "-exclude",
+                             "-width", "-stream", "-delimiter", "-inputobject", "-credential"})
+SHORT_VALUES: dict[str, frozenset[str]] = {
+    "truncate": frozenset({"-s", "--size", "-r", "--reference"}), "mkdir": frozenset({"-m", "--mode"}),
+    "install": frozenset({"-m", "--mode", "-o", "--owner", "-g", "--group"}),
+    "touch": frozenset({"-d", "--date", "-r", "--reference", "-t"}),
+}
+TARGET_PROGRAMS = frozenset({"cp", "mv", "install", "ln"})  # their -t DIR is the destination
+# GNU sed's long options, so that one cut short (`--expr`) is read as sed reads it
+SED_LONG = ("--expression", "--file", "--line-length", "--in-place", "--quiet", "--silent", "--debug",
+            "--follow-symlinks", "--null-data", "--zero-terminated", "--posix", "--regexp-extended", "--separate",
+            "--sandbox", "--unbuffered", "--binary", "--help", "--version")
+SED_LONG_VALUES = frozenset({"--expression", "--file", "--line-length"})  # their value may be the next word
+
+
+@dataclass
+class Place:
+    root: str
+    cwd: str
+
+    @staticmethod
+    def of(root: str, cwd: str) -> Place:
+        return Place(norm(root, "/"), norm(cwd, "/"))
+
+
+@functools.cache
+def glob_regex(glob: str, ignore_case: bool = True) -> re.Pattern[str]:
+    out: list[str] = []
+    i = 0
+    while i < len(glob):
+        if glob.startswith("**/", i):
+            out.append("(?:.*/)?")
+            i += 3
+        elif glob.startswith("**", i):
+            out.append(".*")
+            i += 2
+        elif glob[i] in "*?":
+            out.append("[^/]*" if glob[i] == "*" else "[^/]")
+            i += 1
+        elif glob[i] == "{" and "}" in glob[i:]:
+            end = glob.index("}", i)
+            out.append("(?:" + "|".join(re.escape(p) for p in glob[i + 1:end].split(",")) + ")")
+            i = end + 1
+        else:
+            out.append(re.escape(glob[i]))
+            i += 1
+    return re.compile("".join(out) + r"\Z", re.IGNORECASE if ignore_case else 0)
+
+
+def slashes(path: str) -> str:
+    """`\\` to `/`, and Git Bash's `/d/x` (or `/cygdrive/d/x`) to `d:/x`."""
+    p = GIT_BASH_DRIVE.sub(lambda m: m.group(1) + ":", path.replace("\\", "/"))
+    return p[:2] + "/" + p[2:] if DRIVE.match(p) and p[2:3] != "/" else p
+
+
+def norm(word: str, cwd: str) -> str:
+    p = slashes(os.path.expanduser(word) if word.startswith("~") else word)
+    if not DRIVE.match(p) and not p.startswith("/"):
+        p = slashes(cwd).rstrip("/") + "/" + p
+    head, rest = (p[:2], p[2:]) if DRIVE.match(p) else ("", p)
+    parts: list[str] = []
+    for seg in rest.split("/"):
+        if seg == "..":
+            parts = parts[:-1]
+        elif seg not in ("", "."):
+            parts.append(seg)
+    return (head + "/" + "/".join(parts)).lower()
+
+
+def is_absolute_glob(glob: str) -> bool:
+    g = slashes(glob)
+    return bool(DRIVE.match(g)) or g.startswith("/")
+
+
+def inside(key: str, place: Place) -> str | None:
+    """The path from the repo's root, or None when `key` is outside the repo. The root itself is ""."""
+    if key == place.root:
+        return ""
+    return key[len(place.root) + 1:] if key.startswith(place.root.rstrip("/") + "/") else None
+
+
+def names(key: str, glob: str, place: Place) -> bool:
+    if is_absolute_glob(glob):
+        return bool(glob_regex(slashes(glob)).match(key))
+    rel = inside(key, place)
+    return rel is not None and bool(glob_regex(glob).match(rel))
+
+
+def sample(glob: str, place: Place) -> str:
+    """One path the glob names, as a key: each wildcard stands for a plain name."""
+    g = slashes(glob) if is_absolute_glob(glob) else place.root.rstrip("/") + "/" + glob
+    g = re.sub(r"\{([^,}]*)[^}]*\}", r"\1", g.replace("**/", "").replace("**", "x"))
+    return norm(WILDCARD.sub("x", g), "/")
+
+
+@functools.cache
+def shell_pattern(key: str) -> re.Pattern[str]:
+    """A shell pattern as bash expands it: a `*` or `?` that starts a name doesn't match a leading `.`."""
+    return re.compile(glob_regex(key).pattern.replace("/[^/]", "/(?!\\.)[^/]"), re.IGNORECASE)
+
+
+def reaches(key: str, glob: str, place: Place, folders: bool) -> bool:
+    """A shell pattern that matches a path the glob names; with `folders`, a folder above one, or a pattern that
+    matches such a folder."""
+    one = sample(glob, place)
+    candidates = [one]
+    while folders and "/" in candidates[-1].rstrip("/"):
+        candidates.append(candidates[-1].rsplit("/", 1)[0])
+    if WILDCARD.search(key):
+        return any(shell_pattern(key).match(c) for c in candidates)
+    return folders and one.startswith(key.rstrip("/") + "/")
+
+
+def matches(word: str, globs: list[str], excepts: list[str], place: Place, folders: bool,
+            literal: bool = False) -> bool:
+    if not word or (not literal and ("$" in word or "`" in word)):
+        return False  # in a shell word, a variable or a substitution: the hook can't know the path
+    key = norm(word, place.cwd)
+    if any(names(key, g, place) for g in excepts):
+        return False
+    return any(names(key, g, place) or reaches(key, g, place, folders) for g in globs)
+
+
+# ---------------------------------------------------------------- what a command writes
+
+
+def written_by(argv: list[str], ps: bool = False) -> tuple[list[str], list[str]]:
+    """(the paths the command writes, the paths it deletes or moves away). `ps`: it was read as PowerShell, so a
+    PowerShell cmdlet or alias binds its parameters as PowerShell does (ps_binding.py)."""
+    name = program(argv[0]) if argv else ""
+    bound = bind(name, argv[1:]) if ps else None
+    if bound is not None:
+        return split_operands(*bound)
+    how = WRITERS.get(name)
+    if how is None:
+        return [], []
+    if how == "sed":
+        return sed_files(argv[1:]), []
+    targets = {"-destination"} | ({"-t", "--target-directory"} if name in TARGET_PROGRAMS else set())
+    ops, target = operands(argv[1:], PS_VALUE_PARAMS | SHORT_VALUES.get(name, frozenset()), targets)
+    return split_operands(how, ops, target)
+
+
+def split_operands(how: str, ops: list[str], target: str | None) -> tuple[list[str], list[str]]:
+    if how == "remove":
+        return [], ops
+    if how in ("move", "last"):
+        sources, dest = (ops, target) if target is not None else (ops[:-1], ops[-1] if ops else "")
+        if not dest:
+            return [], []
+        written = [dest] + [into(dest, s) for s in sources]  # the destination may be a folder
+        return written, sources if how == "move" else []
+    return (ops[:1], []) if how == "first" else (ops, [])
+
+
+def into(folder: str, source: str) -> str:
+    """Where `source` lands when it is copied or moved into `folder`."""
+    return folder.rstrip("/\\") + "/" + re.split(r"[\\/]", source.rstrip("/\\"))[-1]
+
+
+def operands(args: list[str], values: frozenset[str], targets: set[str]) -> tuple[list[str], str | None]:
+    """(the operands, the destination folder that -t or -Destination names). `values`: options that take a value."""
+    ops: list[str] = []
+    target: str | None = None
+    i = 0
+    while i < len(args):
+        a = args[i]
+        name, eq, _ = a.lower().partition("=")
+        if a == "--":
+            return ops + args[i + 1:], target
+        if name in targets:
+            target = a[len(name) + 1:] if eq else (args[i + 1] if i + 1 < len(args) else None)
+            i += 1 if eq else 2
+        elif a.startswith("-") and len(a) > 1:
+            i += 2 if name in values and not eq else 1
+        else:
+            ops.append(a)
+            i += 1
+    return ops, target
+
+
+@dataclass
+class SedArgs:
+    in_place: bool = False
+    script_given: bool = False  # by -e or -f; else the first operand is the script
+    operands: list[str] = field(default_factory=lambda: [])
+
+
+def sed_files(args: list[str]) -> list[str]:
+    """The files `sed -i` edits: its operands, less the script when no -e or -f gave it."""
+    s = read_sed(args)
+    if not s.in_place:
+        return []
+    return s.operands if s.script_given else s.operands[1:]
+
+
+def read_sed(args: list[str]) -> SedArgs:
+    s = SedArgs()
+    i = 0
+    while i < len(args):
+        a = args[i]
+        if a == "--":
+            s.operands += args[i + 1:]
+            break
+        if a.startswith("--"):
+            i += sed_long(a, s)
+        elif a.startswith("-") and a != "-":
+            i += sed_short(a[1:], s)
+        else:
+            s.operands.append(a)
+        i += 1
+    return s
+
+
+def sed_long(arg: str, s: SedArgs) -> int:
+    """Notes one --option, cut short too (`--expr`, as sed takes it); 1 when the next word is its value."""
+    name, eq, _ = arg.partition("=")
+    starts = [n for n in SED_LONG if n.startswith(name)]
+    name = starts[0] if name not in SED_LONG and len(starts) == 1 else name
+    s.in_place |= name == "--in-place"
+    s.script_given |= name in ("--expression", "--file")
+    return int(name in SED_LONG_VALUES and not eq)
+
+
+def sed_short(letters: str, s: SedArgs) -> int:
+    """Notes one word of short options (`-n`, `-ni`, `-i.bak`, `-es/a/b/`); 1 when the next word is a value."""
+    for j, ch in enumerate(letters):
+        if ch == "i":
+            s.in_place = True  # -i[SUFFIX]: the rest of the word is the backup's suffix
+            return 0
+        if ch in "efl":  # -e SCRIPT, -f FILE, -l N: the rest of the word, or else the next word
+            s.script_given |= ch != "l"
+            return int(not letters[j + 1:])
+    return 0
