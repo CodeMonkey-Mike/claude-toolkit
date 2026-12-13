@@ -101,27 +101,34 @@ The way a shell runs it, not as text (`scripts/shell_words.py`, `scripts/shell_c
   `--no-pager`. So `git -C . push --force` and `cd x && GIT_TRACE=1 git push -f` are both a force push.
 - **bash and PowerShell differ.** In bash `\` escapes, except before a letter, digit, `.` or `_`, where it stays, so an
   unquoted `d:\x` keeps its backslash. The PowerShell tool's commands use `\` as a plain separator, the backtick as the
-  escape, `''` and `""` inside quotes, and here-strings (`@'...'@`). In PowerShell an assignment in front of a command
-  is dropped, as `VAR=value` is in bash: `$r = git push -f` (or `[string]$r =`) is a force push, while a quoted value,
-  `$m = 'git push -f'`, is text.
+  escape, `''` and `""` inside quotes, and here-strings (`@'...'@`). A block comment, `<# ... #>`, is skipped, so
+  `<# note #> git push -f` is a force push. In PowerShell an assignment in front of a command is dropped, as
+  `VAR=value` is in bash: `$r = git push -f` is a force push, and so are `[string]$r =`, `$env:X +=`, `$a.b =`,
+  `$a[0] =` and `$a, $b =` in front of it, while a quoted value, `$m = 'git push -f'`, is text.
 - **Paths.** A path in a command is from the call's folder; a relative glob is from the repo's root, and a path
   outside the repo matches only an absolute glob (`D:/**`). `D:/x`, `d:\x` and Git Bash's `/d/x` are one path. Paths
   compare without case, as Windows does. A file tool's path is read as it is, so a route file such as
   `app/routes/$id.tsx` matches `app/routes/**`; in a shell command, a word with `$` or a backtick may be a variable,
-  and is skipped (below).
+  and is skipped, quoted or not: in `echo x > 'app/routes/$id.tsx'` the `$` is plain text to bash, but the hook
+  doesn't keep which quotes a word had, so that write is not seen (below).
   - `"on": "write"`: the Edit, Write, MultiEdit and NotebookEdit tools; a redirection (`>`, `>>`, `&>`); and what
     `rm`, `mv`, `cp` (its destination), `sed -i`, `tee`, `truncate`, `touch`, `mkdir` and PowerShell's
     `Set-Content`, `Add-Content`, `Out-File`, `Remove-Item`, `Move-Item`, `Copy-Item`, `New-Item` (and their aliases)
     write. Deleting or moving away a folder that holds a matching path counts (`rm -rf src`, `mv src old`), and so
     does a shell pattern that reaches one (`rm -rf *`). A copy or move into a folder counts where each file lands:
     `cp x.tsx src/app/members` writes `src/app/members/x.tsx`, and `cp x.ts src/` touches nothing else in `src`.
-  - `"on": "any"`: also the Read tool, and every word of a command (`cat .env`, `cat .env*`, `--env-file=.env`).
+  - `"on": "any"`: also the Read tool, and every word of a command, each read as a path (`cat .env`, `cat .env*`,
+    `--env-file=.env`). A commit message is a word too: `git commit -m "update app/.env"` asks, because `**/.env`
+    names that message read as a path (a folder `update app`, then `.env`).
   - A shell pattern follows bash: its `*` and `?` don't match a name that starts with `.`, so `ls *` and
     `grep -n TODO *` don't reach `.env`.
 - **Runs.** The script after `python` (`python3.12` too), `py`, `node`, `bash`, `sh`, `tsx`, `ts-node`, `bun`,
-  `ruby`, `perl`, `source` or `.`; after `npx`, `uv run`, `poetry run` and the like in front of those; `pytest`'s
-  files (`python -m pytest` too); `powershell -File`; or a script run by its own path (`./scripts/example.sh`).
-  `python -c` and `python -m <module>` run no file. Write `**/name.py`, so a `cd` into its folder first still matches.
+  `deno`, `ruby`, `perl`, `source` or `.`, and after `bun run`, `deno run` and `tsx watch`; after `npx`, `uv run`,
+  `poetry run` and the like in front of those; `pytest`'s files (`python -m pytest` too); `powershell -File`; or a
+  script run by its own path (`./scripts/example.sh`). `python -c` and `python -m <module>` run no file. After `bun` or
+  `deno` a word is the script only when it looks like a file (a script's extension, or a folder in it): `bun run
+  build`, `bun install` and `deno task x` run a package script or a command of their own, not a file, and so does
+  `npm run build`. Write `**/name.py`, so a `cd` into its folder first still matches.
 - **Commands.** The normalized text: the bare program name, then its words. For git, the options before the
   subcommand are dropped, so `git rebase*` catches `git -C . rebase -i`. For any other program they stay (below).
 
@@ -186,13 +193,19 @@ cheap first layer for the plain spellings; the hook is the wall behind them.
 
 ## What it does not catch
 
-It is a wall against mistakes, not against an agent set on getting around it.
+**The hook reads a list of known forms; it is not a shell.** A form that "How a command is read" doesn't name is not
+read, and no list of holes can be complete: the ones below are examples of that, not all of it. It is a wall against
+mistakes, not against an agent set on getting around it.
 
 - **`cd` inside a command.** `cd sub && git push` reads the current branch, and `cd sub && rm x` reads the path, from
   the call's own folder. (The Bash tool's folder does follow a `cd` between calls: the hook is given it.)
 - **What the hook can't read:** variables and substitutions used as a path or a branch (`rm "$f"`,
-  `git push origin "$b"`); `eval` or `Invoke-Expression` of a variable; `powershell -EncodedCommand`; text piped
-  into a shell (`echo "git push -f" | bash`); `xargs`, `find -exec`, `Start-Process`.
+  `git push origin "$b"`), and any shell word with a `$` or a backtick in it, even a single-quoted one where bash
+  reads it as plain text (`'app/routes/$id.tsx'`); `eval` or `Invoke-Expression` of a variable;
+  `powershell -EncodedCommand`; text piped into a shell (`echo "git push -f" | bash`).
+- **What another program is handed:** a path through a pipe (`Get-ChildItem D:\x | Remove-Item -Recurse`: the path
+  is `Get-ChildItem`'s word, and `Remove-Item` names none), and the commands that `xargs`, `find -exec` and
+  `Start-Process` run.
 - **What a program does by itself:** a script, a Makefile or an npm script that pushes or writes; `python -c` that
   writes a file; `curl -o`, `dd of=` and other writers not in the list above.
 - **git's own settings:** aliases (`git pf`), `remote.<name>.push` refspecs, and `push.default` other than pushing a
@@ -217,7 +230,7 @@ repo in pytest's temp folder. No test starts `claude` or touches the network.
 
 | File | What it tests |
 |---|---|
-| `tests/test_shell_reading.py` | Splitting, quotes, heredocs, substitutions, the shells inside a command, and the script a command runs |
+| `tests/test_shell_reading.py` | Splitting, quotes, comments, heredocs, substitutions, the shells inside a command, and the script a command runs |
 | `tests/test_git_builtins.py` | The six builtins: every spelling the order lists, and the false alarms it lists |
 | `tests/test_paths_runs_commands.py` | `paths` (the file tools, shell writes, the D: forms, `except`), `runs` and `commands` |
 | `tests/test_hook.py` | The three sizes for a kitchen caller and anyone else, which repo's rules apply, and failing open |
