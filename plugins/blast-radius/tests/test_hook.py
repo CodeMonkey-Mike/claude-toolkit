@@ -1,5 +1,6 @@
 """Tests for the hook as Claude Code runs it (scripts/blast_radius.py, JSON on stdin): the three sizes for a kitchen
-caller and for anyone else, the answer's shape, which repo's rules apply, and every way it fails open.
+caller and for anyone else, in each permission mode (an `ask` rule is refused with prompts off), the answer's shape,
+which repo's rules apply, and every way it fails open.
 
 Run:  python -m pytest -q -p no:cacheprovider plugins/blast-radius/tests
 """
@@ -52,9 +53,19 @@ def repo(tmp_path: Path) -> Path:
     return repo_with(tmp_path / "repo", {"default_branch": "master", "rules": RULES})
 
 
-def bash_call(command: str, cwd: Path, agent: str | None = None) -> dict[str, Any]:
+PROMPTS_OFF = "bypassPermissions"  # what --dangerously-skip-permissions sends, as the kitchen runs its agents
+# Every other permission_mode: `claude --help`'s choices for --permission-mode (Claude Code 2.1.346), `default`,
+# no permission_mode key at all (None), and a value Claude Code may add later.
+PROMPTS_ON = ["acceptEdits", "auto", "manual", "dontAsk", "plan", "default", None, "someNewMode"]
+EVERY_MODE = [PROMPTS_OFF, *PROMPTS_ON]
+
+
+def bash_call(command: str, cwd: Path, agent: str | None = None, mode: str | None = PROMPTS_OFF) -> dict[str, Any]:
+    """A Bash call as Claude Code sends it; `mode` is its permission_mode, and None leaves the key out."""
     data: dict[str, Any] = {"session_id": "s1", "hook_event_name": "PreToolUse", "tool_name": "Bash",
-                            "tool_input": {"command": command}, "cwd": str(cwd), "permission_mode": "bypassPermissions"}
+                            "tool_input": {"command": command}, "cwd": str(cwd)}
+    if mode is not None:
+        data["permission_mode"] = mode
     if agent:
         data["agent_type"] = agent
     return data
@@ -80,9 +91,16 @@ def test_deny_is_refused_for_every_caller_and_names_the_rule(repo: Path, agent: 
 
 
 @pytest.mark.parametrize("agent", [None, "probe", "chef", "kitchen:cook"])
-def test_ask_asks_every_caller(repo: Path, agent: str | None) -> None:
-    got, reason = decision(run_hook(bash_call("cat .env", repo, agent), repo))
+def test_ask_asks_every_caller_while_prompts_are_on(repo: Path, agent: str | None) -> None:
+    got, reason = decision(run_hook(bash_call("cat .env", repo, agent, mode="default"), repo))
     assert got == "ask"
+    assert 'rule "secrets"' in reason and "It holds the keys." in reason
+
+
+@pytest.mark.parametrize("agent", [None, "probe", "chef", "kitchen:cook"])
+def test_ask_is_refused_for_every_caller_while_prompts_are_off(repo: Path, agent: str | None) -> None:
+    got, reason = decision(run_hook(bash_call("cat .env", repo, agent, mode=PROMPTS_OFF), repo))
+    assert got == "deny"
     assert 'rule "secrets"' in reason and "It holds the keys." in reason
 
 
@@ -124,6 +142,64 @@ def test_a_path_with_letters_beyond_ascii_is_read_as_claude_code_sends_it(tmp_pa
 def test_the_file_tools_are_checked(repo: Path) -> None:
     data = {"tool_name": "Read", "tool_input": {"file_path": str(repo / ".env")}, "cwd": str(repo)}
     assert decision(run_hook(data, repo))[0] == "ask"
+
+
+# ---------------------------------------------------------------- the permission mode: ask with prompts off
+
+
+@pytest.mark.parametrize("agent", [None, "cook"])
+@pytest.mark.parametrize("mode", PROMPTS_ON)
+def test_ask_stays_ask_in_every_other_mode(repo: Path, mode: str | None, agent: str | None) -> None:
+    got, reason = decision(run_hook(bash_call("cat .env", repo, agent, mode), repo))
+    assert got == "ask"
+    assert reason.startswith('blast-radius rule "secrets" (ask: ') and "It holds the keys." in reason
+    assert "prompts are off" not in reason
+
+
+@pytest.mark.parametrize("agent", [None, "cook"])
+def test_with_prompts_off_ask_is_refused_and_the_reason_says_why(repo: Path, agent: str | None) -> None:
+    got, reason = decision(run_hook(bash_call("cat .env", repo, agent, PROMPTS_OFF), repo))
+    assert got == "deny"
+    assert reason.startswith('blast-radius rule "secrets" (')
+    assert "ask-first rule" in reason and "nobody can be asked while permission prompts are off" in reason
+    assert "Why: It holds the keys. It matched: .env" in reason
+
+
+@pytest.mark.parametrize("tool", ["Edit", "Write", "Read"])
+def test_with_prompts_off_a_file_tool_under_an_ask_rule_is_refused(repo: Path, tool: str) -> None:
+    """Mike's finding (2026-12-13): an `ask` for an Edit of a file inside `.claude/` did not stop the call."""
+    rule = {"name": "check-files", "size": "ask", "why": "They define the checks.",
+            "paths": [".claude/blast-radius.json"], "on": "any"}
+    root = repo_with(repo.parent / "rules", {"rules": [rule]})
+    data = {"tool_name": tool, "tool_input": {"file_path": str(root / ".claude" / "blast-radius.json")},
+            "cwd": str(root), "agent_type": "cook"}
+    assert decision(run_hook(data, root))[0] == "ask"
+    got, reason = decision(run_hook({**data, "permission_mode": PROMPTS_OFF}, root))
+    assert got == "deny" and 'rule "check-files"' in reason and "prompts are off" in reason
+
+
+@pytest.mark.parametrize("mode", EVERY_MODE)
+def test_deny_and_kitchen_rules_answer_the_same_in_every_mode(repo: Path, mode: str | None) -> None:
+    for command, agent, rule in (("git push --force origin kitchen/x", None, "no-force-push"),
+                                 ("git push --force origin kitchen/x", "cook", "no-force-push"),
+                                 ("git stash", "cook", "kitchen-no-stash")):
+        got = decision(run_hook(bash_call(command, repo, agent, mode), repo))
+        assert got[0] == "deny" and f'rule "{rule}"' in got[1] and "prompts are off" not in got[1]
+        assert got == decision(run_hook(bash_call(command, repo, agent, mode=None), repo))
+    assert decision(run_hook(bash_call("git stash", repo, None, mode), repo)) == ("", "")
+
+
+def test_with_prompts_off_a_deny_rule_still_comes_before_an_ask_rule(repo: Path) -> None:
+    for agent in (None, "cook"):
+        got, reason = decision(run_hook(bash_call("cat .env && git push -f", repo, agent, PROMPTS_OFF), repo))
+        assert got == "deny" and 'rule "no-force-push"' in reason and "secrets" not in reason
+        assert "refused for every agent and session" in reason and "prompts are off" not in reason
+
+
+@pytest.mark.parametrize("mode", EVERY_MODE)
+def test_no_match_prints_nothing_in_every_mode(repo: Path, mode: str | None) -> None:
+    r = run_hook(bash_call("git status && git push -u origin kitchen/x", repo, "cook", mode), repo)
+    assert r.returncode == 0 and r.stdout == "" and r.stderr == ""
 
 
 # ---------------------------------------------------------------- which repo's rules apply

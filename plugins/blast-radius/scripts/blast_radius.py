@@ -6,8 +6,10 @@ as JSON on stdin. It reads the repo's `.claude/blast-radius.json` and answers:
 - nothing (exit 0, no output) when no rule matches, so Claude Code's own permission checks go on as before;
 - `deny` when a `deny` rule matches, or a `kitchen` rule and the caller is a kitchen agent (`agent_type` chef, cook
   or taster, with or without the `kitchen:` prefix);
-- `ask` when an `ask` rule matches: a person is asked first, and a headless run (claude -p) refuses it (measured
-  with Claude Code 2.1.346; see the README).
+- `ask` when an `ask` rule matches, so that in an interactive session Claude Code asks the person first; but `deny`
+  when prompts are off (`permission_mode` `bypassPermissions`, which --dangerously-skip-permissions gives, as the
+  kitchen runs), since nobody can be asked then: Claude Code 2.1.346 with prompts off ran an `ask`ed Edit of a file
+  inside `.claude/` (see the README). Every other permission mode, and an input without one, keeps `ask`.
 The answer is JSON on stdout (`permissionDecision`), and its reason names the rule and gives its `why`.
 
 The repo: the nearest folder at or above the call's `cwd` that holds a `.git` entry (a worktree is a repo of its
@@ -46,8 +48,10 @@ SHOWN = 200  # characters of the matching command or path that the reason quotes
 SIZE_TEXT = {
     "deny": "deny: refused for every agent and session",
     "kitchen": "kitchen: refused for the kitchen's agents, and this caller is {caller}",
-    "ask": "ask: a person agrees first, and a run with nobody to ask refuses it",
+    "ask": "ask: an ask-first rule, so Claude Code asks a person first",
 }
+PROMPTS_OFF = "bypassPermissions"  # the permission_mode --dangerously-skip-permissions gives: no prompt is shown
+PROMPTS_OFF_TEXT = "ask: an ask-first rule, and nobody can be asked while permission prompts are off, so it is refused"
 
 
 @dataclass
@@ -249,8 +253,10 @@ def decide(data: dict[str, Any], raw_config: object, root: str) -> Answer:
     if hits:
         rule, what = hits[0]
         answer.decision = "ask" if rule.size == "ask" else "deny"
-        answer.reason = (f'blast-radius rule "{rule.name}" ({SIZE_TEXT[rule.size].format(caller=caller)}). '
-                         f"Why: {rule.why} It matched: {what[:SHOWN]}")
+        text = SIZE_TEXT[rule.size].format(caller=caller)
+        if rule.size == "ask" and data.get("permission_mode") == PROMPTS_OFF:
+            answer.decision, text = "deny", PROMPTS_OFF_TEXT
+        answer.reason = f'blast-radius rule "{rule.name}" ({text}). Why: {rule.why} It matched: {what[:SHOWN]}'
     return answer
 
 
