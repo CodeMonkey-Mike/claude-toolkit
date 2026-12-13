@@ -109,5 +109,6 @@ here 2026-12-11, kitchen rollout Phase 1). Each agent reads this file before it 
 - **D:** writing anything to it (Mike, 2026-11-08).
 - **Enforced:** the blast-radius plugin refuses part of this list, from `.claude/blast-radius.json`. A refusal is never
   worked around: set the ticket `blocked`.
-- **`ask`:** Mike agreed that the files that define the checks, and `.env` files, are `ask`. In the kitchen nobody can
-  answer, so `ask` is refused, and a ticket whose Scope edits one of those files can't run in the kitchen.
+- **`ask`:** Mike agreed that the files that define the checks, the blast-radius rules and `.claude/settings.json`
+  (order T8), and `.env` files, are `ask`. In the kitchen nobody can answer, so `ask` is refused, and a ticket
+  whose Scope edits one of those files can't run in the kitchen.
