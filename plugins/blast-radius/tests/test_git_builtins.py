@@ -91,6 +91,7 @@ def test_force_push_is_caught_in_every_spelling(command: str) -> None:
     "$a[0] = git push -f",
     "$a, $b = git push -f",
     "$a,$b = git push -f",
+    "<# note #> git push -f",
 ])
 def test_force_push_is_caught_in_powershell(command: str) -> None:
     assert answer(command, "force-push", tool="PowerShell")[0] == "deny"

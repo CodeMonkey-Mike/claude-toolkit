@@ -10,6 +10,7 @@
   that owns it: data, unless that command is a shell (shell_calls.py looks inside those).
 - **PowerShell:** `'...'` (`''` is a quote), `"..."` (`""` is a quote), here-strings `@'...'@` and `@"..."@`; the
   backtick escapes and `\\` is a plain path separator. `{`, `}` split too, so a script block's commands are read.
+  A block comment, `<# ... #>`, is skipped like a `#` comment, and the command after it on the line is read.
   An assignment in front of a command is dropped (`$r = git push -f` runs `git push -f`; `[string]$r =`,
   `$env:X +=`, `$a.b =`, `$a[0] =` and `$a, $b =` too), unless the value is quoted: `$m = 'git push -f'` is text.
 - **Both:** a line continuation (bash's `\\`, PowerShell's backtick, then a newline or `\\r\\n`) is blank space, so
@@ -94,10 +95,8 @@ class Reader:
             if stop and c == stop and depth == 0:
                 self.i += 1
                 break
-            if self.skip_blanks():
+            if self.skip_blanks() or self.skip_comment():
                 pass
-            elif c == "#":
-                self.skip_comment()
             elif self.redirect(cmd):
                 pass
             elif op := self.separator():
@@ -127,9 +126,18 @@ class Reader:
             self.found.append(cmd)
         return Simple()
 
-    def skip_comment(self) -> None:
+    def skip_comment(self) -> bool:
+        """Steps over a comment where a word would start: `#` to the end of the line, or PowerShell's block comment
+        `<# ... #>`, which may end on the same line; True when there was one."""
+        if self.ps and self.s.startswith("<#", self.i):
+            end = self.s.find("#>", self.i + 2)
+            self.i = len(self.s) if end < 0 else end + 2
+            return True
+        if self.s[self.i] != "#":
+            return False
         end = self.s.find("\n", self.i)
         self.i = len(self.s) if end < 0 else end
+        return True
 
     def separator(self) -> str:
         m = (PS_SEPARATOR if self.ps else BASH_SEPARATOR).match(self.s, self.i)

@@ -114,6 +114,17 @@ def test_a_quoted_value_in_a_powershell_assignment_is_not_a_command(text: str, e
     assert argvs(text, ps=True) == expected
 
 
+@pytest.mark.parametrize("text, expected", [
+    ("<# note #> git push -f", [["git", "push", "-f"]]),
+    ("git <# why #> push -f", [["git", "push", "-f"]]),
+    ("<# a note\nover two lines #>\ngit push -f", [["git", "push", "-f"]]),
+    ("git status # git push -f", [["git", "status"]]),
+    ("Write-Output '<# x #>' # git push -f", [["Write-Output", "<# x #>"]]),
+])
+def test_powershell_comments_are_skipped(text: str, expected: list[list[str]]) -> None:
+    assert argvs(text, ps=True) == expected
+
+
 def test_in_bash_a_dollar_word_is_the_program_not_an_assignment() -> None:
     assert argvs("$r = git push -f") == [["$r", "=", "git", "push", "-f"]]
 
