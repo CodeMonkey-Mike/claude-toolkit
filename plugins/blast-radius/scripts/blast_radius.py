@@ -172,7 +172,7 @@ def read_call(data: dict[str, Any], root: str, default_branch: str | None) -> Ca
 def add_commands(call: Call, commands: list[Simple]) -> None:
     call.commands = commands
     for s in commands:
-        written, removed = written_by(s.argv)
+        written, removed = written_by(s.argv, s.ps)
         call.written += s.writes + written
         call.removed += removed
         call.words += s.words + s.reads + s.writes + [w.split("=", 1)[1] for w in s.words if "=" in w]

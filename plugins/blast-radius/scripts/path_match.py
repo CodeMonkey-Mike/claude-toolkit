@@ -11,9 +11,12 @@
                                 a pattern that matches that folder: deleting `src` deletes `src/lib/auth.ts`. A shell
                                 word with `$` or a backtick in it is skipped (a variable); with `literal` (a file
                                 tool's path, such as a route file `$id.tsx`) it is not
-    written_by(argv)         -> (the paths a command writes, the paths it deletes or moves away): rm, mv, cp, sed -i,
+    written_by(argv, ps)     -> (the paths a command writes, the paths it deletes or moves away): rm, mv, cp, sed -i,
                                 tee, truncate, touch, mkdir and PowerShell's Set-Content, Add-Content, Out-File,
-                                Remove-Item, Move-Item, Copy-Item, New-Item (and their aliases)
+                                Remove-Item, Move-Item, Copy-Item, New-Item (and their aliases). With `ps` (the command
+                                was read as PowerShell) a cmdlet or alias binds as PowerShell binds it (ps_binding.py);
+                                else each word that isn't an option is an operand. sed -i: every file it is given,
+                                however its script is given (-e, -f, --expression=, --file=, joined: -es/a/b/)
 
 Globs: `*` stays inside one folder, `**` crosses folders, `**/` is any number of folders, `?` is one character,
 `{a,b}` is either. Paths compare without case, as Windows does. A shell pattern in a command follows bash: its `*`
@@ -26,6 +29,7 @@ import os
 import re
 from dataclasses import dataclass, field
 
+from ps_binding import bind
 from shell_calls import program
 
 GIT_BASH_DRIVE = re.compile(r"^/(?:cygdrive/|mnt/)?([a-zA-Z])(?=/|$)")
@@ -168,9 +172,13 @@ def matches(word: str, globs: list[str], excepts: list[str], place: Place, folde
 # ---------------------------------------------------------------- what a command writes
 
 
-def written_by(argv: list[str]) -> tuple[list[str], list[str]]:
-    """(the paths the command writes, the paths it deletes or moves away)."""
+def written_by(argv: list[str], ps: bool = False) -> tuple[list[str], list[str]]:
+    """(the paths the command writes, the paths it deletes or moves away). `ps`: it was read as PowerShell, so a
+    PowerShell cmdlet or alias binds its parameters as PowerShell does (ps_binding.py)."""
     name = program(argv[0]) if argv else ""
+    bound = bind(name, argv[1:]) if ps else None
+    if bound is not None:
+        return split_operands(*bound)
     how = WRITERS.get(name)
     if how is None:
         return [], []

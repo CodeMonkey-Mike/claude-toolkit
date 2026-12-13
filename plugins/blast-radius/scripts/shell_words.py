@@ -1,7 +1,8 @@
 """shell_words.py: reads a shell command the way the shell runs it, for blast_radius.py (roadmap K3, 2026-12-12).
 
     parse(text, ps) -> every simple command in the text, each a Simple: its words with the quotes taken off, the
-                       files its redirections write and read, and the text a heredoc or here-string gives it on stdin
+                       files its redirections write and read, the text a heredoc or here-string gives it on stdin,
+                       and whether it was read as PowerShell
 
 `ps` picks PowerShell's rules (the PowerShell tool), else bash's (the Bash tool, Git Bash on Windows):
 - **bash:** `'...'`, `"..."`, `$'...'`; `\\` escapes the next character, except before a letter, digit, `.` or `_`,
@@ -35,6 +36,7 @@ class Simple:
     reads: list[str] = field(default_factory=lambda: [])  # files a redirection reads: <
     stdin: str | None = None  # the body of a heredoc or here-string
     argv: list[str] = field(default_factory=lambda: [])
+    ps: bool = False  # read by PowerShell's rules
 
 
 BASH_BREAK = frozenset(" \t\r\n;&|<>()")
@@ -123,6 +125,7 @@ class Reader:
 
     def finish(self, cmd: Simple) -> Simple:
         if cmd.words or cmd.writes or cmd.reads:
+            cmd.ps = self.ps
             self.found.append(cmd)
         return Simple()
 

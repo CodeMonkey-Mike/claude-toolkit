@@ -40,8 +40,8 @@ def bash(command: str, cwd: str = ROOT) -> str:
     return rule_hit("Bash", {"command": command}, cwd)
 
 
-def powershell(command: str) -> str:
-    return rule_hit("PowerShell", {"command": command})
+def powershell(command: str, cwd: str = ROOT) -> str:
+    return rule_hit("PowerShell", {"command": command}, cwd)
 
 
 # ---------------------------------------------------------------- the file tools
@@ -172,6 +172,101 @@ def test_a_powershell_write_inside_the_repo() -> None:
     assert powershell("Copy-Item x.tsx -Destination src\\app\\members") == "login-code"
     assert powershell("Copy-Item x.ts -Destination src") == ""
     assert powershell("Get-Content .\\src\\lib\\auth.ts") == ""
+
+
+# ---------------------------------------------------------------- PowerShell's parameters, as PowerShell binds them
+
+
+@pytest.mark.parametrize("command", [
+    "Set-Content 'y' -Path D:\\x",
+    "Set-Content -Value y -LiteralPath D:\\x",
+    "Add-Content -Path D:\\x -Value more",
+    "Add-Content 'more' -LiteralPath D:\\x",
+    "'hi' | Out-File -FilePath D:\\y.txt",
+    "Out-File -LiteralPath D:\\y.txt -InputObject hi",
+    "'hi' | Out-File -Path D:\\y.txt",  # -Path is Out-File's other name for -FilePath
+    "'hi' | Tee-Object -FilePath D:\\y.txt -Append",
+    "Set-Content 'y' -Path:D:\\x",
+    "Remove-Item -LiteralPath:D:\\x",
+    "Set-Content 'y' -Path: D:\\x",
+    "Remove-Item -LP D:\\x",
+    "set-content 'y' -PATH D:\\x",
+    "Set-Content 'y' -Pat D:\\x",
+    "Add-Content 'more' -Lit D:\\x",
+    "Remove-Item -Pa D:\\x",
+    "Copy-Item a.txt -Dest D:\\b",
+    "'hi' | Out-File -Fi D:\\y.txt",
+    "Remove-Item -ErrorAction SilentlyContinue D:\\x",
+    "New-Item -Path D:\\x",
+    "New-Item -Path D:\\ -Name f.txt",
+    "New-Item -Name f.txt -Path D:\\dir",
+    "New-Item D:\\dir -Name f.txt -ItemType File",
+    "ni -Path a,D:\\dir -Name f.txt",
+    "mkdir -Name f -Path D:\\dir",
+    "Remove-Item a,D:\\x",
+    "Remove-Item a, D:\\x",
+    "Remove-Item a , D:\\x",
+    "Remove-Item -Path a,D:\\x -Recurse",
+    "Set-Content -Path a.txt, D:\\x -Value y",
+    "Move-Item a.txt -Destination D:\\b",
+    "Copy-Item -Path a.txt -Destination D:\\b",
+    "Copy-Item a.txt -Destination:D:\\b",
+    "Copy-Item -Destination D:\\b -Path a.txt",
+    "Copy-Item -Path a.txt D:\\b",
+    "rm -rf D:\\old",
+    "cp -r src D:\\backup",
+])
+def test_a_powershell_named_parameter_is_read(command: str) -> None:
+    assert powershell(command) == "no-d-drive"
+
+
+@pytest.mark.parametrize("command, cwd", [
+    ("New-Item -Path src\\lib -Name auth.ts", ROOT),
+    ("New-Item -Path . -Name auth.ts", ROOT + "/src/lib"),
+    ("New-Item -Name auth.ts -ItemType File", ROOT + "/src/lib"),
+    ("Move-Item -Path src\\app\\members\\a.tsx", ROOT),  # no -Destination: into the call's folder, so moved away
+])
+def test_new_item_joins_its_name_to_its_path(command: str, cwd: str) -> None:
+    assert powershell(command, cwd) == "login-code"
+
+
+@pytest.mark.parametrize("command", [
+    "Set-Content -Path C:\\work\\repo\\notes.txt -Value D:\\x",  # the value is text
+    "Set-Content 'D:\\x' -Path notes.txt",  # a bare word is the value when -Path is named
+    "Set-Content -LiteralPath notes.txt D:\\x",
+    "Out-File -FilePath notes.txt -InputObject D:\\x",
+    "Out-File notes.txt -Encoding utf8 -InputObject D:\\x",
+    "Tee-Object -Variable D:\\x",
+    "Copy-Item -Path D:\\x -Destination C:\\work\\repo\\y",  # reads D:
+    "New-Item -Path src\\lib -Name other.ts",
+    "New-Item -Path src -Name lib -ItemType Directory",
+])
+def test_a_powershell_value_or_source_is_not_a_write(command: str) -> None:
+    assert powershell(command) == ""
+
+
+@pytest.mark.parametrize("command, expected", [
+    ("cp -p a.txt b.txt", ""),
+    ("mkdir -p C:/work/repo/new", ""),
+    ("rm -f notes.txt", ""),
+    ("tee -a log.txt < in.txt", ""),
+    ("rm a,D:/x", ""),  # in bash a comma is part of the name
+    ("rm -f D:/old.txt", "no-d-drive"),
+    ("cp -p a.txt D:/b.txt", "no-d-drive"),
+    ("mkdir -p D:/new", "no-d-drive"),
+    ("tee -a D:/log.txt < in.txt", "no-d-drive"),
+    ("rm a.txt D:/x", "no-d-drive"),
+    ("tee a.txt D:/x.txt < in.txt", "no-d-drive"),
+    ("cp a.txt b.txt D:/dir", "no-d-drive"),
+    ("mkdir a D:/x", "no-d-drive"),
+])
+def test_in_bash_a_unix_flag_is_not_a_powershell_parameter(command: str, expected: str) -> None:
+    assert bash(command) == expected
+
+
+def test_powershell_inside_bash_binds_as_powershell() -> None:
+    assert bash("powershell -Command \"Set-Content 'y' -Path D:\\x\"") == "no-d-drive"
+    assert bash("pwsh -c \"Set-Content 'D:\\x' -Path notes.txt\"") == ""
 
 
 # ---------------------------------------------------------------- sed: every file `sed -i` is given
