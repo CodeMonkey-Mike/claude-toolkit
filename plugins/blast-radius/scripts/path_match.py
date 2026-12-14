@@ -2,15 +2,18 @@
 
     norm(word, cwd)          -> the path absolute, with `/`, in lower case; `d:\\x`, `D:/x` and Git Bash's `/d/x`
                                 all become `d:/x`. A relative path is from `cwd`
-    Place(root, cwd)         -> the repo's root and the call's folder, normalized
+    Place.of(roots, cwd)     -> every checkout of the repo (the call's own root, its main checkout and each worktree)
+                                and the call's folder, normalized
     matches(word, globs, excepts, place, folders, literal)
                              -> True when the path is one the globs name and no `except` glob names. A relative glob
-                                is from the repo's root (a path outside the repo never matches one); an absolute glob
-                                (`D:/**`) matches absolute paths. A shell pattern (`.env*`) counts when it matches a
-                                path the glob names. With `folders`, a folder that holds such a path counts too, and
-                                a pattern that matches that folder: deleting `src` deletes `src/lib/auth.ts`. A shell
-                                word with `$` or a backtick in it is skipped (a variable); with `literal` (a file
-                                tool's path, such as a route file `$id.tsx`) it is not
+                                is from the root of the checkout that holds the path, the nearest one (the longest
+                                root), so it covers every checkout of the repo; a path outside all of them never
+                                matches one. An absolute glob (`D:/**`) matches absolute paths. A shell pattern
+                                (`.env*`) counts when it matches a path the glob names. With `folders`, a folder that
+                                holds such a path counts too, in any checkout, and a pattern that matches that folder:
+                                deleting `src` deletes `src/lib/auth.ts`. A shell word with `$` or a backtick in it
+                                is skipped (a variable); with `literal` (a file tool's path, such as a route file
+                                `$id.tsx`) it is not
     written_by(argv, ps)     -> (the paths a command writes, the paths it deletes or moves away): rm, mv, cp, sed -i,
                                 tee, truncate, touch, mkdir and PowerShell's Set-Content, Add-Content, Out-File,
                                 Remove-Item, Move-Item, Copy-Item, New-Item (and their aliases). With `ps` (the command
@@ -27,6 +30,7 @@ from __future__ import annotations
 import functools
 import os
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 from ps_binding import bind
@@ -61,14 +65,15 @@ SED_LONG = ("--expression", "--file", "--line-length", "--in-place", "--quiet", 
 SED_LONG_VALUES = frozenset({"--expression", "--file", "--line-length"})  # their value may be the next word
 
 
-@dataclass
+@dataclass(frozen=True)
 class Place:
-    root: str
+    roots: tuple[str, ...]  # every checkout's root, normalized, the longest first
     cwd: str
 
     @staticmethod
-    def of(root: str, cwd: str) -> Place:
-        return Place(norm(root, "/"), norm(cwd, "/"))
+    def of(roots: Sequence[str], cwd: str) -> Place:
+        keys = sorted({norm(r, "/") for r in roots}, key=len, reverse=True)
+        return Place(tuple(keys), norm(cwd, "/"))
 
 
 @functools.cache
@@ -121,10 +126,14 @@ def is_absolute_glob(glob: str) -> bool:
 
 
 def inside(key: str, place: Place) -> str | None:
-    """The path from the repo's root, or None when `key` is outside the repo. The root itself is ""."""
-    if key == place.root:
-        return ""
-    return key[len(place.root) + 1:] if key.startswith(place.root.rstrip("/") + "/") else None
+    """The path from the root of the nearest checkout that holds it, or None when `key` is outside every checkout.
+    A root itself is ""."""
+    for root in place.roots:  # the longest first, so a worktree inside the main checkout holds its own paths
+        if key == root:
+            return ""
+        if key.startswith(root.rstrip("/") + "/"):
+            return key[len(root.rstrip("/")) + 1:]
+    return None
 
 
 def names(key: str, glob: str, place: Place) -> bool:
@@ -134,11 +143,16 @@ def names(key: str, glob: str, place: Place) -> bool:
     return rel is not None and bool(glob_regex(glob).match(rel))
 
 
-def sample(glob: str, place: Place) -> str:
-    """One path the glob names, as a key: each wildcard stands for a plain name."""
-    g = slashes(glob) if is_absolute_glob(glob) else place.root.rstrip("/") + "/" + glob
-    g = re.sub(r"\{([^,}]*)[^}]*\}", r"\1", g.replace("**/", "").replace("**", "x"))
-    return norm(WILDCARD.sub("x", g), "/")
+def samples(glob: str, place: Place) -> list[str]:
+    """One path the glob names in each checkout (an absolute glob: one path), as keys: each wildcard stands for a
+    plain name."""
+    tops = [""] if is_absolute_glob(glob) else [root.rstrip("/") + "/" for root in place.roots]
+    out: list[str] = []
+    for top in tops:
+        g = top + (slashes(glob) if not top else glob)
+        g = re.sub(r"\{([^,}]*)[^}]*\}", r"\1", g.replace("**/", "").replace("**", "x"))
+        out.append(norm(WILDCARD.sub("x", g), "/"))
+    return out
 
 
 @functools.cache
@@ -148,15 +162,20 @@ def shell_pattern(key: str) -> re.Pattern[str]:
 
 
 def reaches(key: str, glob: str, place: Place, folders: bool) -> bool:
-    """A shell pattern that matches a path the glob names; with `folders`, a folder above one, or a pattern that
-    matches such a folder."""
-    one = sample(glob, place)
-    candidates = [one]
-    while folders and "/" in candidates[-1].rstrip("/"):
-        candidates.append(candidates[-1].rsplit("/", 1)[0])
-    if WILDCARD.search(key):
-        return any(shell_pattern(key).match(c) for c in candidates)
-    return folders and one.startswith(key.rstrip("/") + "/")
+    """A shell pattern that matches a path the glob names, in any checkout; with `folders`, a folder above one, or a
+    pattern that matches such a folder."""
+    pattern = WILDCARD.search(key)
+    if not pattern and not folders:
+        return False
+    for one in samples(glob, place):
+        candidates = [one]
+        while folders and "/" in candidates[-1].rstrip("/"):
+            candidates.append(candidates[-1].rsplit("/", 1)[0])
+        if pattern and any(shell_pattern(key).match(c) for c in candidates):
+            return True
+        if not pattern and one.startswith(key.rstrip("/") + "/"):
+            return True
+    return False
 
 
 def matches(word: str, globs: list[str], excepts: list[str], place: Place, folders: bool,

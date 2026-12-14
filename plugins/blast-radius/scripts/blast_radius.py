@@ -13,7 +13,9 @@ as JSON on stdin. It reads the repo's `.claude/blast-radius.json` and answers:
 The answer is JSON on stdout (`permissionDecision`), and its reason names the rule and gives its `why`.
 
 The repo: the nearest folder at or above the call's `cwd` that holds a `.git` entry (a worktree is a repo of its
-own); CLAUDE_PROJECT_DIR when there is none. A repo without the file is never touched.
+own); CLAUDE_PROJECT_DIR when there is none. A repo without the file is never touched. Its rules apply, and a
+relative glob in them covers every checkout of the repo: the call's own, the main checkout and each worktree
+(checkouts.py). Every relative path is read from the call's own folder: a `cd` inside the command isn't followed.
 
 A broken hook never breaks a session: input that isn't a tool call passes in silence, and a config that can't be
 read, a config of the wrong shape, or an error inside the hook lets the call through with one warning line on
@@ -33,6 +35,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from checkouts import checkouts
 from git_checks import BUILTINS, GitContext, parse_git
 from path_match import Place, matches, written_by
 from shell_calls import calls, program, scripts_run
@@ -157,11 +160,12 @@ def tool_input(data: dict[str, Any]) -> dict[str, Any]:
     return ti if isinstance(ti, dict) else {}
 
 
-def read_call(data: dict[str, Any], root: str, default_branch: str | None) -> Call:
+def read_call(data: dict[str, Any], root: str, default_branch: str | None, roots: list[str]) -> Call:
+    """What the call touches. `roots`: every checkout of the repo, which a relative glob covers."""
     tool = str(data.get("tool_name") or "")
     ti = tool_input(data)
     cwd = str(data.get("cwd") or root)
-    call = Call([], [], [], [], Place.of(root, cwd), GitContext(cwd, default_branch))
+    call = Call([], [], [], [], Place.of(roots, cwd), GitContext(cwd, default_branch))
     path = str(ti.get("file_path") or ti.get("notebook_path") or "")
     call.literal = tool in WRITE_TOOLS or tool == "Read"
     if path and tool in WRITE_TOOLS:
@@ -240,13 +244,15 @@ def kitchen_caller(data: dict[str, Any]) -> str:
     return agent if agent.lower().removeprefix("kitchen:") in KITCHEN_AGENTS else ""
 
 
-def decide(data: dict[str, Any], raw_config: object, root: str) -> Answer:
+def decide(data: dict[str, Any], raw_config: object, root: str, roots: list[str] | None = None) -> Answer:
+    """The answer for one call, with the rules of the repo at `root`. `roots`: every checkout of the repo, which a
+    relative glob covers (found from `root` on disk when not given; a root that isn't on disk has only itself)."""
     try:
         rules, default_branch, problems = parse_config(raw_config)
     except ValueError as e:
         return Answer(warnings=[f"{CONFIG} is of the wrong shape ({e}); nothing was checked"])
     answer = Answer(warnings=[f"{CONFIG}: {p}" for p in problems])
-    call = read_call(data, root, default_branch)
+    call = read_call(data, root, default_branch, [root, *roots] if roots is not None else checkouts(root))
     caller = kitchen_caller(data)
     hits = [(r, what) for r in rules if (r.size != "kitchen" or caller) and (what := HITS[r.kind](r, call))]
     hits.sort(key=lambda h: SIZES.index(h[0].size))

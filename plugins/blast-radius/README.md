@@ -108,9 +108,11 @@ The way a shell runs it, not as text (`scripts/shell_words.py`, `scripts/shell_c
   `<# note #> git push -f` is a force push. In PowerShell an assignment in front of a command is dropped, as
   `VAR=value` is in bash: `$r = git push -f` is a force push, and so are `[string]$r =`, `$env:X +=`, `$a.b =`,
   `$a[0] =` and `$a, $b =` in front of it, while a quoted value, `$m = 'git push -f'`, is text.
-- **Paths.** A path in a command is from the call's folder; a relative glob is from the repo's root, and a path
-  outside the repo matches only an absolute glob (`D:/**`). `D:/x`, `d:\x` and Git Bash's `/d/x` are one path. Paths
-  compare without case, as Windows does. A file tool's path is read as it is, so a route file such as
+- **Paths.** A path in a command is from the call's folder, even after a `cd` in the same command (What it does not
+  catch). A relative glob is from the root of the checkout that holds the path (Which repo's rules apply, below), and
+  a path outside every checkout of the repo matches only an absolute glob (`D:/**`). `D:/x`, `d:\x` and Git Bash's
+  `/d/x` are one path; Git Bash's `/tmp/x` is read as written (below). Paths compare without case, as Windows does. A
+  file tool's path is read as it is, so a route file such as
   `app/routes/$id.tsx` matches `app/routes/**`; in a shell command, a word with `$` or a backtick may be a variable,
   and is skipped, quoted or not: in `echo x > 'app/routes/$id.tsx'` the `$` is plain text to bash, but the hook
   doesn't keep which quotes a word had, so that write is not seen (below).
@@ -178,8 +180,29 @@ folder, found by walking up with no git call. A worktree is a repo of its own, s
 worktree (as `stop-check` does it, `plugins/stop-check/scripts/stop_check.py`). When `cwd` is in no repo, the rules
 of `CLAUDE_PROJECT_DIR`.
 
-The hole this leaves: a session whose shell has `cd`'d into another repo gets that repo's rules, or none when it has
-no rules file.
+**A relative rule covers every checkout of the repo** (since 0.2.0, `scripts/checkouts.py`): the call's own, the
+repo's main checkout and each of its worktrees. The rules stay the call's own (the file above); what grows is where a
+relative glob reaches. The checkouts are found on disk from the `.git` file or folder, with no git call: a worktree's
+`.git` is a file, `gitdir: <main>/.git/worktrees/<name>`, and each `<main>/.git/worktrees/<name>/gitdir` names a
+worktree's `.git`. Only a gitdir under a folder named `worktrees` counts, so a submodule's `.git` file leads nowhere;
+a bare repo's worktrees count. A path belongs to the nearest checkout that holds it (the longest root), and the glob
+is matched from that checkout's root. So:
+
+- from a worktree, an Edit of the main checkout's `.claude/blast-radius.json` by its full path meets the rule on
+  `.claude/blast-radius.json`, and so does a shell write to it by its full path;
+- from the main checkout, a write to `.claude/worktrees/x/.claude/blast-radius.json` does too: that path belongs to
+  the worktree `x`, so it is matched from `x`'s root, and a glob on the main checkout's own `.claude/worktrees/*/...`
+  doesn't reach into `x`;
+- deleting a folder counts in every checkout: `rm -rf .claude/worktrees/x` deletes `x`'s protected paths;
+- a path outside every checkout meets only the absolute rules (`D:/**`).
+
+A relative path in a command is still read from the call's own folder (no `cd` is followed: What it does not catch),
+so another checkout is reached by its full path. Anything that can't be read (`gitdir: elsewhere`, a missing folder,
+an entry whose worktree is gone) is skipped in silence, and a root that isn't on disk has only itself.
+
+The holes this leaves: a session whose shell has `cd`'d into another repo gets that repo's rules, or none when it has
+no rules file. The relative rules don't cover another clone of the repo (not a worktree: a repo of its own), nor a
+checkout the others don't find (`--separate-git-dir`, below).
 
 ## What was measured
 
@@ -236,7 +259,22 @@ read, and no list of holes can be complete: the ones below are examples of that,
 mistakes, not against an agent set on getting around it.
 
 - **`cd` inside a command.** `cd sub && git push` reads the current branch, and `cd sub && rm x` reads the path, from
-  the call's own folder. (The Bash tool's folder does follow a `cd` between calls: the hook is given it.)
+  the call's own folder. (The Bash tool's folder does follow a `cd` between calls: the hook is given it.) So a short
+  path after a `cd` into a stand-in repo is read in the call's own checkout: `cd "$S" && cat > .claude/settings.json`
+  is answered as a write to the repo's own `.claude/settings.json`. Build a stand-in repo by full path (`cat >
+  "$S/.claude/settings.json"`) or from Python, not with `cd <stand-in>` and a short path.
+- **Git Bash's `/tmp`.** Git Bash maps `/tmp` to the Windows temp folder, and the hook reads a `/tmp/...` path as
+  written, so a repo under the temp folder isn't matched by its `/tmp` spelling: `rm -rf /tmp/<repo>/.claude` isn't
+  read as that repo's `.claude`.
+- **A `<<\EOF` heredoc.** The reader keeps the backslash in the delimiter, so the heredoc never ends and the rest of
+  the command is read as its body: a later command isn't seen. With `cat <<\EOF`, a line, `EOF`, and then
+  `git push -f` on the next line, the push isn't read (`<<'EOF'` and `<<"EOF"` are read).
+- **A main checkout made with `git init --separate-git-dir`** and its worktrees don't find each other: its `.git` is
+  a file that names no `worktrees` folder, and its git folder isn't named `.git`. So the main checkout's relative
+  rules don't reach its worktrees, nor theirs the main checkout (the worktrees still find one another).
+- **Links and short names.** A path through a symlink or a junction, or spelled with an 8.3 short name
+  (`C:/PROGRA~1`), is read as written, not where it leads: a junction to the main checkout's `.claude` folder
+  doesn't reach its rules file.
 - **What the hook can't read:** variables and substitutions used as a path or a branch (`rm "$f"`,
   `git push origin "$b"`), and any shell word with a `$` or a backtick in it, even a single-quoted one where bash
   reads it as plain text (`'app/routes/$id.tsx'`); `eval` or `Invoke-Expression` of a variable;
@@ -276,13 +314,15 @@ mistakes, not against an agent set on getting around it.
 ## Tests
 
 From the toolkit root: `python -m pytest -q -p no:cacheprovider plugins/blast-radius/tests`. The many spellings run in
-the same process through the hook's decision; the sizes, the answer's shape, which repo's rules apply, and every way
-it fails open run the hook as Claude Code does, with JSON on stdin. A bare push reads its branch from a stand-in git
-repo in pytest's temp folder. No test starts `claude` or touches the network.
+the same process through the hook's decision; the sizes, the answer's shape, which repo's rules apply, the checkouts
+a relative rule covers, and every way it fails open run the hook as Claude Code does, with JSON on stdin. A bare push
+reads its branch from a stand-in git repo in pytest's temp folder, and the checkouts are a stand-in repo there with
+real `git worktree add` worktrees. No test starts `claude` or touches the network.
 
 | File | What it tests |
 |---|---|
 | `tests/test_shell_reading.py` | Splitting, quotes, comments, heredocs, substitutions, the shells inside a command, and the script a command runs |
 | `tests/test_git_builtins.py` | The six builtins: every spelling the order lists, and the false alarms it lists |
 | `tests/test_paths_runs_commands.py` | `paths` (the file tools, shell writes, the D: forms, PowerShell's parameters, `sed -i`, `except`), `runs` and `commands` |
+| `tests/test_checkouts.py` | Every checkout of the repo: finding them from any of them with no git call (relative gitdirs, a bare repo, what can't be read, a stale entry, a root not on disk), a relative rule across them from a worktree and from the main checkout (with prompts off too), the nearest checkout, deleting a folder, a path outside all of them |
 | `tests/test_hook.py` | The three sizes for a kitchen caller and anyone else, in each permission mode (an `ask` rule refused with prompts off), which repo's rules apply, and failing open |
