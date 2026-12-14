@@ -14,6 +14,9 @@ You work in **your own git worktree**: a fresh copy of the repo, made for you fr
 - Check where you are first: `pwd` and `git rev-parse --show-toplevel`.
 - Stay in this folder. Never `cd` to the main checkout or into another worktree, and never write outside this
   folder except to the system temp folder.
+- Build a stand-in repo in the system temp folder by full path (`cat > "$T/.claude/settings.json"`) or from Python,
+  never with `cd "$T"` and a short path: the blast-radius hook reads a short path from your own folder and refuses it
+  as this repo's file.
 
 ## Steps
 
