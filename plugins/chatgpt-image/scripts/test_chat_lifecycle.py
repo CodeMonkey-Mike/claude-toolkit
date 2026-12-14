@@ -37,7 +37,7 @@ T = "lifecycle-test-broll"          # contains "broll" -> "b-roll: " prefix
 PASS = FAIL = 0
 
 
-def check(name, cond, detail=""):
+def check(name, cond, detail: object = ""):
     global PASS, FAIL
     print(f"  {'PASS' if cond else 'FAIL'}  {name}{(' — ' + str(detail)) if detail else ''}")
     if cond:
