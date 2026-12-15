@@ -10,6 +10,10 @@ import argparse
 import sys
 import tempfile
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from transcribe import Segment
 
 
 SCRIPT_DIR = Path(__file__).parent.resolve()
@@ -104,10 +108,10 @@ def main() -> int:
         end_seconds=end_sec,
     )
 
-    transcript_segments: list[dict] = []
+    transcript_segments: list[Segment] = []
     transcript_text: str | None = None
     transcript_source: str | None = None
-    if dl.get("subtitle_path"):
+    if dl["subtitle_path"]:
         try:
             all_segments = parse_vtt(dl["subtitle_path"])
             transcript_segments = filter_range(all_segments, start_sec, end_sec) if focused else all_segments
@@ -150,9 +154,9 @@ def main() -> int:
     print()
     print(f"- **Source:** {args.source}")
     if info.get("title"):
-        print(f"- **Title:** {info['title']}")
+        print(f"- **Title:** {info.get('title')}")
     if info.get("uploader"):
-        print(f"- **Uploader:** {info['uploader']}")
+        print(f"- **Uploader:** {info.get('uploader')}")
     print(f"- **Duration:** {format_time(full_duration)} ({full_duration:.1f}s)")
     if focused:
         print(
