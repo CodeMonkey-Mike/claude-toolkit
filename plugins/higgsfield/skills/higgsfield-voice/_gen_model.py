@@ -12,14 +12,20 @@ Each result is taken from `higgsfield generate list --json` (the CLI lists Text-
 their mp3 URLs): after each Generate it waits for a NEW completed job id, downloads that mp3 into
 <outDir>, and records it in <outDir>/_manifest.json.
 """
+from __future__ import annotations
+
 import json
 import re
 import subprocess
 import sys
 import urllib.request
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from _cdp import IS_VIS, OPEN_MODEL_SELECTOR_JS, click_generate, connect, run
+
+if TYPE_CHECKING:  # types only: nothing here runs, so importing this module stays as it was
+    from typing import Any
 
 TTS_RE = re.compile(r"speech|audio|tts|voice", re.IGNORECASE)  # TTS V2, Seed Audio 1.0, ElevenLabs vN
 MODEL_SHOWN_JS = """([m, v]) => { const isVis = eval(v);
@@ -34,7 +40,7 @@ TYPED_JS = """() => ({ script: (document.querySelector('[contenteditable="true"]
   details: (document.querySelector('textarea')||{}).value })"""
 
 
-def list_tts():
+def list_tts() -> list[dict[str, Any]] | None:
     """The account's TTS jobs, newest first, from the higgsfield CLI. None when the CLI call fails."""
     try:
         out = subprocess.run("higgsfield generate list --json", shell=True, capture_output=True, check=True).stdout
@@ -46,14 +52,14 @@ def list_tts():
         return None
 
 
-def download(url, dest):
+def download(url: str, dest: str | Path) -> None:
     """Save the take's mp3. The JS version shelled out to `curl -s -o`; same request, no shell."""
     req = urllib.request.Request(url, headers={"User-Agent": "curl/8.0"})
     with urllib.request.urlopen(req, timeout=120) as res:
         Path(dest).write_bytes(res.read())
 
 
-def main():
+def main() -> None:
     if len(sys.argv) < 4:
         print('usage: python _gen_model.py "<model name>" <chunks.json> <outDir> ["voice details"]', file=sys.stderr)
         sys.exit(1)
@@ -63,7 +69,7 @@ def main():
     out_dir.mkdir(parents=True, exist_ok=True)
     manifest = []
 
-    def save():
+    def save() -> None:
         (out_dir / "_manifest.json").write_text(json.dumps(manifest, indent=1, ensure_ascii=False), encoding="utf-8")
 
     with connect() as (_browser, _ctx, page):

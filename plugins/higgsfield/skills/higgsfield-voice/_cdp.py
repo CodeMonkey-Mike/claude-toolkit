@@ -12,19 +12,37 @@ Every script in this folder attaches to the ALREADY RUNNING hfbot-profile Chrome
 
 Leaving the `with` block only DISCONNECTS from Chrome; the window and its tabs stay open.
 """
+from __future__ import annotations
+
+import io
 import os
 import sys
 import tempfile
 from contextlib import contextmanager
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from playwright.sync_api import sync_playwright
+
+if TYPE_CHECKING:  # types only: nothing here runs, so importing this module stays as it was
+    import re
+    from collections.abc import Callable, Collection, Container, Generator, Hashable, Iterable
+    from typing import TypedDict, TypeVar, Unpack
+
+    from playwright.sync_api import Browser, BrowserContext, Page, Response
+
+    T = TypeVar("T", bound=Hashable)
+
+    class ShotOptions(TypedDict, total=False):
+        """The page.screenshot options a caller passes through shot(): today only full_page. Add one, with
+        Playwright's own type, when a caller needs it."""
+        full_page: bool
 
 # Where the probes' screenshots go: HF_SHOTS_DIR, else <temp>/higgsfield-voice/shots. Never a project folder: this
 # skill moved from social-media (whose video-creation/cache/ held them) into the claude-toolkit repo on 2026-12-09.
 SHOTS_DIR = Path(os.environ.get("HF_SHOTS_DIR") or Path(tempfile.gettempdir()) / "higgsfield-voice" / "shots")
 
-if hasattr(sys.stdout, "reconfigure"):
+if isinstance(sys.stdout, io.TextIOWrapper) and isinstance(sys.stderr, io.TextIOWrapper):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
@@ -70,7 +88,7 @@ DOM_AUDIO_JS = "() => [...document.querySelectorAll('audio,source')].map(a => a.
 
 
 @contextmanager
-def connect():
+def connect() -> Generator[tuple[Browser, BrowserContext, Page]]:
     """Attach to the CDP Chrome. Yields (browser, ctx, page): the first tab that is not a chrome:// page."""
     with sync_playwright() as p:
         browser = p.chromium.connect_over_cdp(CDP)
@@ -83,34 +101,34 @@ def connect():
             browser.close()  # a CDP attach: this disconnects, it does not close Chrome
 
 
-def shot_path(name):
+def shot_path(name: str) -> Path:
     """SHOTS_DIR/<name>, with the folder created."""
     SHOTS_DIR.mkdir(parents=True, exist_ok=True)
     return SHOTS_DIR / name
 
 
-def shot(page, name, **kw):
+def shot(page: Page, name: str, **kw: Unpack[ShotOptions]) -> Path:
     """Screenshot into SHOTS_DIR/<name>."""
     path = shot_path(name)
     page.screenshot(path=str(path), **kw)
     return path
 
 
-def uniq(items):
+def uniq(items: Iterable[T]) -> list[T]:
     """De-duplicate, keeping first-seen order."""
     return list(dict.fromkeys(items))
 
 
-def click_generate(page, min_height=20):
+def click_generate(page: Page, min_height: int = 20) -> bool:
     return page.evaluate(CLICK_GENERATE_JS, min_height)
 
 
-def watch_mp3s(page, pattern):
+def watch_mp3s(page: Page, pattern: re.Pattern[str]) -> dict[str, bool]:
     """Record every response URL matching `pattern` (a compiled regex), in arrival order. Returns the
     dict it fills (keys = URLs), so a caller can snapshot it and later ask what is new."""
-    seen = {}
+    seen: dict[str, bool] = {}
 
-    def on_response(resp):
+    def on_response(resp: Response) -> None:
         u = resp.url
         if pattern.search(u):
             seen.setdefault(u, True)
@@ -119,11 +137,12 @@ def watch_mp3s(page, pattern):
     return seen
 
 
-def _first_new(seen, before):
+def _first_new(seen: Iterable[str], before: Container[str]) -> str | None:
     return next((u for u in seen if u not in before), None)
 
 
-def wait_for_new_mp3(page, seen, before, seconds, dom_before=None, log_every=0):
+def wait_for_new_mp3(page: Page, seen: Collection[str], before: Container[str], seconds: int,
+                     dom_before: Container[str] | None = None, log_every: int = 0) -> str | None:
     """After GENERATE was clicked: wait up to `seconds` for the new take's mp3 URL.
 
     Three ways it can show up, tried every second: (1) a new mp3 response on the network; (2) with
@@ -159,7 +178,7 @@ def wait_for_new_mp3(page, seen, before, seconds, dom_before=None, log_every=0):
     return None
 
 
-def run(main):
+def run(main: Callable[[], object]) -> None:
     """Run a script's main(); any error prints `ERR <message>` and exits 1 (the JS scripts' contract)."""
     try:
         main()
