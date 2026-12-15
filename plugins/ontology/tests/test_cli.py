@@ -1,0 +1,63 @@
+"""Tests for ontology.py as a command: where --root may go, the exit codes, UTF-8 output on a console that defaults
+to cp1252, and a broken file reported without a traceback.
+
+Run:  python -m pytest -q -p no:cacheprovider plugins/ontology/tests
+"""
+from __future__ import annotations
+
+from pathlib import Path
+
+from ontology_testkit import edit, run
+
+
+def test_root_goes_before_or_after_the_command(site: Path) -> None:
+    before = run("--root", str(site), "impact", "wallet")
+    after = run("impact", "wallet", "--root", str(site))
+    assert (before.returncode, after.returncode) == (0, 0)
+    assert before.stdout == after.stdout
+    assert "depends on it, directly or through a chain: checkout, payment" in before.stdout
+
+
+def test_from_the_repo_root_no_root_is_needed(site: Path) -> None:
+    done = run("check", cwd=site)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert done.stdout.splitlines()[-1] == "ONTOLOGY OK: 0 failures, 0 warnings"
+
+
+def test_no_ontology_yaml_is_skipped(tmp_path: Path) -> None:
+    done = run("check", "--root", str(tmp_path))
+    assert (done.returncode, done.stdout, done.stderr) == (0, "ONTOLOGY SKIPPED: no ontology.yaml here\n", "")
+
+
+def test_a_failed_check_exits_1(site: Path) -> None:
+    edit(site, "    meaning: One transfer of money for an order.\n", "")
+    done = run("check", "--root", str(site))
+    assert done.returncode == 1
+    assert "FAIL  term 'payment' has no meaning: give it one under meaning" in done.stdout.splitlines()
+
+
+def test_output_is_utf8_on_a_cp1252_console(site: Path) -> None:
+    """A Windows pipe defaults to cp1252, which has no check mark: without UTF-8 the print would crash."""
+    edit(site, "    names: [account, profile]\n", "    names: [account, \"✓ verified\", 账户]\n")
+    done = run("query", "SELECT ?n WHERE { :account rdfs:label ?n } ORDER BY ?n", "--root", str(site))
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.splitlines() == ["?n", "account", "✓ verified", "账户", "(3 rows)"]
+
+
+def test_a_broken_file_is_plain_lines_never_a_traceback(site: Path) -> None:
+    (site / "ontology.yaml").write_text("base: https://example.org/x#\nterms: [\n", encoding="utf-8")
+    for args in (("check",), ("build",), ("impact", "wallet")):
+        done = run(*args, "--root", str(site))
+        assert done.returncode == 1
+        assert "not valid YAML: line 3" in done.stdout + done.stderr
+        assert "Traceback" not in done.stdout + done.stderr
+
+
+def test_a_root_that_is_no_folder(tmp_path: Path) -> None:
+    done = run("check", "--root", str(tmp_path / "missing"))
+    assert done.returncode == 1
+    assert done.stderr == f"ontology: --root {tmp_path / 'missing'} is not a folder\n"
+
+
+def test_a_command_line_argparse_refuses_exits_2() -> None:
+    assert run("no-such-command").returncode == 2

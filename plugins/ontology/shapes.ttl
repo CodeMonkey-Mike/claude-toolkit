@@ -1,0 +1,130 @@
+# The ontology plugin's SHACL shapes (roadmap K23): what `ontology.py check` asks of the graph built from a repo's
+# ontology.yaml, before any reasoning. pySHACL reads this file; each sh:message is what the check prints after the
+# term's id, with the repo's IRIs shortened to their ids.
+#
+# A repo names its own relations, so no shape here can list them. The SHACL-SPARQL constraints below find them in the
+# data instead: a link is a triple from a term whose property the data declares an owl:ObjectProperty. A property
+# outside the standard namespaces and the plugin's own (rdf, rdfs, owl, prov, onto) that isn't one is a relation the
+# file never defined. The loader keeps the repo's base apart from all of those namespaces, so the prov: properties
+# (wasDerivedFrom, wasAttributedTo and the times) are never read as links.
+
+@prefix sh:    <http://www.w3.org/ns/shacl#> .
+@prefix rdf:   <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs:  <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix owl:   <http://www.w3.org/2002/07/owl#> .
+@prefix prov:  <http://www.w3.org/ns/prov#> .
+@prefix xsd:   <http://www.w3.org/2001/XMLSchema#> .
+@prefix onto:  <https://github.com/CodeMonkey-Mike/claude-toolkit/plugins/ontology/vocab#> .
+@prefix shape: <https://github.com/CodeMonkey-Mike/claude-toolkit/plugins/ontology/shapes#> .
+
+shape:prefixes
+    sh:declare [ sh:prefix "rdf" ;  sh:namespace "http://www.w3.org/1999/02/22-rdf-syntax-ns#"^^xsd:anyURI ] ,
+               [ sh:prefix "rdfs" ; sh:namespace "http://www.w3.org/2000/01/rdf-schema#"^^xsd:anyURI ] ,
+               [ sh:prefix "owl" ;  sh:namespace "http://www.w3.org/2002/07/owl#"^^xsd:anyURI ] ,
+               [ sh:prefix "prov" ; sh:namespace "http://www.w3.org/ns/prov#"^^xsd:anyURI ] ,
+               [ sh:prefix "onto" ; sh:namespace "https://github.com/CodeMonkey-Mike/claude-toolkit/plugins/ontology/vocab#"^^xsd:anyURI ] .
+
+# Every term: a kind the file defines, a meaning, a source, dates that are dates, and links that point at terms.
+shape:TermShape
+    a sh:NodeShape ;
+    sh:targetClass onto:Term ;
+    sh:property [
+        sh:path rdfs:comment ;
+        sh:minCount 1 ;
+        sh:message "has no meaning: give it one under meaning" ;
+    ] ;
+    sh:property [
+        sh:path prov:wasDerivedFrom ;
+        sh:minCount 1 ;
+        sh:message "has no source: say where its meaning comes from, under source" ;
+    ] ;
+    sh:property [
+        sh:path prov:generatedAtTime ;
+        sh:datatype xsd:dateTime ;
+        sh:message "certified.on '{?value}' is not a date: write it as 2026-12-15" ;
+    ] ;
+    sh:property [
+        sh:path prov:invalidatedAtTime ;
+        sh:datatype xsd:dateTime ;
+        sh:message "retired '{?value}' is not a date: write it as 2026-12-15" ;
+    ] ;
+    sh:property [
+        sh:path rdf:type ;
+        sh:qualifiedValueShape [ sh:not [ sh:hasValue onto:Term ] ] ;
+        sh:qualifiedMinCount 1 ;
+        sh:message "has no kind: give it one of the kinds the file defines" ;
+    ] ;
+    sh:property [
+        sh:path rdf:type ;
+        sh:or ( [ sh:hasValue onto:Term ] [ sh:class rdfs:Class ] ) ;
+        sh:message "has the kind {?value}, which the file doesn't define under kinds" ;
+    ] ;
+    sh:sparql [
+        sh:prefixes shape:prefixes ;
+        sh:message "links with {?path}, which is not a relation the file defines" ;
+        sh:select """
+            SELECT $this ?path ?value WHERE {
+                $this ?path ?value .
+                FILTER NOT EXISTS { ?path rdf:type owl:ObjectProperty }
+                FILTER (!STRSTARTS(STR(?path), STR(rdf:)) && !STRSTARTS(STR(?path), STR(rdfs:))
+                        && !STRSTARTS(STR(?path), STR(owl:)) && !STRSTARTS(STR(?path), STR(prov:))
+                        && !STRSTARTS(STR(?path), STR(onto:)))
+            }""" ;
+    ] ;
+    sh:sparql [
+        sh:prefixes shape:prefixes ;
+        sh:message "has a {?path} link with no target" ;
+        sh:select """
+            SELECT $this ?path WHERE {
+                ?path rdf:type owl:ObjectProperty .
+                $this ?path ?value .
+                FILTER (isBlank(?value))
+            }""" ;
+    ] ;
+    sh:sparql [
+        sh:prefixes shape:prefixes ;
+        sh:message "links with {?path} to {?value}, which is not a term the file defines" ;
+        sh:select """
+            SELECT $this ?path ?value WHERE {
+                ?path rdf:type owl:ObjectProperty .
+                $this ?path ?value .
+                FILTER (isIRI(?value))
+                FILTER NOT EXISTS { ?value rdf:type onto:Term }
+            }""" ;
+    ] .
+
+# A certification has both a name and a date.
+shape:CertifiedByShape
+    a sh:NodeShape ;
+    sh:targetSubjectsOf prov:wasAttributedTo ;
+    sh:property [
+        sh:path prov:generatedAtTime ;
+        sh:minCount 1 ;
+        sh:message "is certified with no date: give certified.on" ;
+    ] .
+
+shape:CertifiedOnShape
+    a sh:NodeShape ;
+    sh:targetSubjectsOf prov:generatedAtTime ;
+    sh:property [
+        sh:path prov:wasAttributedTo ;
+        sh:minCount 1 ;
+        sh:message "is certified with no name: give certified.by" ;
+    ] .
+
+# A link from a live term to a retired one is allowed, but worth a look.
+shape:RetiredLinkShape
+    a sh:NodeShape ;
+    sh:targetClass onto:Term ;
+    sh:severity sh:Warning ;
+    sh:sparql [
+        sh:prefixes shape:prefixes ;
+        sh:message "links with {?path} to {?value}, which was retired on {?when}" ;
+        sh:select """
+            SELECT $this ?path ?value ?when WHERE {
+                ?path rdf:type owl:ObjectProperty .
+                $this ?path ?value .
+                ?value prov:invalidatedAtTime ?when .
+                FILTER NOT EXISTS { $this prov:invalidatedAtTime ?retired }
+            }""" ;
+    ] .
