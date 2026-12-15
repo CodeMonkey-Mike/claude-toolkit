@@ -80,8 +80,8 @@ def new_throwaway_chat(page: Page) -> str | None:
     return cid(page.url)
 
 
-def api_get(page: Page, chat_id: str) -> chat_delete.ChatStatus:
-    return chat_delete._api_get_chat(page, chat_id)
+def api_get(page: Page, chat_id: str | None) -> chat_delete.ChatStatus:
+    return chat_delete._api_get_chat(page, chat_id or "null")  # None reached the JS as null: '/conversation/' + null
 
 
 def api_hide(page: Page, chat_id: str) -> int:
@@ -102,7 +102,8 @@ def main() -> None:
     check("gate accepts social", bool(pool.TITLE_GATE_RE.match("social: yt-posts")))
     check("gate rejects auto-title", not pool.TITLE_GATE_RE.match("Tug-of-War Scene"))
     check("gate rejects mid-string", not pool.TITLE_GATE_RE.match("my social chat"))
-    pool.register_new_chat("pure-a", "https://chatgpt.com/c/aaaa1111", title="social: pure-a", reg_path=reg)
+    pool.register_new_chat("pure-a", "https://chatgpt.com/c/aaaa1111", title="social: pure-a",
+                           reg_path=reg)
     check("count_for_url starts at 0", pool.count_for_url("https://chatgpt.com/c/aaaa1111", reg) == 0)
     check("retire_url moves it to retired",
           pool.retire_url("https://chatgpt.com/c/aaaa1111", "t", reg)
@@ -129,7 +130,8 @@ def main() -> None:
     check("probe created a /c/ chat", bool(f_id), f_id)
     end = pool.load(reg)
     check("probe run journaled", any(r["purpose"] == "probe-lifecycle" and r["ended"] for r in end.get("runs", [])))
-    check("probe chat not left active/retired", not any(cid(x["url"]) == f_id for x in end["chats"] + end["retired"]))
+    check("probe chat not left active/retired",
+          not any(cid(x["url"]) == f_id for x in end["chats"] + end["retired"]))
 
     from playwright.sync_api import sync_playwright
     with sync_playwright() as p:
@@ -147,9 +149,7 @@ def main() -> None:
             r = pool.confirm_and_register(page, T, "test-batch", reg)
             check("confirm_and_register returned a url", bool(r and r.get("url")), r and r.get("url"))
             if r:
-                r_cid = cid(r["url"])  # confirm_and_register returns https://chatgpt.com/c/<the confirmed id>
-                assert r_cid is not None
-                live = api_get(page, r_cid)
+                live = api_get(page, cid(r["url"]))
                 check("registered id resolves via API", live.get("status") == 200, live.get("status"))
                 check("live title is the gated title", live.get("title") == f"b-roll: {T}", live.get("title"))
                 check("registry entry recorded with title + batch",
