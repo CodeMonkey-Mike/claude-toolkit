@@ -31,7 +31,10 @@
 # ⚠ Callers that can overlap another ChatGPT run MUST hold the `chatgpt` stage lock,
 #   exactly as for gen_images.py / gen_batch.py.
 
+from __future__ import annotations
+
 import argparse
+import io
 import re
 import sys
 from pathlib import Path
@@ -40,11 +43,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import gen_images  # noqa: E402
 from gen_batch import BatchGenerator  # noqa: E402
 
-sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+if isinstance(sys.stdout, io.TextIOWrapper) and isinstance(sys.stderr, io.TextIOWrapper):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
 
-def read_prompt(args, ap) -> str:
+def read_prompt(args: argparse.Namespace, ap: argparse.ArgumentParser) -> str:
     """--prompt, or the trimmed contents of --prompt-file (exactly one is required)."""
     if bool(args.prompt) == bool(args.prompt_file):
         ap.error("give exactly one of --prompt / --prompt-file")
@@ -56,14 +60,14 @@ def read_prompt(args, ap) -> str:
     return f.read_text(encoding="utf-8-sig").strip()
 
 
-def check_refs(refs, ap):
+def check_refs(refs: list[str] | None, ap: argparse.ArgumentParser) -> list[str]:
     for r in refs or []:
         if not Path(r).is_file():
             ap.error(f"reference image not found: {r}")
     return list(refs or [])
 
 
-def main():
+def main() -> None:
     ap = argparse.ArgumentParser(
         description="Generate ONE ChatGPT image into the project's post-image folder "
                     "(Python port of generate-image.js, on the gen_images stack).")

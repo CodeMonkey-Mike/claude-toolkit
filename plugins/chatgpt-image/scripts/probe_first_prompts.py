@@ -10,6 +10,7 @@
 # Needs the chatgpt profile free: do not run while an image run holds it.
 
 import argparse
+import io
 import json
 import sys
 from pathlib import Path
@@ -18,8 +19,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import chat_pool as pool  # noqa: E402
 import gen_images  # noqa: E402
 
-sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+if isinstance(sys.stdout, io.TextIOWrapper) and isinstance(sys.stderr, io.TextIOWrapper):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
 # Literal JS (page.evaluate body), session-token authed, like the other backend-API reads.
 _FIRST_PROMPTS_JS = r"""
@@ -43,7 +45,7 @@ async (cid) => {
 """
 
 
-def main():
+def main() -> None:
     ap = argparse.ArgumentParser(description="Print the first user prompts of each chat id (read-only).")
     ap.add_argument("--ids", required=True, help="text file, one chat id per line")
     ap.add_argument("--json", default=None, help="also write the results to this file")

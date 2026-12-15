@@ -25,6 +25,7 @@
 # ⚠ Callers that can overlap another ChatGPT run MUST hold the `chatgpt` stage lock.
 
 import argparse
+import io
 import re
 import sys
 from pathlib import Path
@@ -33,13 +34,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from gen_batch import BatchGenerator  # noqa: E402
 from generate_image import check_refs, read_prompt  # noqa: E402
 
-sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+if isinstance(sys.stdout, io.TextIOWrapper) and isinstance(sys.stderr, io.TextIOWrapper):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
 PREFIX = "asset"
 
 
-def main():
+def main() -> None:
     ap = argparse.ArgumentParser(
         description="Generate ONE ChatGPT image to any path "
                     "(Python port of generate-asset.js, on the gen_images stack).")

@@ -45,29 +45,38 @@
 #   (social-media: video-creation/shorts/_tooling/stage_lock.py) around the run,
 #   exactly as the remotion-shorts-build skill documents. The lock stays at the caller.
 
+from __future__ import annotations
+
 import argparse
+import io
 import json
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:  # types only: nothing here runs, so importing this module stays as it was
+    from chat_pool import RegPath
+    from gen_images import Item
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import gen_images  # noqa: E402
 from gen_images import Generator, goto_chat  # noqa: E402
 import project_folders  # noqa: E402
 
-sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+if isinstance(sys.stdout, io.TextIOWrapper) and isinstance(sys.stderr, io.TextIOWrapper):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
 
 def _slug_from_file(p: Path) -> str:
     return p.stem
 
 
-def normalize_items(raw, outdir: Path, prefix: str):
+def normalize_items(raw: list[Item], outdir: Path, prefix: str) -> list[Item]:
     """Fold both item schemas into the freshchat shape + an explicit absolute out
     path (`_out`), so the Generator's gates (skip-exists, ref rejection, sibling
     byte-dup) all run against the real destination."""
-    items = []
+    items: list[Item] = []
     shared = project_folders.folder("shared_assets") or Path.cwd()
     for i, it in enumerate(raw):
         if "file" in it:
@@ -91,8 +100,8 @@ class BatchGenerator(Generator):
     """gen_images.Generator with the two builder-facing deviations: per-item
     explicit out paths, and fresh-always / pinned-chat modes."""
 
-    def __init__(self, prefix, outdir, purpose=None, batch=None, fresh=False,
-                 chat_url=None, registry=None, fake=False):
+    def __init__(self, prefix: str, outdir: str | Path, purpose: str | None = None, batch: str | None = None,
+                 fresh: bool = False, chat_url: str | None = None, registry: RegPath = None, fake: bool = False) -> None:
         super().__init__(prefix, registry=registry, batch=batch, fake=fake,
                          outdir=outdir)
         if purpose:
@@ -100,13 +109,14 @@ class BatchGenerator(Generator):
         self.fresh_always = fresh
         self.chat_url = chat_url                 # pinned /c/ chat (no registration)
 
-    def out_path(self, item) -> Path:
+    def out_path(self, item: Item) -> Path:
         return Path(item["_out"])
 
-    def ensure_chat(self):
+    def ensure_chat(self) -> None:
         if self.chat_url:
             if self.navigated_url == self.chat_url:
                 return
+            assert self.page is not None  # set by run() before any chat is opened
             goto_chat(self.page, self.chat_url)
             self.navigated_url, self.pending_fresh = self.chat_url, False
             print(f"  pinned chat: {self.chat_url}")
@@ -121,7 +131,7 @@ class BatchGenerator(Generator):
         super().ensure_chat()                    # pool-managed (broll default)
 
 
-def main():
+def main() -> None:
     ap = argparse.ArgumentParser(
         description="Builder-facing ChatGPT batch image generator (canonical "
                     "Python port of gen-batch-freshchat.js + generate-broll-reload.js).")
