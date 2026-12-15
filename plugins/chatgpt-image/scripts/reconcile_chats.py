@@ -206,7 +206,7 @@ def run_reconcile(page: Page, reg_path: pool.RegPath = None, limit: int = 0, fix
         hit = live_by_id.get(cid)
         if hit is None:
             # not in the listing — confirm individually before calling it dead
-            got = chat_delete._api_get_chat(page, cid)
+            got = chat_delete.api_get_chat(page, cid)
             if got.get("status") == 404:
                 dead.append(c)
                 continue
@@ -267,7 +267,7 @@ def run_reconcile(page: Page, reg_path: pool.RegPath = None, limit: int = 0, fix
                 "note": "REVIEW ONLY. Unregistered chats our automation may have created. "
                         "Nothing here is deleted without Mike approving each URL "
                         "(delete_chats.py --approved-file).",
-                "scanned_at": pool._now_iso_z(),
+                "scanned_at": pool.now_iso_z(),
                 "rows": [{"n": i + 1, "created": c["created"][:10], "title": c["title"],
                           "id": c["id"], "url": f"https://chatgpt.com/c/{c['id']}",
                           "why": why} for i, (c, why) in enumerate(review)],

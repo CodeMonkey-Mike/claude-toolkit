@@ -147,7 +147,7 @@ def approved_deletes(page: Page, path: str, reg_path: pool.RegPath = None) -> tu
         url = f"https://chatgpt.com/c/{cid}"
         pre: chat_delete.ChatStatus
         try:
-            pre = chat_delete._api_get_chat(page, cid)
+            pre = chat_delete.api_get_chat(page, cid)
         except Exception as e:
             pre = {"status": 0, "note": str(e).splitlines()[0]}
         if pre.get("status") == 404:
@@ -161,7 +161,7 @@ def approved_deletes(page: Page, path: str, reg_path: pool.RegPath = None) -> tu
         title = pre.get("title") or ""
         if not pool.TITLE_GATE_RE.match(title):
             try:
-                r = page.evaluate(chat_delete._RENAME_JS, {"cid": cid, "title": gated})
+                r = page.evaluate(chat_delete.RENAME_JS, {"cid": cid, "title": gated})
             except Exception as e:
                 r = {"ok": False, "note": str(e).splitlines()[0]}
             if not (r and r.get("ok")):
@@ -169,7 +169,7 @@ def approved_deletes(page: Page, path: str, reg_path: pool.RegPath = None) -> tu
                 # "did not stick" under a 429 storm were all renamed). Re-read with backoff.
                 for wait in (3000, 6000, 10000):
                     page.wait_for_timeout(wait)
-                    back = chat_delete._api_get_chat(page, cid)
+                    back = chat_delete.api_get_chat(page, cid)
                     if back.get("status") == 200 and pool.TITLE_GATE_RE.match(back.get("title") or ""):
                         r = {"ok": True}
                         break
