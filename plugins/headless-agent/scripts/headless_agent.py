@@ -44,7 +44,7 @@ import re
 import shutil
 import time
 from pathlib import Path
-from typing import Callable, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Tuple
 
 # The CLI's message when the weekly Fable allowance is out (seen live 2026-09-14):
 #   "You've reached your Fable limit. Switch to another model, or manage usage credits at claude.ai/settings/usage..."
@@ -96,7 +96,7 @@ def one_line(prompt: str) -> str:
     return " ".join(x.strip() for x in prompt.splitlines() if x.strip())
 
 
-def headless_env() -> dict:
+def headless_env() -> Dict[str, str]:
     """os.environ for a headless agent: the two variables that stop a nested session cleared, UTF-8 for Python."""
     env = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUNBUFFERED": "1"}
     for k in ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT"):

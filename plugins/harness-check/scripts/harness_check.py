@@ -39,6 +39,8 @@ Prints one machine line: HARNESS-CHECK PASS|FAIL. Exit 0 on pass, 1 on fail, 2 o
 from __future__ import annotations
 
 import argparse
+import contextlib
+import io
 import json
 import re
 import subprocess
@@ -78,8 +80,8 @@ def find_root(start: Path) -> Path:
     return here
 
 
-def load_limits(root: Path) -> dict:
-    limits = dict(DEFAULTS)
+def load_limits(root: Path) -> dict[str, int | None]:
+    limits: dict[str, int | None] = dict(DEFAULTS)
     f = root / LIMITS_FILE
     if not f.is_file():
         return limits
@@ -152,7 +154,7 @@ def description_of(path: Path) -> str | None:
     return value or None
 
 
-def check_agent(path: Path, shown: str, limits: dict) -> list[str]:
+def check_agent(path: Path, shown: str, limits: dict[str, int | None]) -> list[str]:
     limit = limits["agent_description_max_chars"]
     if limit is None:
         return []
@@ -165,7 +167,7 @@ def check_agent(path: Path, shown: str, limits: dict) -> list[str]:
     return []
 
 
-def check_claude_md(path: Path, shown: str, limits: dict) -> list[str]:
+def check_claude_md(path: Path, shown: str, limits: dict[str, int | None]) -> list[str]:
     text = path.read_text(encoding="utf-8", errors="replace").replace("\r\n", "\n")
     problems = []
     max_chars, max_lines = limits["claude_md_max_chars"], limits["claude_md_max_lines"]
@@ -257,10 +259,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("paths", nargs="*", help="check only these files")
     args = ap.parse_args(argv)
     for stream in (sys.stdout, sys.stderr):
-        try:
-            stream.reconfigure(encoding="utf-8", errors="replace")
-        except (AttributeError, ValueError):
-            pass
+        if isinstance(stream, io.TextIOWrapper):
+            with contextlib.suppress(AttributeError, ValueError):
+                stream.reconfigure(encoding="utf-8", errors="replace")
     only = [Path(p) for p in args.paths] or None
     root = Path(args.root).resolve() if args.root else find_root(only[0] if only else Path.cwd())
     try:

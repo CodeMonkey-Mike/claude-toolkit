@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -36,18 +37,18 @@ sys.exit(1)
 # ── the two messages ─────────────────────────────────────────────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("text", [REAL_FABLE_MESSAGE, "weekly limit for Fable reached", "Fable usage limit reached"])
-def test_fable_pattern_matches_the_limit_message(text):
+def test_fable_pattern_matches_the_limit_message(text: str):
     assert ha.FABLE_LIMIT_RE.search(text)
 
 
 @pytest.mark.parametrize("text", ["coverage plan written", "rate limit on Envato, retrying",
                                   "Fable agent finished.\nNo limit was hit."])
-def test_fable_pattern_ignores_ordinary_output(text):
+def test_fable_pattern_ignores_ordinary_output(text: str):
     assert not ha.FABLE_LIMIT_RE.search(text)
 
 
 @pytest.mark.parametrize("text", [REAL_529_MESSAGE, '{"type": "overloaded_error"}', "got a 529 Overloaded back"])
-def test_overload_pattern_matches(text):
+def test_overload_pattern_matches(text: str):
     assert ha.API_OVERLOAD_RE.search(text)
 
 
@@ -60,14 +61,14 @@ def test_overload_pattern_ignores_other_errors():
 class Script:
     """A spawn_once that returns the given (rc, output) pairs in turn and records the model of every call."""
 
-    def __init__(self, *results):
+    def __init__(self, *results: tuple[int, str]):
         self.results, self.models, self.slept, self.said = list(results), [], [], []
 
-    def __call__(self, model):
+    def __call__(self, model: str | None) -> tuple[int, str]:
         self.models.append(model)
         return self.results.pop(0)
 
-    def run(self, **kw):
+    def run(self, **kw: float):
         return ha.run_with_fallbacks(self, agent="clip-strategist", say=self.said.append, sleep=self.slept.append, **kw)
 
 
@@ -131,29 +132,33 @@ def _exe(path: Path) -> Path:
     return path
 
 
-def test_the_cmd_shim_is_swapped_for_the_real_exe(tmp_path, monkeypatch):
+def _stub_which(monkeypatch: pytest.MonkeyPatch, which: Callable[[str], str | None]) -> None:
+    monkeypatch.setattr(ha.shutil, "which", which)
+
+
+def test_the_cmd_shim_is_swapped_for_the_real_exe(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     shim = _exe(tmp_path / "npm" / "claude.CMD")
     real = _exe(tmp_path / "npm" / "node_modules" / "@anthropic-ai" / "claude-code" / "bin" / "claude.exe")
-    monkeypatch.setattr(ha.shutil, "which", lambda name: str(shim))
+    _stub_which(monkeypatch, lambda name: str(shim))
     assert ha.claude_cmd() == [str(real)]
     assert not ha.needs_one_line(ha.claude_cmd())
 
 
-def test_the_shim_alone_runs_under_cmd_exe(tmp_path, monkeypatch):
+def test_the_shim_alone_runs_under_cmd_exe(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     shim = _exe(tmp_path / "npm" / "claude.cmd")
-    monkeypatch.setattr(ha.shutil, "which", lambda name: str(shim))
+    _stub_which(monkeypatch, lambda name: str(shim))
     assert ha.claude_cmd() == ["cmd.exe", "/c", str(shim)]
     assert ha.needs_one_line(ha.claude_cmd())
 
 
-def test_a_plain_program_on_path_is_used_as_it_is(monkeypatch):
-    monkeypatch.setattr(ha.shutil, "which", lambda name: "/usr/local/bin/claude")
+def test_a_plain_program_on_path_is_used_as_it_is(monkeypatch: pytest.MonkeyPatch):
+    _stub_which(monkeypatch, lambda name: "/usr/local/bin/claude")
     assert ha.claude_cmd() == ["/usr/local/bin/claude"]
 
 
 @pytest.mark.parametrize("where", ["npm", "local"])
-def test_not_on_path_falls_back_to_the_install_places(tmp_path, monkeypatch, where):
-    monkeypatch.setattr(ha.shutil, "which", lambda name: None)
+def test_not_on_path_falls_back_to_the_install_places(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, where: str):
+    _stub_which(monkeypatch, lambda name: None)
     monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))
     monkeypatch.setenv("APPDATA", str(tmp_path / "roaming"))
     exe = _exe(tmp_path / "roaming" / "npm" / "node_modules" / "@anthropic-ai" / "claude-code" / "bin" / "claude.exe"
@@ -162,8 +167,8 @@ def test_not_on_path_falls_back_to_the_install_places(tmp_path, monkeypatch, whe
     assert ha.claude_found()
 
 
-def test_nothing_found(tmp_path, monkeypatch):
-    monkeypatch.setattr(ha.shutil, "which", lambda name: None)
+def test_nothing_found(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    _stub_which(monkeypatch, lambda name: None)
     monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))
     monkeypatch.setenv("APPDATA", str(tmp_path / "roaming"))
     assert not ha.claude_found()
@@ -182,7 +187,7 @@ def test_one_line():
     assert ha.one_line("first line\n\n  second line  \n") == "first line second line"
 
 
-def test_headless_env_clears_the_nesting_guard(monkeypatch):
+def test_headless_env_clears_the_nesting_guard(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("CLAUDECODE", "1")
     monkeypatch.setenv("CLAUDE_CODE_ENTRYPOINT", "cli")
     env = ha.headless_env()
@@ -193,13 +198,13 @@ def test_headless_env_clears_the_nesting_guard(monkeypatch):
 
 # ── end to end, on a fake claude ─────────────────────────────────────────────────────────────────────────────────────
 
-def test_a_refused_fable_agent_reruns_on_opus_with_its_whole_prompt(tmp_path):
+def test_a_refused_fable_agent_reruns_on_opus_with_its_whole_prompt(tmp_path: Path):
     fake = tmp_path / "fake_claude.py"
     fake.write_text(FAKE_CLI, encoding="utf-8")
     base = [sys.executable, str(fake)]
     seen = []
 
-    def once(model):
+    def once(model: str | None):
         cmd = ha.agent_cmd(base, "coverage-strategist", "line one\nline two", model=model)
         p = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8",
                            errors="replace", env=ha.headless_env())
