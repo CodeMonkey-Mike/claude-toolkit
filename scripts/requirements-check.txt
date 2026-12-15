@@ -7,3 +7,9 @@ basedpyright==1.40.2
 # their imports fail in CI and not on this machine.
 playwright==1.58.0
 pillow==12.2.0
+# The ontology plugin (roadmap K23, Mike's OK 2026-12-15): PyYAML reads a repo's ontology.yaml; rdflib builds the
+# standard graph (RDF) and answers SPARQL; pySHACL checks it against its shapes; owlrl is the OWL reasoner.
+pyyaml==6.0.3
+rdflib==7.6.0
+pyshacl==0.40.2
+owlrl==7.6.2
