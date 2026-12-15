@@ -20,38 +20,45 @@
 # Usage: python test_chat_lifecycle.py   (needs the chatgpt profile; do NOT run
 #        while an image-gen stage holds the chatgpt stage lock)
 
+from __future__ import annotations
+import io
 import json
 import re
 import sys
 import tempfile
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import chat_pool as pool          # noqa: E402
 import chat_delete                # noqa: E402
 import reconcile_chats            # noqa: E402
 
-sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+if TYPE_CHECKING:  # types only: nothing here runs
+    from playwright.sync_api import Page
+
+if isinstance(sys.stdout, io.TextIOWrapper):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 T = "lifecycle-test-broll"          # contains "broll" -> "b-roll: " prefix
-PASS = FAIL = 0
+passed = failed = 0
 
 
-def check(name, cond, detail: object = ""):
-    global PASS, FAIL
+def check(name: str, cond: object, detail: object = "") -> None:
+    global passed, failed
     print(f"  {'PASS' if cond else 'FAIL'}  {name}{(' — ' + str(detail)) if detail else ''}")
     if cond:
-        PASS += 1
+        passed += 1
     else:
-        FAIL += 1
+        failed += 1
 
 
-def cid(url):
+def cid(url: str | None) -> str | None:
     m = re.search(r"/c/([a-z0-9-]+)", str(url or ""), re.IGNORECASE)
     return m.group(1) if m else None
 
 
-def new_throwaway_chat(page):
+def new_throwaway_chat(page: Page) -> str | None:
     page.goto("https://chatgpt.com/", wait_until="domcontentloaded", timeout=60000)
     box = page.locator("#prompt-textarea")
     box.wait_for(state="visible", timeout=30000)
@@ -73,16 +80,16 @@ def new_throwaway_chat(page):
     return cid(page.url)
 
 
-def api_get(page, chat_id):
+def api_get(page: Page, chat_id: str) -> chat_delete.ChatStatus:
     return chat_delete._api_get_chat(page, chat_id)
 
 
-def api_hide(page, chat_id):
+def api_hide(page: Page, chat_id: str) -> int:
     """Raw cleanup of our OWN un-renamed test chat (bypasses the gate on purpose)."""
     return page.evaluate(chat_delete._HIDE_JS, chat_id).get("status")
 
 
-def main():
+def main() -> None:
     reg = Path(tempfile.gettempdir()) / "chat-lifecycle-test-registry.json"
     reg.write_text(json.dumps({"cap": 25, "chats": [], "retired": []}), encoding="utf-8")
     print(f"temp registry: {reg}")
@@ -95,8 +102,7 @@ def main():
     check("gate accepts social", bool(pool.TITLE_GATE_RE.match("social: yt-posts")))
     check("gate rejects auto-title", not pool.TITLE_GATE_RE.match("Tug-of-War Scene"))
     check("gate rejects mid-string", not pool.TITLE_GATE_RE.match("my social chat"))
-    pool.register_new_chat("pure-a", "https://chatgpt.com/c/aaaa1111", title="social: pure-a",
-                           reg_path=reg)
+    pool.register_new_chat("pure-a", "https://chatgpt.com/c/aaaa1111", title="social: pure-a", reg_path=reg)
     check("count_for_url starts at 0", pool.count_for_url("https://chatgpt.com/c/aaaa1111", reg) == 0)
     check("retire_url moves it to retired",
           pool.retire_url("https://chatgpt.com/c/aaaa1111", "t", reg)
@@ -123,8 +129,7 @@ def main():
     check("probe created a /c/ chat", bool(f_id), f_id)
     end = pool.load(reg)
     check("probe run journaled", any(r["purpose"] == "probe-lifecycle" and r["ended"] for r in end.get("runs", [])))
-    check("probe chat not left active/retired",
-          not any(cid(x["url"]) == f_id for x in end["chats"] + end["retired"]))
+    check("probe chat not left active/retired", not any(cid(x["url"]) == f_id for x in end["chats"] + end["retired"]))
 
     from playwright.sync_api import sync_playwright
     with sync_playwright() as p:
@@ -142,7 +147,9 @@ def main():
             r = pool.confirm_and_register(page, T, "test-batch", reg)
             check("confirm_and_register returned a url", bool(r and r.get("url")), r and r.get("url"))
             if r:
-                live = api_get(page, cid(r["url"]))
+                r_cid = cid(r["url"])  # confirm_and_register returns https://chatgpt.com/c/<the confirmed id>
+                assert r_cid is not None
+                live = api_get(page, r_cid)
                 check("registered id resolves via API", live.get("status") == 200, live.get("status"))
                 check("live title is the gated title", live.get("title") == f"b-roll: {T}", live.get("title"))
                 check("registry entry recorded with title + batch",
@@ -221,8 +228,8 @@ def main():
         finally:
             browser.close()
 
-    print(f"\n{PASS} passed, {FAIL} failed")
-    sys.exit(1 if FAIL else 0)
+    print(f"\n{passed} passed, {failed} failed")
+    sys.exit(1 if failed else 0)
 
 
 if __name__ == "__main__":
