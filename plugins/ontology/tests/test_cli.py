@@ -53,6 +53,22 @@ def test_a_broken_file_is_plain_lines_never_a_traceback(site: Path) -> None:
         assert "Traceback" not in done.stdout + done.stderr
 
 
+def test_a_date_that_does_not_exist_is_never_a_traceback(site: Path) -> None:
+    """2026-02-29 and 2026-13-01 look like dates to YAML, and Python can't make either: check names the term, and
+    build, query and impact go on with the text."""
+    edit(site, "on: 2026-12-15}\n\n  - id: wallet", "on: 2026-02-29}\n\n  - id: wallet")
+    edit(site, "    retired: 2026-12-01\n", "    retired: 2026-13-01\n")
+    check = run("check", "--root", str(site))
+    assert check.returncode == 1, check.stderr
+    assert "FAIL  term 'account' certified.on '2026-02-29' is not a date: write it as 2026-12-15" in check.stdout
+    assert "FAIL  term 'old-cart' retired '2026-13-01' is not a date: write it as 2026-12-15" in check.stdout
+    query = run("query", "SELECT ?when WHERE { :old-cart prov:invalidatedAtTime ?when }", "--root", str(site))
+    assert (query.returncode, query.stdout.splitlines(), query.stderr) == (0, ["?when", "2026-13-01", "(1 row)"], "")
+    for args in (("build",), ("impact", "account")):
+        done = run(*args, "--root", str(site))
+        assert (done.returncode, done.stderr) == (0, ""), done.stderr
+
+
 def test_a_root_that_is_no_folder(tmp_path: Path) -> None:
     done = run("check", "--root", str(tmp_path / "missing"))
     assert done.returncode == 1

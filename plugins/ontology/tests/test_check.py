@@ -70,6 +70,15 @@ def test_a_file_named_in_another_letter_case_is_not_the_ontology(site: Path,
      "FAIL  term 'account' certified.on 'soon' is not a date: write it as 2026-12-15"),
     ("    retired: 2026-12-01\n", "    retired: true\n",
      "FAIL  term 'old-cart' retired 'true' is not a date: write it as 2026-12-15"),
+    ("    certified: {by: Robin, on: 2026-12-15}\n\n  - id: wallet",
+     "    certified: {by: Robin, on: 2026-02-29}\n\n  - id: wallet",   # 2026 is no leap year
+     "FAIL  term 'account' certified.on '2026-02-29' is not a date: write it as 2026-12-15"),
+    ("    retired: 2026-12-01\n", "    retired: 2026-13-01\n",
+     "FAIL  term 'old-cart' retired '2026-13-01' is not a date: write it as 2026-12-15"),
+    ("    retired: 2026-12-01\n", "    retired: 2026-12-01 25:00:00\n",
+     "FAIL  term 'old-cart' retired '2026-12-01 25:00:00' is not a date: write it as 2026-12-15"),
+    ("    retired: 2026-12-01\n", "    retired: !!timestamp soon\n",
+     "FAIL  term 'old-cart' retired 'soon' is not a date: write it as 2026-12-15"),
 ])
 def test_shacl_failures_name_the_term(site: Path, capsys: pytest.CaptureFixture[str], old: str, new: str,
                                       line: str) -> None:

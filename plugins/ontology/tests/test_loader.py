@@ -110,6 +110,19 @@ def test_an_id_must_be_safe_in_an_iri(tmp_path: Path, bad: str) -> None:
         "_; it becomes part of an IRI)"]
 
 
+@pytest.mark.parametrize("value", ["2026-02-29", "2026-13-01", "2026-12-15 25:00:00", "2026-12-15T10:00:00+99:00",
+                                   "0000-01-01"])
+def test_a_date_that_does_not_exist_stays_text(tmp_path: Path, value: str) -> None:
+    """PyYAML can't make a date of it (ValueError): the text goes on, and shapes.ttl calls it not a date."""
+    onto = loader.load(write(tmp_path, MINIMAL + f"    retired: {value}\n    certified: {{by: Robin, on: {value}}}\n"))
+    assert (onto.terms[0].retired, onto.terms[0].certified_on) == (value, value)
+
+
+def test_an_explicit_timestamp_that_is_not_one_stays_text(tmp_path: Path) -> None:
+    onto = loader.load(write(tmp_path, MINIMAL + "    retired: !!timestamp soon\n"))
+    assert onto.terms[0].retired == "soon"
+
+
 def test_what_shacl_checks_gets_through_the_loader(tmp_path: Path) -> None:
     """No kind, meaning or source, a link with no target, a certification with no date: SHACL reports them."""
     onto = loader.load(write(tmp_path, MINIMAL.replace(
@@ -148,6 +161,19 @@ def test_what_shacl_checks_gets_through_the_loader(tmp_path: Path) -> None:
     (MINIMAL + "colour: blue\n", "the top level: unknown field 'colour' (known: base, kinds, relations, terms)"),
     ("terms: [\n", "not valid YAML: line 2: while parsing a flow node expected the node content, but found "
                    "'<stream end>'"),
+    (MINIMAL.replace("coins.", "co\x01ins."), "not valid YAML: line 10: the character U+0001 is not allowed in YAML; "
+                                             "delete it"),
+    ("# a bell \x07\n" + MINIMAL, "not valid YAML: line 1: the character U+0007 is not allowed in YAML; delete it"),
+    (MINIMAL + "    example: !!int abc\n", "not valid YAML: line 12: 'abc' can't be read as !!int"),
+    (MINIMAL + "    example: !!int ''\n", "not valid YAML: line 12: '' can't be read as !!int"),
+    (MINIMAL + "    example: !!float x\n", "not valid YAML: line 12: 'x' can't be read as !!float"),
+    (MINIMAL.replace("{transitive: true}", "{transitive: !!bool maybe}"),
+     "not valid YAML: line 5: 'maybe' can't be read as !!bool"),
+    (MINIMAL.replace("source: the shop's notes", 'source: "\\ud83d\\ude00"'),   # quote() can't encode it
+     "not valid YAML: line 11: U+D83D is half of a UTF-16 pair, not a character: write the character itself"),
+    (MINIMAL + "    example: " + "[" * 1000 + "]" * 1000 + "\n", "not valid YAML: nested too deeply to read"),
+    (MINIMAL.replace("  feature: {}\n", "  feature: &f\n    kinds: {again: *f}\n"),
+     "line 3: this mapping or list holds itself through an alias, so it would never end"),
 ])
 def test_a_broken_file_shape_is_one_plain_sentence(tmp_path: Path, text: str, problem: str) -> None:
     assert problems(tmp_path, text) == [f"ontology.yaml: {problem}"]
