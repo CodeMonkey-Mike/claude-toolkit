@@ -35,16 +35,25 @@
 # NOT here, on purpose: the chat registry and the Chrome profile. Every project drives the same
 # ChatGPT account, so both are machine-wide (chat_pool.REG and chat_pool.PROFILE_DIR).
 
+from __future__ import annotations
+
 import json
 import os
 from pathlib import Path
+from typing import TYPE_CHECKING, overload
+
+if TYPE_CHECKING:  # types only: nothing here runs
+    from typing import Any
+
+    # (project root, the settings file's parsed JSON); (None, {}) when the project has no file.
+    Loaded = tuple[Path | None, dict[str, Any]]
 
 ENV = "CHATGPT_IMAGE_SETTINGS"
 FILE_NAME = "chatgpt-image.json"
-_loaded = {}
+_loaded: dict[Path | None, Loaded] = {}
 
 
-def settings_file():
+def settings_file() -> Path | None:
     """The settings file in force, or None when the project has none."""
     env = os.environ.get(ENV)
     if env:
@@ -60,7 +69,7 @@ def settings_file():
     return None
 
 
-def _settings():
+def _settings() -> tuple[Path | None, Loaded]:
     f = settings_file()
     if f not in _loaded:
         if f is None:
@@ -77,12 +86,17 @@ def _settings():
     return f, _loaded[f]
 
 
-def _resolve(root, value, fmt):
+def _resolve(root: Path | None, value: str, fmt: dict[str, object] | None) -> Path:
+    assert root is not None  # a value is only ever read from a settings file, so root is its project
     p = Path(value.format(**fmt) if fmt else value)
     return p if p.is_absolute() else root / p
 
 
-def folder(key, flag=None, **fmt):
+@overload
+def folder(key: str, flag: None = None, **fmt: object) -> Path | None: ...
+@overload
+def folder(key: str, flag: str, **fmt: object) -> Path: ...  # with a flag, a missing key stops the run
+def folder(key: str, flag: str | None = None, **fmt: object) -> Path | None:
     """The project's folder for `key` (absolute), or None when the project names none.
     With `flag` (the command-line option that can stand in for it), a missing key stops the run
     with a message saying how to fix it. `fmt` fills placeholders such as {batch}."""
@@ -98,7 +112,7 @@ def folder(key, flag=None, **fmt):
     return _resolve(root, value, fmt)
 
 
-def folders(key):
+def folders(key: str) -> list[Path]:
     """A list setting (reference_dirs) as absolute paths; [] when the project names none."""
     _, (root, data) = _settings()
     value = data.get(key) or []

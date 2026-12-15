@@ -18,9 +18,24 @@
 # The in-page fetch bodies stay LITERAL JS (page.evaluate) — moved verbatim from the
 # battle-tested chat-delete.js so the hardening travels with the code.
 
+from __future__ import annotations
+
 import re
+from typing import TYPE_CHECKING
 
 import chat_pool as pool
+
+if TYPE_CHECKING:  # types only: nothing here runs, so importing this module stays as it was
+    from typing import NotRequired, TypedDict
+
+    from playwright.sync_api import Page
+
+    # What _GET_CHAT_JS returns (title is null for an untitled chat), and what the functions below return.
+    ChatStatus = TypedDict("ChatStatus", {"status": int, "title": NotRequired[str | None],
+                                          "note": NotRequired[str]})
+    DeleteResult = TypedDict("DeleteResult", {"ok": bool, "how": NotRequired[str], "note": NotRequired[str],
+                                              "gated": NotRequired[bool]})
+    HealResult = TypedDict("HealResult", {"healed": int, "failed": int, "deferred": NotRequired[bool]})
 
 CHAT_ID_RE = re.compile(r"/c/([a-z0-9-]+)", re.IGNORECASE)
 
@@ -72,7 +87,7 @@ async ({ cid, title }) => {
 """
 
 
-def _try_click(page, candidates, timeout=3000):
+def _try_click(page: Page, candidates: list[str], timeout: int = 3000) -> str | None:
     """Click the first visible candidate selector; return the selector used or None."""
     for sel in candidates:
         try:
@@ -88,7 +103,7 @@ def _try_click(page, candidates, timeout=3000):
 RATE_LIMIT_WAITS_MS = (15000, 30000, 45000, 60000)   # HTTP 429 backoff (2026-09-17)
 
 
-def _api_get_chat(page, chat_id, waits=RATE_LIMIT_WAITS_MS):
+def _api_get_chat(page: Page, chat_id: str, waits: tuple[int, ...] = RATE_LIMIT_WAITS_MS) -> ChatStatus:
     """GET the conversation via the backend API. A 429 (burst rate limit — hit after ~14
     rapid deletes on 2026-09-17) backs off and retries before it is reported. `waits=()`
     returns the 429 at once (heal_titles: a backstop that defers instead of waiting)."""
@@ -102,7 +117,7 @@ def _api_get_chat(page, chat_id, waits=RATE_LIMIT_WAITS_MS):
     return r
 
 
-def delete_chat(page, url) -> dict:
+def delete_chat(page: Page, url: str) -> DeleteResult:
     """Delete one chat by /c/ URL. Returns {ok, how?, note?, gated?}; never raises."""
     m = CHAT_ID_RE.search(str(url or ""))
     if not m:
@@ -199,7 +214,7 @@ def delete_chat(page, url) -> dict:
                     f"{res and res.get('status')}{note})"}
 
 
-def heal_titles(page, reg_path=None) -> dict:
+def heal_titles(page: Page, reg_path: pool.RegPath = None) -> HealResult:
     """TITLE SELF-REPAIR (2026-07-30 backstop): re-assert the gated title on registry
     entries with VERIFIED-RENAME PROVENANCE only (a recorded `title` that itself passes
     the gate — written only after a read-back-verified rename, so the chat was provably
@@ -254,7 +269,7 @@ def heal_titles(page, reg_path=None) -> dict:
     return {"healed": healed, "failed": failed}
 
 
-def sweep_retired(page, reg_path=None) -> dict:
+def sweep_retired(page: Page, reg_path: pool.RegPath = None) -> dict[str, int]:
     """Delete everything on the registry's `retired` list using an already-open,
     logged-in page. Successes leave the list; transient failures stay queued; title-gate
     refusals move to title_gate_skipped (retry can never succeed). Never raises.
@@ -270,11 +285,11 @@ def sweep_retired(page, reg_path=None) -> dict:
     print(f"\n[chat-delete] sweeping {len(retired)} retired chat(s)...")
     deleted = failed = gated = 0
     for c in list(retired):
-        r = delete_chat(page, c.get("url"))
+        r = delete_chat(page, c.get("url", ""))
         if r.get("ok"):
             pool.remove_retired(c["url"], reg_path)
             deleted += 1
-            note = f" - {r['note']}" if r.get("note") else ""
+            note = f" - {r.get('note')}" if r.get("note") else ""
             print(f"  deleted ({r.get('how')}) {c.get('purpose', '?')}: {c['url']}{note}")
         elif r.get("gated"):
             pool.record_gate_skip(c, r.get("note"), reg_path)

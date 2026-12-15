@@ -832,6 +832,7 @@ class Generator:
     def _register_born_chat(self):
         """Register the fresh chat this run just created (see the BIRTH REGISTRATION
         note in gen_one). Never raises; a failure leaves pending_fresh set."""
+        assert self.page is not None
         reg = pool.confirm_and_register(self.page, self.purpose, self.batch, self.reg)
         if reg:
             self.navigated_url = reg["url"]
@@ -852,12 +853,12 @@ class Generator:
         3. Close the run's journal window (reconcile_chats' REVIEW class reads it)."""
         try:
             if self.born_url and pool.count_for_url(self.born_url, self.reg) == 0:
-                pool.retire_url(self.born_url,
-                                "zero images: born this run, produced nothing", self.reg)
+                pool.retire_url(self.born_url, "zero images: born this run, produced nothing", self.reg)
         except Exception as e:
             print("  [chat-pool] zero-image retire error: " + str(e).splitlines()[0])
         if self.sweep:
             try:
+                assert self.page is not None, "no browser page"
                 chat_delete.sweep_retired(self.page, self.reg)
             except Exception as e:
                 print("  [chat-delete] sweep error: " + str(e).splitlines()[0])
@@ -922,8 +923,7 @@ class Generator:
                         r = self._after_limit(item, self.gen_one(item))
                     if r is True:
                         if self.pending_fresh:
-                            reg = pool.confirm_and_register(
-                                self.page, self.purpose, self.batch, self.reg)
+                            reg = pool.confirm_and_register(self.page, self.purpose, self.batch, self.reg)
                             if reg:
                                 self.navigated_url = reg["url"]
                                 self.pending_fresh = False
