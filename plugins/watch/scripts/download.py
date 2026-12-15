@@ -11,7 +11,27 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from typing import TypedDict
 from urllib.parse import urlparse
+
+
+class VideoInfo(TypedDict, total=False):
+    """What is known about the video. A local file has only title and url, and a URL whose info.json is
+    missing or unreadable only url; the rest come from yt-dlp's info.json."""
+
+    title: str | None
+    uploader: str | None
+    duration: float | None
+    url: str
+
+
+class DownloadResult(TypedDict):
+    """What download() returns: the video file, its subtitles if any, and what is known about it."""
+
+    video_path: str
+    subtitle_path: str | None
+    info: VideoInfo
+    downloaded: bool
 
 
 VIDEO_EXTS = {".mp4", ".mkv", ".webm", ".mov", ".m4v", ".avi", ".flv", ".wmv"}
@@ -24,7 +44,7 @@ def is_url(source: str) -> bool:
     return parsed.scheme in ("http", "https") and bool(parsed.netloc)
 
 
-def resolve_local(path: str) -> dict:
+def resolve_local(path: str) -> DownloadResult:
     p = Path(path).expanduser().resolve()
     if not p.exists():
         raise SystemExit(f"File not found: {p}")
@@ -59,7 +79,7 @@ def _pick_video(out_dir: Path) -> Path | None:
     return None
 
 
-def download_url(url: str, out_dir: Path) -> dict:
+def download_url(url: str, out_dir: Path) -> DownloadResult:
     if shutil.which("yt-dlp") is None:
         raise SystemExit("yt-dlp is not installed. Install with: brew install yt-dlp")
 
@@ -95,7 +115,7 @@ def download_url(url: str, out_dir: Path) -> dict:
 
     subtitle = _pick_subtitle(out_dir)
     info_path = out_dir / "video.info.json"
-    info: dict = {}
+    info: VideoInfo = {}
     if info_path.exists():
         try:
             raw = json.loads(info_path.read_text(encoding="utf-8"))
@@ -117,7 +137,7 @@ def download_url(url: str, out_dir: Path) -> dict:
     }
 
 
-def download(source: str, out_dir: Path) -> dict:
+def download(source: str, out_dir: Path) -> DownloadResult:
     if is_url(source):
         return download_url(source, out_dir)
     return resolve_local(source)

@@ -42,7 +42,7 @@ READ_VOICE_JS = """() => { let fallback = '?';
   return fallback; }"""
 
 
-def main():
+def main() -> None:
     if len(sys.argv) < 3:
         print("usage: python _batch_generate.py <chunks.json> <audioDir> [SCRIPT.md]", file=sys.stderr)
         sys.exit(1)
@@ -69,7 +69,7 @@ def main():
 
     manifest = []
 
-    def save():
+    def save() -> None:
         manifest_path.write_text(json.dumps(manifest, indent=1, ensure_ascii=False), encoding="utf-8")
 
     with connect() as (_browser, _ctx, page):
@@ -90,6 +90,7 @@ def main():
         for c in chunks:
             # fill prompt
             h = page.query_selector("textarea") or page.query_selector('[contenteditable="true"]')
+            assert h is not None, "no prompt field (textarea or contenteditable) on the page"
             h.click()
             page.wait_for_timeout(150)
             page.keyboard.press("Control+A")

@@ -1,5 +1,5 @@
 {
-  "about": "This repo's rules for the blast-radius plugin (plugins/blast-radius/README.md says how each kind is read). The first twelve are Mike's list (roadmap K3, agreed 2026-12-12); the rest are the lines of the blast-radius list in .claude/kitchen.md that a hook can check, at kitchen size. A runs rule names each script twice: in this repo (**/name, so a cd into its folder first still matches) and anywhere on C: under its plugin's folder (the main checkout seen from a worktree, and the plugin cache).",
+  "about": "This repo's rules for the blast-radius plugin (plugins/blast-radius/README.md says how each kind is read). The first twelve are Mike's list (roadmap K3, agreed 2026-12-12); the rest are the lines of the blast-radius list in .claude/kitchen.md that a hook can check, at kitchen size. A runs rule names each script twice: in this repo (**/name, which covers the main checkout and every worktree, and a cd into its folder first) and anywhere on C: under its plugin's folder (for the plugin cache).",
   "default_branch": "master",
   "rules": [
     {"name": "no-force-push", "size": "deny", "builtin": "force-push",

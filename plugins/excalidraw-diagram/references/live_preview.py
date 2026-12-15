@@ -32,6 +32,7 @@ import tempfile
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import TypedDict
 from urllib.parse import urlsplit
 
 # Letters, digits, "-" and "_" only: no dots, slashes or percent signs, so a URL can never leave the workspace.
@@ -181,6 +182,14 @@ def not_found_page() -> bytes:
     return LIST_PAGE.replace("__TITLE__", "Not found").replace("__BODY__", body).encode("utf-8")
 
 
+class Reply(TypedDict, total=False):
+    """The JSON a scene request gets back: mtime and data on a read, mtime on a save, error when either fails."""
+
+    mtime: int
+    data: object
+    error: str
+
+
 def make_handler(root: Path, port: int):
     own_origins = {f"http://127.0.0.1:{port}", f"http://localhost:{port}"}
 
@@ -193,7 +202,7 @@ def make_handler(root: Path, port: int):
             self.end_headers()
             self.wfile.write(body)
 
-        def _json(self, obj: dict, code: int = 200) -> None:
+        def _json(self, obj: Reply, code: int = 200) -> None:
             self._send(code, json.dumps(obj).encode("utf-8"), "application/json")
 
         def _html(self, body: bytes, code: int = 200) -> None:
@@ -253,9 +262,9 @@ def make_handler(root: Path, port: int):
             except Exception as e:  # report to the page, keep serving
                 self._json({"error": str(e)}, 400)
 
-        def log_message(self, fmt: str, *args) -> None:  # quiet: only POSTs (your saves) are interesting
+        def log_message(self, format: str, *args: object) -> None:  # quiet: only POSTs (your saves) are interesting
             if self.command == "POST":
-                sys.stderr.write(f"[live_preview] {self.path} {fmt % args}\n")
+                sys.stderr.write(f"[live_preview] {self.path} {format % args}\n")
 
     return Handler
 

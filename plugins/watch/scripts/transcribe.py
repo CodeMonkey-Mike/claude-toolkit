@@ -9,6 +9,15 @@ from __future__ import annotations
 import re
 import sys
 from pathlib import Path
+from typing import TypedDict
+
+
+class Segment(TypedDict):
+    """One transcript line: its start and end in seconds, and its text. whisper.py builds the same shape."""
+
+    start: float
+    end: float
+    text: str
 
 
 TS_RE = re.compile(
@@ -21,11 +30,11 @@ def _to_seconds(h: str, m: str, s: str, ms: str) -> float:
     return int(h) * 3600 + int(m) * 60 + int(s) + int(ms) / 1000.0
 
 
-def parse_vtt(path: str) -> list[dict]:
+def parse_vtt(path: str) -> list[Segment]:
     text = Path(path).read_text(encoding="utf-8", errors="ignore")
     lines = text.splitlines()
 
-    segments: list[dict] = []
+    segments: list[Segment] = []
     i = 0
     while i < len(lines):
         match = TS_RE.match(lines[i])
@@ -52,9 +61,9 @@ def parse_vtt(path: str) -> list[dict]:
     return _dedupe(segments)
 
 
-def _dedupe(segments: list[dict]) -> list[dict]:
+def _dedupe(segments: list[Segment]) -> list[Segment]:
     """Collapse rolling duplicates common in YouTube auto-subs."""
-    out: list[dict] = []
+    out: list[Segment] = []
     for seg in segments:
         if out and seg["text"] == out[-1]["text"]:
             out[-1]["end"] = seg["end"]
@@ -68,10 +77,10 @@ def _dedupe(segments: list[dict]) -> list[dict]:
 
 
 def filter_range(
-    segments: list[dict],
+    segments: list[Segment],
     start_seconds: float | None,
     end_seconds: float | None,
-) -> list[dict]:
+) -> list[Segment]:
     """Return segments whose time range overlaps [start, end]."""
     if start_seconds is None and end_seconds is None:
         return segments
@@ -80,7 +89,7 @@ def filter_range(
     return [seg for seg in segments if seg["end"] >= lo and seg["start"] <= hi]
 
 
-def format_transcript(segments: list[dict]) -> str:
+def format_transcript(segments: list[Segment]) -> str:
     lines = []
     for seg in segments:
         start = int(seg["start"])

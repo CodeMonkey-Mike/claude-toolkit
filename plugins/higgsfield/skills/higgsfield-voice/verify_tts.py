@@ -16,12 +16,44 @@ Usage (CLI):  python verify_tts.py <SCRIPT.md> <tts-chunks.json>
     pronunciation/caps normalization); exit 1 + a per-chunk report otherwise.
 Usage (module): from verify_tts import check;  check(script_path, chunks) -> {ok, mismatches, warnings, scriptCount}
 """
+from __future__ import annotations
+
+import io
 import json
 import re
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-if hasattr(sys.stdout, "reconfigure"):
+if TYPE_CHECKING:  # types only: nothing here runs, so importing this module stays as it was
+    from collections.abc import Sequence
+    from typing import TypedDict
+
+    class Chunk(TypedDict, total=False):
+        """One entry of tts-chunks.json (parsed JSON: either key may be missing)."""
+        file: str
+        text: str
+
+    class NoChunk(TypedDict):
+        """A chunk with no **Chunk N** in SCRIPT.md."""
+        n: int
+        reason: str
+
+    class Drift(TypedDict):
+        """A chunk whose text differs from SCRIPT.md's."""
+        n: int
+        reason: str
+        script: str
+        tts: str | None
+
+    class CheckResult(TypedDict):
+        """What check() returns."""
+        ok: bool
+        mismatches: list[NoChunk | Drift]
+        warnings: list[str]
+        scriptCount: int
+
+if isinstance(sys.stdout, io.TextIOWrapper) and isinstance(sys.stderr, io.TextIOWrapper):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
@@ -29,7 +61,7 @@ A = re.ASCII  # \b and \w are ASCII-only here, as they were in the JavaScript ga
 
 # Map both the real word and its Seed-Speech phonetic spelling to one canonical token, so "FAY bull"
 # (tts) and "Fable" (script) compare equal; real CONTENT drift still fails. Applied in this order.
-_SPELLINGS = [
+_SPELLING_SOURCES = [
     (r"fay[- ]?bull", "fable"),
     (r"(?:oh|owe)[- ]?pus+", "opus"),           # "OH pus" / "OH-pus" / "OWE-pus" -> opus
     (r"\b(?:oh|o)[- ]?pis\b", "opus"),           # "Opis" / "OH-pis" (spoken spelling) -> opus
@@ -51,25 +83,25 @@ _SPELLINGS = [
     (r"\[[^\]]*\]", " "),                        # ElevenLabs v3 inline delivery tags ([excited], [laughs softly]) are not text
     (r"[^a-z0-9]+", " "),
 ]
-_SPELLINGS = [(re.compile(p, A), r) for p, r in _SPELLINGS]
+_SPELLINGS = [(re.compile(p, A), r) for p, r in _SPELLING_SOURCES]
 
 _CHUNK_HEAD = re.compile(r"^\*\*Chunk ([0-9]+)\b", A)
 _CHUNK_FILE = re.compile(r"chunk-0*([0-9]+)", re.IGNORECASE)
 
 
-def norm(s):
+def norm(s: str | None) -> str:
     s = (s or "").lower()
     for pat, rep in _SPELLINGS:
         s = pat.sub(rep, s)
     return s.strip()
 
 
-def extract_script(script_path):
+def extract_script(script_path: str | Path) -> dict[int, str]:
     """Spoken text per chunk from SCRIPT.md: the "> " blockquote lines under each **Chunk N**, stopped
     by the 🎬 SHOW line, the next **Chunk, or a chapter heading. Returns {chunk number: text}."""
     lines = re.split(r"\r?\n", Path(script_path).read_text(encoding="utf-8"))
-    out = {}
-    cur = None
+    out: dict[int, str] = {}
+    cur: int | None = None
     for line in lines:
         m = _CHUNK_HEAD.match(line)
         if m:
@@ -84,9 +116,9 @@ def extract_script(script_path):
     return out
 
 
-def check(script_path, chunks):
+def check(script_path: str | Path, chunks: Sequence[Chunk]) -> CheckResult:
     script = extract_script(script_path)
-    mismatches = []
+    mismatches: list[NoChunk | Drift] = []
     # Key each chunk by its filename (chunk-09.mp3 -> 9), NOT by list position, so a SUBSET (single-chunk
     # re-roll) is still gated against the correct SCRIPT.md chunk.
     for i, c in enumerate(chunks):
@@ -105,7 +137,7 @@ def check(script_path, chunks):
     return {"ok": not mismatches, "mismatches": mismatches, "warnings": warnings, "scriptCount": script_count}
 
 
-def main():
+def main() -> None:
     if len(sys.argv) < 3:
         print("usage: python verify_tts.py <SCRIPT.md> <tts-chunks.json>", file=sys.stderr)
         sys.exit(2)

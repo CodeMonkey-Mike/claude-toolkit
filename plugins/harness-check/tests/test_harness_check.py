@@ -11,6 +11,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from typing import TypedDict
 
 import pytest
 
@@ -46,12 +47,21 @@ def project(tmp_path: Path) -> Path:
     return tmp_path
 
 
-def run_cli(*args: str, cwd: Path | None = None) -> subprocess.CompletedProcess:
+def run_cli(*args: str, cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
     return subprocess.run([sys.executable, str(CHECK), *args], cwd=cwd, capture_output=True, text=True,
                           encoding="utf-8", errors="replace")
 
 
-def run_hook(event: dict | str, cwd: Path | None = None) -> subprocess.CompletedProcess:
+class ToolInput(TypedDict):
+    file_path: str
+
+
+class ToolCall(TypedDict):
+    tool_name: str
+    tool_input: ToolInput
+
+
+def run_hook(event: ToolCall | str, cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
     raw = event if isinstance(event, str) else json.dumps(event)
     return subprocess.run([sys.executable, str(HOOK)], input=raw, cwd=cwd, capture_output=True, text=True,
                           encoding="utf-8", errors="replace")
@@ -178,7 +188,9 @@ def test_root_is_found_from_a_file_inside_the_project(project: Path):
     assert hc.find_root(project / ".claude" / "agents" / "good.md") == project.resolve()
 
 
-def test_memory_index_warns_but_never_fails(project: Path, monkeypatch: pytest.MonkeyPatch, tmp_path_factory, capsys):
+def test_memory_index_warns_but_never_fails(project: Path, monkeypatch: pytest.MonkeyPatch,
+                                            tmp_path_factory: pytest.TempPathFactory,
+                                            capsys: pytest.CaptureFixture[str]):
     home = tmp_path_factory.mktemp("home")
     slug = "".join(c if c.isalnum() else "-" for c in str(project.resolve()))
     mem = home / ".claude" / "projects" / slug / "memory"

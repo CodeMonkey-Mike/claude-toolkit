@@ -13,6 +13,26 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from typing import TypedDict
+
+
+class VideoMetadata(TypedDict):
+    """What get_metadata() reads from ffprobe. Width, height and codec are None when there is no video stream."""
+
+    duration_seconds: float
+    width: int | None
+    height: int | None
+    codec: str | None
+    size_bytes: int
+    has_audio: bool
+
+
+class Frame(TypedDict):
+    """One extracted frame: its place in order, its time in the source video, and its file."""
+
+    index: int
+    timestamp_seconds: float
+    path: str
 
 
 MAX_FPS = 2.0
@@ -55,7 +75,7 @@ def format_time(seconds: float) -> str:
     return f"{minutes:02d}:{sec:02d}"
 
 
-def get_metadata(video_path: str) -> dict:
+def get_metadata(video_path: str) -> VideoMetadata:
     if shutil.which("ffprobe") is None:
         raise SystemExit("ffprobe is not installed. Install with: brew install ffmpeg")
 
@@ -139,7 +159,7 @@ def extract(
     max_frames: int = 100,
     start_seconds: float | None = None,
     end_seconds: float | None = None,
-) -> list[dict]:
+) -> list[Frame]:
     if shutil.which("ffmpeg") is None:
         raise SystemExit("ffmpeg is not installed. Install with: brew install ffmpeg")
 
