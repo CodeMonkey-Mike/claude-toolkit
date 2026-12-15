@@ -46,16 +46,28 @@
 # the same Chrome profile, so the registry is no longer a file in one repo: it sits next to
 # the profile. Its schema did not change.
 
+from __future__ import annotations
 import contextlib
 import json
 import os
 import re
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import TYPE_CHECKING
+if TYPE_CHECKING:  # types only: nothing here runs, so importing this module stays as it was
+    from collections.abc import Generator, Mapping
+    from typing import Any, NotRequired, TypedDict
+    from playwright.sync_api import BrowserContext, Page, Playwright
+    RegPath = str | Path | None  # a registry file (gen_batch passes --registry as a str); None = REG
+    Entry = dict[str, Any]  # one record of the registry file (a chat, a run, last_reconcile): parsed JSON
+    ManualDelete = TypedDict("ManualDelete", {"url": str, "title": str, "at": str})
+    Registered = TypedDict("Registered", {"url": str, "title": str, "unverified": NotRequired[bool]})
+    Registry = TypedDict("Registry", {"cap": NotRequired[int], "chats": list[Entry], "retired": list[Entry],
+        "title_gate_skipped": NotRequired[list[Entry]], "runs": NotRequired[list[Entry]],
+        "last_reconcile": NotRequired[Entry], "manual_deletes": NotRequired[list[ManualDelete]]})
 
 # %LOCALAPPDATA%\Google\Chrome\: the ONE chatgpt profile, and the registry beside it.
-CHROME_DIR = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") \
-    / "Google" / "Chrome"
+CHROME_DIR = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / "Google" / "Chrome"
 PROFILE_DIR = str(CHROME_DIR / "chatgpt-profile")  # ONE profile
 REG = CHROME_DIR / "chatgpt-image-chats.json"     # in the social-media repo root until 2026-12-09
 JOURNAL_MAX = 100                                   # runs / manual_deletes kept (newest)
@@ -68,20 +80,17 @@ TITLE_GATE_RE = re.compile(r"^(b-roll|social)\b", re.IGNORECASE)
 def _now_iso_z() -> str:
     """JS `new Date().toISOString()` shape: 2026-08-09T14:03:22.123Z (the registry is
     shared with the JS stack; keep the timestamp format identical)."""
-    return datetime.now(timezone.utc).isoformat(timespec="milliseconds") \
-                   .replace("+00:00", "Z")
+    return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
+_warned: set[str] = set()
 
-_warned = set()
-
-
-def _warn_once(key, msg):
+def _warn_once(key: str, msg: str) -> None:
     if key not in _warned:
         _warned.add(key)
         print(msg)
 
 
-def load(reg_path: Path = None) -> dict:
+def load(reg_path: RegPath = None) -> Registry:
     p = Path(reg_path) if reg_path else REG
     if reg_path is None and not p.exists():
         # Loud, not silent (2026-12-09): the registry moved out of the social-media repo, and a
@@ -101,18 +110,17 @@ def load(reg_path: Path = None) -> dict:
         return {"cap": 25, "chats": [], "retired": []}
 
 
-def save(d: dict, reg_path: Path = None):
+def save(d: Registry, reg_path: RegPath = None) -> None:
     p = Path(reg_path) if reg_path else REG
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps(d, indent=2, ensure_ascii=False), encoding="utf-8",
-                 newline="\n")
+    p.write_text(json.dumps(d, indent=2, ensure_ascii=False), encoding="utf-8", newline="\n")
 
 
-def cap(reg_path=None) -> int:
+def cap(reg_path: RegPath = None) -> int:
     return load(reg_path).get("cap") or 25
 
 
-def get_active_url(purpose: str, reg_path=None):
+def get_active_url(purpose: str, reg_path: RegPath = None) -> str | None:
     """Active chat URL for a purpose if it still has room (count < cap); else None
     (caller opens fresh)."""
     d = load(reg_path)
@@ -122,12 +130,12 @@ def get_active_url(purpose: str, reg_path=None):
     return None
 
 
-def count_for(purpose: str, reg_path=None) -> int:
+def count_for(purpose: str, reg_path: RegPath = None) -> int:
     c = next((x for x in load(reg_path)["chats"] if x.get("purpose") == purpose), None)
     return (c.get("count") or 0) if c else 0
 
 
-def _push_retired(d: dict, chat: dict, reason: str):
+def _push_retired(d: Registry, chat: Entry, reason: str) -> None:
     if not chat or not chat.get("url"):
         return
     if any(x.get("url") == chat["url"] for x in d["retired"]):
@@ -142,7 +150,8 @@ def title_for(purpose: str) -> str:
     return f"{prefix}: {purpose}"
 
 
-def register_new_chat(purpose: str, url: str, batch=None, title=None, reg_path=None):
+def register_new_chat(purpose: str, url: str, batch: str | None = None, title: str | None = None,
+                      reg_path: RegPath = None) -> None:
     """Replace-then-delete: any existing chat for this purpose moves to `retired`
     (queued for UI deletion) and the fresh one starts at count 0."""
     if not url or not re.search(r"chatgpt\.com/c/", url):
@@ -159,8 +168,7 @@ def register_new_chat(purpose: str, url: str, batch=None, title=None, reg_path=N
         entry["title"] = title
     d["chats"].append(entry)
     save(d, reg_path)
-    print(f"  [chat-pool] new {purpose} chat registered: {url}"
-          + (f" (batch {batch})" if batch else "")
+    print(f"  [chat-pool] new {purpose} chat registered: {url}" + (f" (batch {batch})" if batch else "")
           + (f' titled "{title}"' if title else ""))
 
 
@@ -234,7 +242,8 @@ async (wantTitle) => {
 """
 
 
-def confirm_and_register(page, purpose: str, batch=None, reg_path=None):
+def confirm_and_register(page: Page, purpose: str, batch: str | None = None,
+                         reg_path: RegPath = None) -> Registered | None:
     """Confirm the REAL conversation id via the backend API, rename to the gated title,
     register the confirmed URL. Returns {url, title[, unverified]} or None (loud warn).
 
@@ -248,8 +257,7 @@ def confirm_and_register(page, purpose: str, batch=None, reg_path=None):
     try:
         r = page.evaluate(_CONFIRM_JS, title)
     except Exception as e:
-        print(f'  [chat-pool] confirmAndRegister failed for "{purpose}": '
-              f'{str(e).splitlines()[0]}')
+        print(f'  [chat-pool] confirmAndRegister failed for "{purpose}": {str(e).splitlines()[0]}')
         return None
     if not r or (r.get("error") and not r.get("id")) or not r.get("id"):
         print(f'  [chat-pool] confirmAndRegister failed for "{purpose}": '
@@ -260,7 +268,7 @@ def confirm_and_register(page, purpose: str, batch=None, reg_path=None):
               f'{r["id"]} — registered the REAL one')
     url = "https://chatgpt.com/c/" + r["id"]
     register_new_chat(purpose, url, batch, title, reg_path)
-    result = {"url": url, "title": title}
+    result: Registered = {"url": url, "title": title}
     if not r.get("verified"):
         print(f'  [chat-pool] rename verification EXHAUSTED for "{purpose}" '
               f'(last read: {r.get("got")!r}, last PATCH: {r.get("lastPatch")}) — '
@@ -276,7 +284,7 @@ def confirm_and_register(page, purpose: str, batch=None, reg_path=None):
     return result
 
 
-def record_image(purpose: str, reg_path=None):
+def record_image(purpose: str, reg_path: RegPath = None) -> None:
     """Increment the active chat's count, AFTER a successful image save."""
     d = load(reg_path)
     c = next((x for x in d["chats"] if x.get("purpose") == purpose), None)
@@ -285,7 +293,7 @@ def record_image(purpose: str, reg_path=None):
         save(d, reg_path)
 
 
-def mark_dead(purpose: str, reg_path=None):
+def mark_dead(purpose: str, reg_path: RegPath = None) -> None:
     """Stored chat unreachable: retire it (through `retired`, never dropped) so a
     fresh one is made."""
     d = load(reg_path)
@@ -299,7 +307,7 @@ def mark_dead(purpose: str, reg_path=None):
     print(f"  [chat-pool] retired dead {purpose} chat")
 
 
-def retire(purpose: str, reason=None, reg_path=None) -> int:
+def retire(purpose: str, reason: str | None = None, reg_path: RegPath = None) -> int:
     """Retire a purpose's active chat(s) on demand (no replacement)."""
     d = load(reg_path)
     hits = [x for x in d["chats"] if x.get("purpose") == purpose]
@@ -313,12 +321,12 @@ def retire(purpose: str, reason=None, reg_path=None) -> int:
     return len(hits)
 
 
-def count_for_url(url: str, reg_path=None) -> int:
+def count_for_url(url: str, reg_path: RegPath = None) -> int:
     c = next((x for x in load(reg_path)["chats"] if x.get("url") == url), None)
     return (c.get("count") or 0) if c else 0
 
 
-def retire_url(url: str, reason=None, reg_path=None) -> bool:
+def retire_url(url: str, reason: str | None = None, reg_path: RegPath = None) -> bool:
     """Retire ONE specific active chat by URL (no replacement). The end-of-run
     ZERO-IMAGE rule uses it: a chat born this run that holds no image is retired and
     swept — a fresh chat is free, a stranded one is sidebar sprawl."""
@@ -333,7 +341,7 @@ def retire_url(url: str, reason=None, reg_path=None) -> bool:
     return True
 
 
-def queue_orphan(url: str, purpose: str, title: str, reason: str, reg_path=None) -> bool:
+def queue_orphan(url: str, purpose: str, title: str, reason: str, reg_path: RegPath = None) -> bool:
     """Adopt a gate-titled ORPHAN (a live chat our automation renamed — the prefix is
     written only by confirm_and_register/heal — that no registry list knows) straight
     onto the delete queue. It never becomes the active chat: its count is unknown, so
@@ -352,8 +360,7 @@ def queue_orphan(url: str, purpose: str, title: str, reason: str, reg_path=None)
 
 
 # ── run journal (2026-09-17) ──────────────────────────────────────────────────
-
-def journal_start(purpose: str, batch=None, reg_path=None) -> str:
+def journal_start(purpose: str, batch: str | None = None, reg_path: RegPath = None) -> str:
     """Open a run window: automation is DRIVING the profile from now until journal_end.
     reconcile_chats puts an unregistered chat created inside a window on REVIEW."""
     d = load(reg_path)
@@ -366,7 +373,7 @@ def journal_start(purpose: str, batch=None, reg_path=None) -> str:
     return rid
 
 
-def journal_end(rid: str, reg_path=None, **fields):
+def journal_end(rid: str | None, reg_path: RegPath = None, **fields: object) -> None:
     if not rid:
         return
     d = load(reg_path)
@@ -378,13 +385,13 @@ def journal_end(rid: str, reg_path=None, **fields):
             return
 
 
-def run_windows(reg_path=None):
+def run_windows(reg_path: RegPath = None) -> list[tuple[str | None, str | None, Entry]]:
     """[(started, ended|None, run)] for the reconcile REVIEW class."""
     return [(r.get("started"), r.get("ended"), r) for r in load(reg_path).get("runs", [])
             if r.get("started")]
 
 
-def set_last_reconcile(summary: dict, reg_path=None):
+def set_last_reconcile(summary: Mapping[str, object], reg_path: RegPath = None) -> None:
     """Persist the latest reconcile counts (+ the review list) so cleanup's dry-run can
     show them without opening a browser."""
     d = load(reg_path)
@@ -392,7 +399,7 @@ def set_last_reconcile(summary: dict, reg_path=None):
     save(d, reg_path)
 
 
-def record_manual_delete(url: str, title: str, reg_path=None):
+def record_manual_delete(url: str, title: str, reg_path: RegPath = None) -> None:
     """Audit trail for a chat Mike explicitly approved for deletion (delete_chats.py
     --approved-file): the only path that deletes a chat the registry never recorded."""
     d = load(reg_path)
@@ -403,22 +410,19 @@ def record_manual_delete(url: str, title: str, reg_path=None):
 
 
 # ── the ONE way to open the shared chatgpt-profile Chrome ────────────────────
-
-def launch_profile(p):
+def launch_profile(p: Playwright) -> BrowserContext:
     """Playwright (sync) persistent context on the shared chatgpt profile, with the
     stealth args every pipeline script used to copy by hand. One browser per profile:
     a second launch while a gen run holds it fails loudly, by design."""
     ctx = p.chromium.launch_persistent_context(
-        PROFILE_DIR, channel="chrome", headless=False,
-        ignore_default_args=["--enable-automation"],
+        PROFILE_DIR, channel="chrome", headless=False, ignore_default_args=["--enable-automation"],
         args=["--disable-blink-features=AutomationControlled"], no_viewport=True)
-    ctx.add_init_script(
-        "Object.defineProperty(navigator, 'webdriver', {get: () => undefined})")
+    ctx.add_init_script("Object.defineProperty(navigator, 'webdriver', {get: () => undefined})")
     return ctx
 
 
 @contextlib.contextmanager
-def probe_session(name: str, reg_path=None):
+def probe_session(name: str, reg_path: RegPath = None) -> Generator[Page]:
     """For ad-hoc probes/diagnostics that drive chatgpt.com by hand (the 2026-09-10
     kaspa-lane3-fix probes left 4 untitled chats behind). Yields an authed page on
     chatgpt.com/ inside a journal window; on exit the conversation the probe is ON
@@ -455,11 +459,11 @@ def probe_session(name: str, reg_path=None):
                 pass
 
 
-def get_retired(reg_path=None):
+def get_retired(reg_path: RegPath = None) -> list[Entry]:
     return load(reg_path)["retired"]
 
 
-def remove_retired(url: str, reg_path=None):
+def remove_retired(url: str, reg_path: RegPath = None) -> None:
     d = load(reg_path)
     before = len(d["retired"])
     d["retired"] = [x for x in d["retired"] if x.get("url") != url]
@@ -467,31 +471,30 @@ def remove_retired(url: str, reg_path=None):
         save(d, reg_path)
 
 
-def record_gate_skip(chat: dict, note: str, reg_path=None):
+def record_gate_skip(chat: Entry, note: str | None, reg_path: RegPath = None) -> None:
     """A retired chat the title gate refused: off the retired queue (retry can never
     succeed) but kept on record for a human."""
     d = load(reg_path)
     d["retired"] = [x for x in d["retired"] if x.get("url") != chat.get("url")]
-    d.setdefault("title_gate_skipped", [])
-    if not any(x.get("url") == chat.get("url") for x in d["title_gate_skipped"]):
-        d["title_gate_skipped"].append({**chat, "gate_skipped_at": _now_iso_z(),
-                                        "gate_note": note})
+    skipped = d.setdefault("title_gate_skipped", [])
+    if not any(x.get("url") == chat.get("url") for x in skipped):
+        skipped.append({**chat, "gate_skipped_at": _now_iso_z(), "gate_note": note})
     save(d, reg_path)
 
 
-def requeue_gate_skipped(url: str, reg_path=None) -> bool:
+def requeue_gate_skipped(url: str, reg_path: RegPath = None) -> bool:
     """A gate-skipped chat whose live title was HEALED back: requeue for deletion.
     Only heal_titles calls this, only for verified-rename provenance."""
     d = load(reg_path)
     hit = next((x for x in d.get("title_gate_skipped", []) if x.get("url") == url), None)
     if not hit:
         return False
-    d["title_gate_skipped"] = [x for x in d["title_gate_skipped"] if x.get("url") != url]
+    d["title_gate_skipped"] = [x for x in d.get("title_gate_skipped", []) if x.get("url") != url]
     chat = {k: v for k, v in hit.items() if k not in ("gate_skipped_at", "gate_note")}
     _push_retired(d, chat, "requeued: live title healed back to the gated title")
     save(d, reg_path)
     return True
 
 
-def status(reg_path=None) -> dict:
+def status(reg_path: RegPath = None) -> Registry:
     return load(reg_path)

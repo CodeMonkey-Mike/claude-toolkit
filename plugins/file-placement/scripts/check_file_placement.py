@@ -72,6 +72,8 @@ Tests: python -m pytest -p no:cacheprovider plugins/file-placement/tests (from t
 from __future__ import annotations
 
 import bisect
+import contextlib
+import io
 import json
 import os
 import re
@@ -80,8 +82,7 @@ import sys
 import time
 from collections import defaultdict
 from pathlib import Path
-from typing import Iterable, NamedTuple
-
+from typing import Iterable, Iterator, NamedTuple, TypedDict, cast
 
 
 def default_root() -> Path:
@@ -116,7 +117,7 @@ URL = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://\S+")
 WIN_ABS = re.compile(r"^[A-Za-z]:/")
 CODE_EXT = {".py", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".html", ".htm", ".css", ".sh", ".ps1", ".bat", ".cmd"}
 
-FOOTER = (  # under the first four rules' findings; a repo replaces it with its rules file's "fix_footer"
+footer = (  # under the first four rules' findings; a repo replaces it with its rules file's "fix_footer"
     "Move each into the folder it belongs to. A 'Users...AppData...' folder is a Windows path that lost its\n"
     "backslashes: fix the command that made it, then delete the copy. If an item isn't yours (another session is\n"
     "mid-run), say so instead of moving it. Something that truly belongs where it is goes on an allowlist in\n"
@@ -160,13 +161,11 @@ class Finding(NamedTuple):
 class RulesError(Exception):
     """The rules file is missing or broken: the check can't run, and says so instead of passing."""
 
-
 # ── globs ────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-_GLOBS: dict[str, re.Pattern] = {}
+_GLOBS: dict[str, re.Pattern[str]] = {}
 
-
-def _glob_re(pat: str) -> re.Pattern:
+def _glob_re(pat: str) -> re.Pattern[str]:
     """A path glob as a regex: ** spans folders (a trailing /** also matches the folder itself), * and ? stay inside
     one folder, [...] as in fnmatch. Case-insensitive, like Windows."""
     rx = _GLOBS.get(pat)
@@ -199,9 +198,7 @@ def _glob_re(pat: str) -> re.Pattern:
         rx = _GLOBS[pat] = re.compile("".join(out) + r"\Z", re.I)
     return rx
 
-
-_LISTS: dict[tuple[str, ...], tuple[re.Pattern | None, re.Pattern | None]] = {}
-
+_LISTS: dict[tuple[str, ...], tuple[re.Pattern[str] | None, re.Pattern[str] | None]] = {}
 
 def matches(path: str, globs: list[str]) -> bool:
     """True when the repo-relative posix path matches a glob in the list and no "!glob" in the same list excludes it.
@@ -210,7 +207,7 @@ def matches(path: str, globs: list[str]) -> bool:
     key = tuple(globs)
     rx = _LISTS.get(key)
     if rx is None:
-        def one(gs: list[str]) -> re.Pattern | None:
+        def one(gs: list[str]) -> re.Pattern[str] | None:
             return re.compile("|".join(f"(?:{_glob_re(g).pattern})" for g in gs), re.I) if gs else None
         rx = _LISTS[key] = (one([g for g in globs if not g.startswith("!")]),
                             one([g[1:] for g in globs if g.startswith("!")]))
@@ -218,7 +215,6 @@ def matches(path: str, globs: list[str]) -> bool:
     if no is not None and no.match(path):
         return False
     return yes is not None and yes.match(path) is not None
-
 
 # ── the rules file ───────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -235,6 +231,20 @@ SHAPE = {  # every key the check reads, checked on load: a typo fails here, loud
     ("scripts", "max_text_bytes"): int, ("scripts", "sibling_repos"): list,
 }
 
+# the rules file as load_rules returns it, SHAPE checked (functional TypedDicts: a key of areas is named "list")
+Skills = TypedDict("Skills", {"allow": list[str], "artifact_ext": list[str], "work_dirs": list[str]})
+Areas = TypedDict("Areas", {"docs_and_config": list[str], "list": dict[str, list[str]]})
+Globs = TypedDict("Globs", {"globs": list[str]})
+Logs = TypedDict("Logs", {"allowed": list[str]})
+Temp = TypedDict("Temp", {"folder": str, "per_area": dict[str, str], "names": list[str], "also_allowed": list[str]})
+Library = TypedDict("Library", {"folders": list[str], "own_folders": list[str]})
+Scripts = TypedDict("Scripts", {"ext": list[str], "not_orphans": list[str], "entry_points": list[str],
+                                "history": list[str], "no_pointer_check": list[str], "pointer_ignore": list[str],
+                                "max_text_bytes": int, "sibling_repos": list[str]})
+Rules = TypedDict("Rules", {"modes": dict[str, str], "root_allowed": list[str], "moved_out": dict[str, str],
+                            "prune_paths": list[str], "fix": dict[str, str], "fix_footer": str, "skills": Skills,
+                            "areas": Areas, "video_folders": Globs, "logs": Logs, "temp": Temp, "library": Library,
+                            "scripts": Scripts})
 
 NEEDS = {  # the settings a rule can't work without: the file must give them while the rule is on (a typo fails
     # loudly). Every other setting may be left out and gets its default: an empty list or dict, or DEFAULTS.
@@ -249,10 +259,10 @@ NEEDS = {  # the settings a rule can't work without: the file must give them whi
     "orphan-script": [("scripts", "ext")],
     "dead-pointer": [("scripts", "ext")],
 }
-DEFAULTS = {("temp", "folder"): "tmp", ("scripts", "max_text_bytes"): 2_000_000, ("fix_footer",): FOOTER}
+DEFAULTS = {("temp", "folder"): "tmp", ("scripts", "max_text_bytes"): 2_000_000, ("fix_footer",): footer}
 
 
-def load_rules(path: Path) -> dict:
+def load_rules(path: Path) -> Rules:
     """The rules file, checked: every rule has a mode; every setting a rule that is on reads is there, with the right
     type; a setting only rules that are off read may be left out (it gets an empty default). The file's "fix" section
     replaces those rules' fix messages."""
@@ -283,10 +293,9 @@ def load_rules(path: Path) -> dict:
     if bad:
         raise RulesError(f"the rules file {path}: 'fix' takes a rule name and a message; not {', '.join(map(str, bad))}")
     FIX.update(cfg["fix"])
-    global FOOTER
-    FOOTER = cfg["fix_footer"]
-    return cfg
-
+    global footer
+    footer = cfg["fix_footer"]
+    return cast(Rules, cfg)
 
 # ── one run ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -294,7 +303,7 @@ class Ctx:
     """One check run: the folder being checked, its rules, and what several rules share (git's file list, the file
     texts, one walk of the tree), each worked out once."""
 
-    def __init__(self, root: Path, cfg: dict):
+    def __init__(self, root: Path, cfg: Rules):
         self.root, self.cfg = root, cfg
         self._root_len = len(str(root)) + 1
         self.areas: dict[str, list[str]] = cfg["areas"]["list"]
@@ -302,7 +311,7 @@ class Ctx:
         self.skip: list[str] = cfg["prune_paths"]
         self._tracked: list[str] | None = None
         self._texts: dict[str, str] | None = None
-        self._loose: tuple[list[str], list[str]] | None = None
+        self._loose: tuple[list[str], list[str], list[str]] | None = None
 
     def rel(self, p: Path | str) -> str:
         """The repo-relative posix path of a path under the root ("" for the root itself). String slicing: every path
@@ -315,7 +324,7 @@ class Ctx:
         except OSError:
             return 0.0
 
-    def git(self, *args: str, cwd: Path | None = None) -> subprocess.CompletedProcess:
+    def git(self, *args: str, cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
         """git in this repo, or (cwd) in another one. A commit hook runs with GIT_DIR and GIT_INDEX_FILE pointing at the
         repo being committed; passed on to a git call in a sibling repo, they made it list this repo's files instead,
         so a doc naming a sibling repo's script blocked the commit (found 2026-12-10, at the toolkit's first commit
@@ -420,7 +429,6 @@ class Ctx:
             self._loose = (logs, temps, library)
         return self._loose
 
-
 # ── the first four rules (root, moved-out, path-bug, skills): unchanged logic, their lists now in the rules file ──────
 
 def depth_of(ctx: Ctx, dirpath: str) -> int:
@@ -492,7 +500,6 @@ def scan_old(ctx: Ctx, rules: set[str]) -> list[Finding]:
                     if why:
                         found.append(Finding(ctx.rel(p), why, p.stat().st_mtime, "skills"))
     return found
-
 
 # ── the five new rules ───────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -661,7 +668,7 @@ class Known:
         return self._by_tail(self._there, parts)
 
 
-def script_mentions(text: str, ext_hit: re.Pattern, whole: re.Pattern):
+def script_mentions(text: str, ext_hit: re.Pattern[str], whole: re.Pattern[str]) -> Iterator[tuple[int, str]]:
     """Each literal script name in the text, as (offset, name). Found from the extension backwards (a pattern tried at
     every character costs seconds over the repo): the run of path characters before ".py" is the name with its
     folders, and it counts only if the whole run is one (a drive, folders, then a name of two characters at least
@@ -800,19 +807,15 @@ def staged_orphans(ctx: Ctx) -> tuple[list[Finding], list[Finding]]:
     made = [f for f in found if rules_changed or f.path in added or Path(f.path).stem.lower() in lost]
     return made, [f for f in found if f not in made]
 
-
 UNSTAGED = ("log-place", "temp-folder", "library")   # what git ignores, so no commit ever stages it
-
 
 def unstaged_findings(ctx: Ctx, enforced: set[str]) -> list[Finding]:
     """Logs, temp folders and the library's working folders out of place anywhere on disk. Git ignores them, so the
     commit check never sees them: a commit only warns about them (one may be another session's, mid-run)."""
     return [f for r in UNSTAGED if r in enforced for f in sorted(NEW_SCANS[r](ctx))]
 
-
 NEW_SCANS = {"area-top": rule_area_top, "log-place": rule_log_place, "temp-folder": rule_temp_folder,
              "library": rule_library, "orphan-script": rule_orphan_script, "dead-pointer": rule_dead_pointer}
-
 
 def scan(ctx: Ctx, rules: set[str]) -> list[Finding]:
     """Everything these rules find in the tree now. The first four in their old order; then each new rule, by path."""
@@ -868,7 +871,6 @@ def check_paths(ctx: Ctx, paths: list[str], rules: set[str]) -> list[Finding]:
             found.append(Finding(p, hit[1], 0.0, hit[0]))
     return found
 
-
 # ── output ───────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 def report(found: list[Finding], header: str, limit: int = 15) -> str:
@@ -878,7 +880,7 @@ def report(found: list[Finding], header: str, limit: int = 15) -> str:
     if len(found) > limit:
         lines.append(f"  ... and {len(found) - limit} more (run: python scripts/check-file-placement.py)")
     if any(f.rule in OLD_RULES for f in found):
-        lines.append(FOOTER)
+        lines.append(footer)
     lines += [f"{r}: {FIX[r]}" for r in NEW_RULES if any(f.rule == r for f in found)]
     return "\n".join(lines)
 
@@ -892,7 +894,6 @@ def report_only(found: list[Finding]) -> str:
             lines += ["", f"[{rule}] {len(items)}. {FIX[rule]}"]
             lines += [f"  - {f.path}  ({f.why})" for f in items]
     return "\n".join(lines)
-
 
 # ── entry ────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -948,10 +949,9 @@ def stop_hook(root: Path, rules_file: Path) -> int:
 
 def main() -> int:
     for stream in (sys.stdout, sys.stderr):  # a file name the console can't encode must not crash the check
-        try:
-            stream.reconfigure(errors="replace")
-        except (AttributeError, ValueError):
-            pass
+        if isinstance(stream, io.TextIOWrapper):
+            with contextlib.suppress(AttributeError, ValueError):
+                stream.reconfigure(errors="replace")
     try:
         root, rules_file, args = parse_args(sys.argv[1:])
     except ValueError as e:
