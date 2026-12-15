@@ -10,34 +10,42 @@
 # Usage: python diag_chatgpt.py [--wait 120] [--prompt "..."]
 # Needs the chatgpt profile free: do not run while an image run holds it.
 
+from __future__ import annotations
+
 import argparse
+import io
 import re
 import sys
 import time
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:  # types only: nothing here runs
+    from playwright.sync_api import Response
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import chat_pool as pool  # noqa: E402
 import gen_images  # noqa: E402
 
-sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+if isinstance(sys.stdout, io.TextIOWrapper) and isinstance(sys.stderr, io.TextIOWrapper):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
 DEFAULT_PROMPT = ("Generate an image: a simple glowing teal crypto coin on a dark "
                   "background, vertical 9:16, cinematic. No text.")
 IMAGEISH_RE = re.compile(r"oaiusercontent|estuary|sandbox|files\.|image|\.png|\.webp|\.jpg", re.I)
 
 
-def main():
+def main() -> None:
     ap = argparse.ArgumentParser(description="Send one image prompt and log what comes back.")
     ap.add_argument("--wait", type=int, default=120,
                     help="seconds to wait after the prompt is sent (default 120)")
     ap.add_argument("--prompt", default=DEFAULT_PROMPT)
     args = ap.parse_args()
 
-    hits = []
+    hits: list[str] = []
 
-    def on_response(r):
+    def on_response(r: Response) -> None:
         try:
             ct = r.headers.get("content-type", "")
             if ct.startswith("image/") or IMAGEISH_RE.search(r.url):
@@ -58,7 +66,7 @@ def main():
             page.wait_for_timeout(args.wait * 1000)
 
         try:
-            texts = page.evaluate(gen_images._ASSISTANT_TEXTS_JS)
+            texts = page.evaluate(gen_images.ASSISTANT_TEXTS_JS)
             last_msg = texts[-1][:400] if texts else "(no assistant message)"
         except Exception as e:
             last_msg = "eval err: " + str(e).splitlines()[0]
