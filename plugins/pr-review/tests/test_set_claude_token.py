@@ -213,9 +213,10 @@ DRIVER = HERE / "fixtures" / "ptydrive.pl"
 
 
 def real_terminal() -> bool:
-    if shutil.which("bash") is None:
+    found = shutil.which("bash")
+    if found is None:
         return False
-    probe = subprocess.run([shutil.which("bash"), "-c", "uname -o; test -e /dev/ptmx && command -v perl"],
+    probe = subprocess.run([found, "-c", "uname -o; test -e /dev/ptmx && command -v perl"],
                            capture_output=True, text=True, timeout=30)
     return probe.returncode == 0 and ("Msys" in probe.stdout or "Cygwin" in probe.stdout)
 
