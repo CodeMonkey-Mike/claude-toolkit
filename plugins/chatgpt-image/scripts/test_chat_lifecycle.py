@@ -20,38 +20,45 @@
 # Usage: python test_chat_lifecycle.py   (needs the chatgpt profile; do NOT run
 #        while an image-gen stage holds the chatgpt stage lock)
 
+from __future__ import annotations
+import io
 import json
 import re
 import sys
 import tempfile
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import chat_pool as pool          # noqa: E402
 import chat_delete                # noqa: E402
 import reconcile_chats            # noqa: E402
 
-sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+if TYPE_CHECKING:  # types only: nothing here runs
+    from playwright.sync_api import Page
+
+if isinstance(sys.stdout, io.TextIOWrapper):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 T = "lifecycle-test-broll"          # contains "broll" -> "b-roll: " prefix
-PASS = FAIL = 0
+passed = failed = 0
 
 
-def check(name, cond, detail: object = ""):
-    global PASS, FAIL
+def check(name: str, cond: object, detail: object = "") -> None:
+    global passed, failed
     print(f"  {'PASS' if cond else 'FAIL'}  {name}{(' — ' + str(detail)) if detail else ''}")
     if cond:
-        PASS += 1
+        passed += 1
     else:
-        FAIL += 1
+        failed += 1
 
 
-def cid(url):
+def cid(url: str | None) -> str | None:
     m = re.search(r"/c/([a-z0-9-]+)", str(url or ""), re.IGNORECASE)
     return m.group(1) if m else None
 
 
-def new_throwaway_chat(page):
+def new_throwaway_chat(page: Page) -> str | None:
     page.goto("https://chatgpt.com/", wait_until="domcontentloaded", timeout=60000)
     box = page.locator("#prompt-textarea")
     box.wait_for(state="visible", timeout=30000)
@@ -73,16 +80,16 @@ def new_throwaway_chat(page):
     return cid(page.url)
 
 
-def api_get(page, chat_id):
-    return chat_delete._api_get_chat(page, chat_id)
+def api_get(page: Page, chat_id: str | None) -> chat_delete.ChatStatus:
+    return chat_delete._api_get_chat(page, chat_id or "null")  # None reached the JS as null: '/conversation/' + null
 
 
-def api_hide(page, chat_id):
+def api_hide(page: Page, chat_id: str) -> int:
     """Raw cleanup of our OWN un-renamed test chat (bypasses the gate on purpose)."""
     return page.evaluate(chat_delete._HIDE_JS, chat_id).get("status")
 
 
-def main():
+def main() -> None:
     reg = Path(tempfile.gettempdir()) / "chat-lifecycle-test-registry.json"
     reg.write_text(json.dumps({"cap": 25, "chats": [], "retired": []}), encoding="utf-8")
     print(f"temp registry: {reg}")
@@ -221,8 +228,8 @@ def main():
         finally:
             browser.close()
 
-    print(f"\n{PASS} passed, {FAIL} failed")
-    sys.exit(1 if FAIL else 0)
+    print(f"\n{passed} passed, {failed} failed")
+    sys.exit(1 if failed else 0)
 
 
 if __name__ == "__main__":

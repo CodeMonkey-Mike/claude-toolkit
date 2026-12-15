@@ -35,12 +35,15 @@
 # Opens the shared chatgpt-profile Chrome on a live run — do NOT run while an image-gen
 # batch is in flight (a locked profile fails loudly; everything stays queued).
 
+from __future__ import annotations
 import argparse
+import io
 import json
 import re
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import chat_pool as pool          # noqa: E402
@@ -48,13 +51,19 @@ import chat_delete                # noqa: E402
 import reconcile_chats            # noqa: E402
 import project_folders            # noqa: E402
 
-sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+if TYPE_CHECKING:  # types only: nothing here runs, so importing this module stays as it was
+    from playwright.sync_api import Page
+    # build_plan: (every chat to delete, with its why), (active chats to retire first, why), the active chats kept
+    Plan = tuple[list[pool.Entry], list[tuple[pool.Entry, str]], list[pool.Entry]]
+
+if isinstance(sys.stdout, io.TextIOWrapper) and isinstance(sys.stderr, io.TextIOWrapper):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
 TERMINAL = {"completed", "archived"}
 
 
-def batch_status_map():
+def batch_status_map() -> dict[str, object]:
     batches = project_folders.folder("batches_file")
     if batches is None:
         print("  no batches file named (batches_file in .claude/chatgpt-image.json) — "
@@ -70,7 +79,7 @@ def batch_status_map():
         return {}
 
 
-def build_plan(reg, statuses, retire_purposes):
+def build_plan(reg: pool.Registry, statuses: dict[str, object], retire_purposes: set[str]) -> Plan:
     plan, to_retire = [], []
     for c in reg.get("retired") or []:
         plan.append({**c, "why": c.get("reason") or "previously retired"})
@@ -93,13 +102,13 @@ def build_plan(reg, statuses, retire_purposes):
     return plan, to_retire, kept
 
 
-def print_last_reconcile(reg):
+def print_last_reconcile(reg: pool.Registry) -> None:
     lr = reg.get("last_reconcile")
     if not lr:
         print("  last reconcile: never run — a live cleanup (or reconcile_chats.py) "
               "runs it")
         return
-    at = reconcile_chats._ts(lr.get("at"))
+    at = reconcile_chats.ts(lr.get("at"))
     age = ""
     if at:
         h = (datetime.now(timezone.utc) - at).total_seconds() / 3600
@@ -118,7 +127,7 @@ def print_last_reconcile(reg):
               "--approved-file <json>)")
 
 
-def approved_deletes(page, path, reg_path=None):
+def approved_deletes(page: Page, path: str, reg_path: pool.RegPath = None) -> tuple[int, int]:
     """Delete exactly the chats Mike approved. File: {"approved": [url|id, ...]} or a
     bare list. Rename-to-gated first (an explicit, logged write), then the standard
     verified delete."""
@@ -136,6 +145,7 @@ def approved_deletes(page, path, reg_path=None):
             fail += 1
             continue
         url = f"https://chatgpt.com/c/{cid}"
+        pre: chat_delete.ChatStatus
         try:
             pre = chat_delete._api_get_chat(page, cid)
         except Exception as e:
@@ -184,7 +194,7 @@ def approved_deletes(page, path, reg_path=None):
     return ok, fail
 
 
-def main():
+def main() -> None:
     ap = argparse.ArgumentParser(description="Delete spent ChatGPT image chats and "
                                              "reconcile the registry (one browser session).")
     ap.add_argument("--dry-run", action="store_true")
