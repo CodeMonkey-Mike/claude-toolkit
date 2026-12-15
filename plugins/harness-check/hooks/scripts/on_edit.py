@@ -16,7 +16,7 @@ import io
 import json
 import os
 import sys
-from contextlib import redirect_stdout
+from contextlib import redirect_stdout, suppress
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
@@ -65,10 +65,9 @@ def main() -> int:
         code = hc.main(["--root", str(root or hc.find_root(path)), "--quiet-pass", str(path)])
     if code == 0:
         return 0
-    try:
-        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
-    except (AttributeError, ValueError):
-        pass
+    if isinstance(sys.stderr, io.TextIOWrapper):
+        with suppress(AttributeError, ValueError):
+            sys.stderr.reconfigure(encoding="utf-8", errors="replace")
     sys.stderr.write("harness-check (the file you just wrote is over a limit; fix it now):\n" + out.getvalue())
     return 2
 
