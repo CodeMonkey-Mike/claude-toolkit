@@ -22,7 +22,11 @@ import time
 import urllib.error
 import uuid
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
 from urllib.request import Request, urlopen
+
+if TYPE_CHECKING:
+    from transcribe import Segment
 
 
 GROQ_ENDPOINT = "https://api.groq.com/openai/v1/audio/transcriptions"
@@ -151,7 +155,7 @@ MAX_429_RETRIES = 2
 RETRY_BASE_DELAY = 2.0
 
 
-def _post_whisper(endpoint: str, api_key: str, model: str, audio_path: Path) -> dict:
+def _post_whisper(endpoint: str, api_key: str, model: str, audio_path: Path) -> dict[str, Any]:
     fields = {
         "model": model,
         "response_format": "verbose_json",
@@ -246,9 +250,9 @@ def _retry_after(exc: urllib.error.HTTPError) -> float | None:
         return None
 
 
-def _segments_from_response(data: dict) -> list[dict]:
+def _segments_from_response(data: dict[str, Any]) -> list[Segment]:
     """Convert Whisper verbose_json into our {start, end, text} segment format."""
-    out: list[dict] = []
+    out: list[Segment] = []
     for seg in data.get("segments") or []:
         text = (seg.get("text") or "").strip()
         if not text:
@@ -272,7 +276,7 @@ def transcribe_video(
     audio_out: Path,
     backend: str | None = None,
     api_key: str | None = None,
-) -> tuple[list[dict], str]:
+) -> tuple[list[Segment], str]:
     """Run the full flow: extract audio → upload → parse segments.
 
     Returns (segments, backend_used). Raises SystemExit on any failure.

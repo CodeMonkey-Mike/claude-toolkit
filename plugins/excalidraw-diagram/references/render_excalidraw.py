@@ -16,9 +16,10 @@ import argparse
 import json
 import sys
 from pathlib import Path
+from typing import Any
 
 
-def validate_excalidraw(data: dict) -> list[str]:
+def validate_excalidraw(data: dict[str, object]) -> list[str]:
     """Validate Excalidraw JSON structure. Returns list of errors (empty = valid)."""
     errors: list[str] = []
 
@@ -35,7 +36,7 @@ def validate_excalidraw(data: dict) -> list[str]:
     return errors
 
 
-def compute_bounding_box(elements: list[dict]) -> tuple[float, float, float, float]:
+def compute_bounding_box(elements: list[dict[str, Any]]) -> tuple[float, float, float, float]:
     """Compute bounding box (min_x, min_y, max_x, max_y) across all elements."""
     min_x = float("inf")
     min_y = float("inf")

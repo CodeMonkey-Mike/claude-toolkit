@@ -25,6 +25,19 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from typing import TypedDict
+
+
+class SetupStatus(TypedDict):
+    """The preflight snapshot _status() builds and --json prints."""
+
+    status: str
+    first_run: bool
+    missing_binaries: list[str]
+    whisper_backend: str | None
+    has_api_key: bool
+    config_file: str
+    platform: str
 
 
 REQUIRED_BINARIES = ["ffmpeg", "ffprobe", "yt-dlp"]
@@ -196,7 +209,7 @@ def _install_hint_windows(missing: list[str]) -> str:
     return "\n  ".join(hints) if hints else "nothing to install"
 
 
-def _status() -> dict:
+def _status() -> SetupStatus:
     """Structured preflight snapshot."""
     missing = _check_binaries()
     has_key, backend = _have_api_key()
