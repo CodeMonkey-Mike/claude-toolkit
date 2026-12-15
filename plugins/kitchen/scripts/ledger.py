@@ -23,6 +23,8 @@ ticket took, how many times the taster sent it back, and how many review rounds 
 from __future__ import annotations
 
 import argparse
+import contextlib
+import io
 import json
 import sys
 from collections.abc import Callable
@@ -47,32 +49,32 @@ def paths(d: Path) -> tuple[Path, Path]:
     return d / "ledger.json", d / "ledger.md"
 
 
-def load(d: Path) -> dict:
+def load(d: Path) -> dict[str, Any]:
     j, _ = paths(d)
     if not j.is_file():
         raise LedgerError(f"no ledger in {d}: start one with `init`")
     return json.loads(j.read_text(encoding="utf-8"))
 
 
-def save(d: Path, led: dict) -> None:
+def save(d: Path, led: dict[str, Any]) -> None:
     j, m = paths(d)
     led["updated"] = now()
     j.write_text(json.dumps(led, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     m.write_text(render(led), encoding="utf-8")
 
 
-def ticket(led: dict, tid: str) -> dict:
+def ticket(led: dict[str, Any], tid: str) -> dict[str, Any]:
     for t in led["tickets"]:
         if t["id"] == tid:
             return t
     raise LedgerError(f"no ticket {tid} in this ledger (it has: {', '.join(t['id'] for t in led['tickets']) or 'none'})")
 
 
-def event(led: dict, text: str) -> None:
+def event(led: dict[str, Any], text: str) -> None:
     led["timeline"].append(f"{now()} {text}")
 
 
-def render(led: dict) -> str:
+def render(led: dict[str, Any]) -> str:
     ts = led["tickets"]
     count = {s: sum(1 for t in ts if t["state"] == s) for s in STATES}
     lines = [
@@ -290,8 +292,7 @@ def main(argv: list[str]) -> int:
 
 if __name__ == "__main__":
     for stream in (sys.stdout, sys.stderr):  # a title the console can't encode must not crash the chef
-        try:
-            stream.reconfigure(errors="replace")
-        except (AttributeError, ValueError):
-            pass
+        if isinstance(stream, io.TextIOWrapper):
+            with contextlib.suppress(AttributeError, ValueError):
+                stream.reconfigure(errors="replace")
     sys.exit(main(sys.argv[1:]))
