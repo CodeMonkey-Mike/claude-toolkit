@@ -81,12 +81,12 @@ def new_throwaway_chat(page: Page) -> str | None:
 
 
 def api_get(page: Page, chat_id: str | None) -> chat_delete.ChatStatus:
-    return chat_delete._api_get_chat(page, chat_id or "null")  # None reached the JS as null: '/conversation/' + null
+    return chat_delete.api_get_chat(page, chat_id or "null")  # None reached the JS as null: '/conversation/' + null
 
 
 def api_hide(page: Page, chat_id: str) -> int:
     """Raw cleanup of our OWN un-renamed test chat (bypasses the gate on purpose)."""
-    return page.evaluate(chat_delete._HIDE_JS, chat_id).get("status")
+    return page.evaluate(chat_delete.HIDE_JS, chat_id).get("status")
 
 
 def main() -> None:

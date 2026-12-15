@@ -77,7 +77,7 @@ JOURNAL_MAX = 100                                   # runs / manual_deletes kept
 TITLE_GATE_RE = re.compile(r"^(b-roll|social)\b", re.IGNORECASE)
 
 
-def _now_iso_z() -> str:
+def now_iso_z() -> str:
     """JS `new Date().toISOString()` shape: 2026-08-09T14:03:22.123Z (the registry is
     shared with the JS stack; keep the timestamp format identical)."""
     return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
@@ -140,7 +140,7 @@ def _push_retired(d: Registry, chat: Entry, reason: str) -> None:
         return
     if any(x.get("url") == chat["url"] for x in d["retired"]):
         return
-    d["retired"].append({**chat, "retired_at": _now_iso_z(), "reason": reason})
+    d["retired"].append({**chat, "retired_at": now_iso_z(), "reason": reason})
 
 
 def title_for(purpose: str) -> str:
@@ -161,7 +161,7 @@ def register_new_chat(purpose: str, url: str, batch: str | None = None, title: s
     for old in [x for x in d["chats"] if x.get("purpose") == purpose]:
         _push_retired(d, old, "rotated: replaced by a fresh chat")
     d["chats"] = [x for x in d["chats"] if x.get("purpose") != purpose]
-    entry = {"purpose": purpose, "url": url, "count": 0, "created_at": _now_iso_z()}
+    entry = {"purpose": purpose, "url": url, "count": 0, "created_at": now_iso_z()}
     if batch:
         entry["batch"] = batch
     if title:
@@ -353,7 +353,7 @@ def queue_orphan(url: str, purpose: str, title: str, reason: str, reg_path: RegP
     if url in known:
         return False
     _push_retired(d, {"purpose": purpose, "url": url, "count": 0,
-                      "created_at": _now_iso_z(), "title": title, "adopted": True}, reason)
+                      "created_at": now_iso_z(), "title": title, "adopted": True}, reason)
     save(d, reg_path)
     print(f"  [chat-pool] orphan queued for deletion ({reason}): {url}")
     return True
@@ -365,7 +365,7 @@ def journal_start(purpose: str, batch: str | None = None, reg_path: RegPath = No
     reconcile_chats puts an unregistered chat created inside a window on REVIEW."""
     d = load(reg_path)
     runs = d.setdefault("runs", [])
-    now = _now_iso_z()
+    now = now_iso_z()
     rid = f"{now}|{purpose}"
     runs.append({"id": rid, "purpose": purpose, "batch": batch, "started": now, "ended": None})
     del runs[:-JOURNAL_MAX]
@@ -379,7 +379,7 @@ def journal_end(rid: str | None, reg_path: RegPath = None, **fields: object) -> 
     d = load(reg_path)
     for r in d.get("runs", []):
         if r.get("id") == rid:
-            r["ended"] = _now_iso_z()
+            r["ended"] = now_iso_z()
             r.update({k: v for k, v in fields.items() if v is not None})
             save(d, reg_path)
             return
@@ -395,7 +395,7 @@ def set_last_reconcile(summary: Mapping[str, object], reg_path: RegPath = None) 
     """Persist the latest reconcile counts (+ the review list) so cleanup's dry-run can
     show them without opening a browser."""
     d = load(reg_path)
-    d["last_reconcile"] = {"at": _now_iso_z(), **summary}
+    d["last_reconcile"] = {"at": now_iso_z(), **summary}
     save(d, reg_path)
 
 
@@ -404,7 +404,7 @@ def record_manual_delete(url: str, title: str, reg_path: RegPath = None) -> None
     --approved-file): the only path that deletes a chat the registry never recorded."""
     d = load(reg_path)
     lst = d.setdefault("manual_deletes", [])
-    lst.append({"url": url, "title": title, "at": _now_iso_z()})
+    lst.append({"url": url, "title": title, "at": now_iso_z()})
     del lst[:-JOURNAL_MAX]
     save(d, reg_path)
 
@@ -478,7 +478,7 @@ def record_gate_skip(chat: Entry, note: str | None, reg_path: RegPath = None) ->
     d["retired"] = [x for x in d["retired"] if x.get("url") != chat.get("url")]
     skipped = d.setdefault("title_gate_skipped", [])
     if not any(x.get("url") == chat.get("url") for x in skipped):
-        skipped.append({**chat, "gate_skipped_at": _now_iso_z(), "gate_note": note})
+        skipped.append({**chat, "gate_skipped_at": now_iso_z(), "gate_note": note})
     save(d, reg_path)
 
 

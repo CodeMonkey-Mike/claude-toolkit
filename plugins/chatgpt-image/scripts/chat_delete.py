@@ -117,6 +117,12 @@ def _api_get_chat(page: Page, chat_id: str, waits: tuple[int, ...] = RATE_LIMIT_
     return r
 
 
+# Public names for the scripts that use them: delete_chats.py, reconcile_chats.py, test_chat_lifecycle.py
+api_get_chat = _api_get_chat
+HIDE_JS = _HIDE_JS
+RENAME_JS = _RENAME_JS
+
+
 def delete_chat(page: Page, url: str) -> DeleteResult:
     """Delete one chat by /c/ URL. Returns {ok, how?, note?, gated?}; never raises."""
     m = CHAT_ID_RE.search(str(url or ""))
