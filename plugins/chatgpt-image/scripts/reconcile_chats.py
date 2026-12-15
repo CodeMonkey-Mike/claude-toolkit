@@ -46,20 +46,37 @@
 # or beside the registry when the project names none.
 # delete_chats.py (cleanup) calls run_reconcile(page, ...) inside its own session.
 
+from __future__ import annotations
 import argparse
+import io
 import json
 import re
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import chat_pool as pool          # noqa: E402
 import chat_delete                # noqa: E402
 import project_folders            # noqa: E402
 
-sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+if TYPE_CHECKING:  # types only: nothing here runs, so importing this module stays as it was
+    from collections.abc import Container
+    from typing import NotRequired, TypedDict
+    from playwright.sync_api import Page
+    # One conversation as _LIST_JS returns it.
+    LiveChat = TypedDict("LiveChat", {"id": str, "title": str, "created": str, "updated": str, "archived": bool})
+    Window = tuple[str | None, str | None, pool.Entry]  # pool.run_windows: (started, ended or None, the run)
+    # What run_reconcile returns and records as last_reconcile; review_file and fixed only when it wrote them.
+    Summary = TypedDict("Summary", {"live": int, "dead": int, "drifted": int, "orphans": int, "review": int,
+        "queued": int, "review_list": list[dict[str, str]], "orphan_list": list[dict[str, str]],
+        "review_file": NotRequired[str], "fixed": NotRequired[dict[str, int]]})
+    Fatal = TypedDict("Fatal", {"error": str})  # run_reconcile when the account could not be listed
+
+if isinstance(sys.stdout, io.TextIOWrapper) and isinstance(sys.stderr, io.TextIOWrapper):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
 # List conversations via the same in-page backend API the delete/rename paths use
 # (literal JS body, session-token authed; sidebar scraping is not a data source).
@@ -97,12 +114,12 @@ WINDOW_PAD = timedelta(minutes=2)       # clock slack around a journaled run win
 OPEN_WINDOW_CAP = timedelta(hours=6)    # a window never closed (crash/kill) counts this long
 
 
-def cid_of(url):
+def cid_of(url: str | None) -> str | None:
     m = chat_delete.CHAT_ID_RE.search(str(url or ""))
     return m.group(1) if m else None
 
 
-def _ts(s):
+def _ts(s: str | None) -> datetime | None:
     """ISO-8601 (ChatGPT create_time / registry Z-times) -> aware datetime, or None."""
     if not s:
         return None
@@ -113,7 +130,10 @@ def _ts(s):
         return None
 
 
-def list_live(page, limit=0):
+ts = _ts  # _ts under a public name, for delete_chats.py
+
+
+def list_live(page: Page, limit: int = 0) -> tuple[list[LiveChat], list[str]]:
     """Every conversation on the account (visible + archived), de-duplicated by id."""
     live, errors = [], []
     for archived in (False, True):
@@ -130,7 +150,7 @@ def list_live(page, limit=0):
     return out, errors
 
 
-def review_reason(chat, windows, since=None):
+def review_reason(chat: LiveChat, windows: list[Window], since: datetime | None = None) -> str | None:
     """Why an unregistered, un-prefixed live chat lands on REVIEW — or None."""
     created = _ts(chat.get("created"))
     if created is None:
@@ -150,8 +170,8 @@ def review_reason(chat, windows, since=None):
     return None
 
 
-def run_reconcile(page, reg_path=None, limit=0, fix=False, since=None,
-                  fix_ids=None) -> dict:
+def run_reconcile(page: Page, reg_path: pool.RegPath = None, limit: int = 0, fix: bool = False,
+                  since: datetime | None = None, fix_ids: Container[str | None] | None = None) -> Summary | Fatal:
     """The reconcile pass on an already-open, authed page (on chatgpt.com). Returns the
     summary it also writes to the registry's `last_reconcile`.
 
@@ -198,7 +218,7 @@ def run_reconcile(page, reg_path=None, limit=0, fix=False, since=None,
     unknown = [c for c in live if c["id"] not in known_ids]
     orphans = [c for c in unknown if pool.TITLE_GATE_RE.match(c.get("title") or "")]
     windows = pool.run_windows(reg_path)
-    review = []
+    review: list[tuple[LiveChat, str]] = []
     for c in unknown:
         if pool.TITLE_GATE_RE.match(c.get("title") or ""):
             continue
@@ -230,7 +250,7 @@ def run_reconcile(page, reg_path=None, limit=0, fix=False, since=None,
         print(f"QUEUED  {len(retired)} retired chat(s) awaiting the delete sweep (normal; "
               "the sweep runs at the end of every gen run and in cleanup)")
 
-    summary = {
+    summary: Summary = {
         "live": len(live), "dead": len(dead), "drifted": len(drifted),
         "orphans": len(orphans), "review": len(review), "queued": len(retired),
         "review_list": [{"id": c["id"], "title": c["title"], "created": c["created"][:19],
@@ -289,7 +309,7 @@ def run_reconcile(page, reg_path=None, limit=0, fix=False, since=None,
     return summary
 
 
-def main():
+def main() -> None:
     ap = argparse.ArgumentParser(description="Reconcile the pooled-chat registry "
                                              "against the live ChatGPT account.")
     ap.add_argument("--fix", action="store_true",

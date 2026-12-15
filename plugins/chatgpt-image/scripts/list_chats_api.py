@@ -16,32 +16,44 @@
 # Usage: python list_chats_api.py [--json <out.json>] [--registry <path>]
 # Needs the chatgpt profile free: do not run while an image run holds it.
 
+from __future__ import annotations
 import argparse
+import io
 import json
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import chat_pool as pool  # noqa: E402
 import reconcile_chats  # noqa: E402
 
-sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+if TYPE_CHECKING:  # types only: nothing here runs, so importing this module stays as it was
+    from typing import TypedDict
+    # Which registry list knows a conversation id, and its purpose there.
+    Known = TypedDict("Known", {"purpose": str | None, "where": str})
+    # One chat of the inventory (the --json report's "chats").
+    Row = TypedDict("Row", {"id": str, "title": str, "create_time": str, "update_time": str, "is_archived": bool,
+        "bucket": str, "url": str, "registered": str | None, "purpose": str | None})
+
+if isinstance(sys.stdout, io.TextIOWrapper) and isinstance(sys.stderr, io.TextIOWrapper):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
 SHOWN = 40
 
 
-def inventory(live, reg):
+def inventory(live: list[reconcile_chats.LiveChat], reg: pool.Registry) -> tuple[list[Row], dict[str | None, Known]]:
     """Join the live conversation list with the registry's active + retired lists.
     Newest update first. Pure (no browser), so it can be tested on its own."""
-    known = {}
+    known: dict[str | None, Known] = {}
     for c in reg.get("chats", []):
         known[reconcile_chats.cid_of(c.get("url"))] = {"purpose": c.get("purpose"), "where": "active"}
     for c in reg.get("retired", []):
         known[reconcile_chats.cid_of(c.get("url"))] = {"purpose": c.get("purpose"), "where": "retired"}
     known.pop(None, None)
-    chats = []
+    chats: list[Row] = []
     for c in live:
         k = known.get(c["id"])
         chats.append({
@@ -57,7 +69,7 @@ def inventory(live, reg):
     return chats, known
 
 
-def main():
+def main() -> None:
     ap = argparse.ArgumentParser(description="List every ChatGPT conversation on the account (read-only).")
     ap.add_argument("--json", default=None, help="write the full list to this file")
     ap.add_argument("--registry", default=None, help="alternate registry path (tests)")
