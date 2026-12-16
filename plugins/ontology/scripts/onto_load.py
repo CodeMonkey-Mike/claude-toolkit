@@ -51,8 +51,10 @@ The fields:
   than one meaning, so a reader can tell which one the site uses. A blank text counts as missing.
 - **dates** (`certified.on`, `retired`): 2026-12-15, or a full timestamp.
 
-Every plain value is text except true/false, null and dates (onto_yaml.py says why). This module reports only a
-broken file shape: a wrong type, an unknown field, a bad or shared id. What the file means is checked on the graph.
+Every plain value is text except true/false, null and dates (onto_yaml.py says why). The file holds no YAML tag
+(`!!str`, `!foo`), anchor (`&x`) or alias (`*x`): no field needs one, and the first is refused with its line. A text
+that starts with `!`, `&` or `*` goes in quotes. This module reports only a broken file shape: a wrong type, an unknown
+field, a bad or shared id. What the file means is checked on the graph.
 """
 from __future__ import annotations
 

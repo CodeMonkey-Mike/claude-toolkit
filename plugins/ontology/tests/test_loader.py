@@ -1,17 +1,20 @@
-"""Tests for reading ontology.yaml (onto_yaml.py, onto_load.py): YAML 1.1's traps, duplicate keys, one id for one
-thing, and a broken file shape reported in plain sentences, while what SHACL checks gets through to it.
+"""Tests for reading ontology.yaml (onto_yaml.py, onto_load.py): YAML 1.1's traps, duplicate keys, YAML tags, anchors
+and aliases refused, one id for one thing, and a broken file shape reported in plain sentences, while what SHACL checks
+gets through to it.
 
 Run:  python -m pytest -q -p no:cacheprovider plugins/ontology/tests
 """
 from __future__ import annotations
 
 import datetime
+import subprocess
+import sys
 import textwrap
 from pathlib import Path
 
 import pytest
 
-from ontology_testkit import module
+from ontology_testkit import SCRIPTS, module
 
 loader = module("onto_load")
 graphs = module("onto_graph")
@@ -118,9 +121,74 @@ def test_a_date_that_does_not_exist_stays_text(tmp_path: Path, value: str) -> No
     assert (onto.terms[0].retired, onto.terms[0].certified_on) == (value, value)
 
 
-def test_an_explicit_timestamp_that_is_not_one_stays_text(tmp_path: Path) -> None:
-    onto = loader.load(write(tmp_path, MINIMAL + "    retired: !!timestamp soon\n"))
-    assert onto.terms[0].retired == "soon"
+def refused(line: int, found: str, what: str) -> str:
+    """The one sentence a YAML tag, anchor or alias gets, after the file's name."""
+    return (f"ontology.yaml: line {line}: '{found}' is a YAML {what}, and ontology.yaml uses no tags, anchors or "
+            "aliases; if it is meant as text, put the value in quotes")
+
+
+@pytest.mark.parametrize(("text", "line", "found", "what"), [
+    (MINIMAL + "    retired: !!timestamp 2026-12-15\n", 12, "!!timestamp", "tag"),
+    (MINIMAL + "    retired: !!timestamp soon\n", 12, "!!timestamp", "tag"),
+    (MINIMAL + "    example: !!str Open your wallet.\n", 12, "!!str", "tag"),
+    (MINIMAL + "    example: !foo Open your wallet.\n", 12, "!foo", "tag"),
+    (MINIMAL + "    example: !<tag:yaml.org,2002:str> Open your wallet.\n", 12, "!<tag:yaml.org,2002:str>", "tag"),
+    (MINIMAL + "    example: ! Open your wallet.\n", 12, "!", "tag"),
+    (MINIMAL + "    example: !!int abc\n", 12, "!!int", "tag"),
+    (MINIMAL + "    example: !!float x\n", 12, "!!float", "tag"),
+    (MINIMAL.replace("{transitive: true}", "{transitive: !!bool maybe}"), 5, "!!bool", "tag"),
+    (MINIMAL + "    example: &ex Open your wallet.\n", 12, "&ex", "anchor"),
+    (MINIMAL + "    example: *new\n", 12, "*new", "alias"),
+    (MINIMAL + "    names: [wallet]\n    rules: [Only the first is named.]\n    example: *ex\n    retired: !!str x\n",
+     14, "*ex", "alias"),
+    (MINIMAL.replace("  feature: {}\n", "  feature: &f\n    kinds: {again: *f}\n"), 3, "&f", "anchor"),
+])
+def test_a_yaml_tag_anchor_or_alias_is_refused_with_its_line(tmp_path: Path, text: str, line: int, found: str,
+                                                             what: str) -> None:
+    """No field needs one: the first is refused before any value is built, so a tag can't slip a value past its type
+    and an alias can't make the content hold itself."""
+    assert problems(tmp_path, text) == [refused(line, found, what)]
+
+
+def laughs(levels: int, width: int) -> str:
+    """'Billion laughs' in the kinds: each kind holds `width` copies of the one before it, through aliases."""
+    nested = ["  l0: &l0 {}"]
+    for n in range(1, levels + 1):
+        copies = ", ".join(f"k{i}: *l{n - 1}" for i in range(width))
+        nested.append(f"  l{n}: &l{n} {{kinds: {{{copies}}}}}")
+    return MINIMAL.replace("  feature: {}\n", "  feature: {}\n" + "\n".join(nested) + "\n")
+
+
+LOAD_IN_A_CHILD = """\
+import sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import onto_load
+try:
+    onto_load.load(Path(sys.argv[2]))
+except onto_load.OntologyError as e:
+    print("\\n".join(e.problems))
+"""
+
+
+def test_nested_aliases_are_refused_quickly(tmp_path: Path) -> None:
+    """9 levels of 9 copies: followed, the aliases make 9**9 kinds, and reading them would never end. In a child
+    process with a short timeout, so a hang fails this test instead of hanging the suite."""
+    path = write(tmp_path, laughs(9, 9))
+    done = subprocess.run([sys.executable, "-c", LOAD_IN_A_CHILD, str(SCRIPTS), str(path)], capture_output=True,
+                          encoding="utf-8", timeout=10)
+    assert (done.returncode, done.stdout, done.stderr) == (0, refused(4, "&l0", "anchor") + "\n", "")
+
+
+def test_text_that_only_looks_like_a_tag_anchor_or_alias_stays_text(tmp_path: Path) -> None:
+    """Quoted, inside a line, or in a block text, !, & and * are plain characters: the refusal reads YAML's own
+    tokens, not the text."""
+    onto = loader.load(write(tmp_path, MINIMAL + "    names: [\"!foo\", '&x', \"*x\", R&D]\n"
+                                                 "    rules:\n      - R&D * 2 !ok\n"
+                                                 "    example: |\n      *new in 2026\n      &more\n      !important\n"))
+    term = onto.terms[0]
+    assert (term.names, term.rules, term.example) == (["!foo", "&x", "*x", "R&D"], ["R&D * 2 !ok"],
+                                                      "*new in 2026\n&more\n!important")
 
 
 def test_what_shacl_checks_gets_through_the_loader(tmp_path: Path) -> None:
@@ -164,16 +232,11 @@ def test_what_shacl_checks_gets_through_the_loader(tmp_path: Path) -> None:
     (MINIMAL.replace("coins.", "co\x01ins."), "not valid YAML: line 10: the character U+0001 is not allowed in YAML; "
                                              "delete it"),
     ("# a bell \x07\n" + MINIMAL, "not valid YAML: line 1: the character U+0007 is not allowed in YAML; delete it"),
-    (MINIMAL + "    example: !!int abc\n", "not valid YAML: line 12: 'abc' can't be read as !!int"),
-    (MINIMAL + "    example: !!int ''\n", "not valid YAML: line 12: '' can't be read as !!int"),
-    (MINIMAL + "    example: !!float x\n", "not valid YAML: line 12: 'x' can't be read as !!float"),
-    (MINIMAL.replace("{transitive: true}", "{transitive: !!bool maybe}"),
-     "not valid YAML: line 5: 'maybe' can't be read as !!bool"),
     (MINIMAL.replace("source: the shop's notes", 'source: "\\ud83d\\ude00"'),   # quote() can't encode it
      "not valid YAML: line 11: U+D83D is half of a UTF-16 pair, not a character: write the character itself"),
     (MINIMAL + "    example: " + "[" * 1000 + "]" * 1000 + "\n", "not valid YAML: nested too deeply to read"),
-    (MINIMAL.replace("  feature: {}\n", "  feature: &f\n    kinds: {again: *f}\n"),
-     "line 3: this mapping or list holds itself through an alias, so it would never end"),
+    (MINIMAL + "    example: *bold* words\n", "not valid YAML: line 12: while scanning an alias expected alphabetic or "
+                                              "numeric character, but found '*'"),
 ])
 def test_a_broken_file_shape_is_one_plain_sentence(tmp_path: Path, text: str, problem: str) -> None:
     assert problems(tmp_path, text) == [f"ontology.yaml: {problem}"]
