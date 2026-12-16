@@ -1,11 +1,13 @@
 """Tests for ontology.py as a command: where --root may go, the exit codes, UTF-8 output on a console that defaults
-to cp1252, and a broken file reported without a traceback.
+to cp1252, and a broken file, a query file that isn't UTF-8 or an --out it can't write reported without a traceback.
 
 Run:  python -m pytest -q -p no:cacheprovider plugins/ontology/tests
 """
 from __future__ import annotations
 
 from pathlib import Path
+
+import pytest
 
 from ontology_testkit import edit, run
 
@@ -67,6 +69,50 @@ def test_a_date_that_does_not_exist_is_never_a_traceback(site: Path) -> None:
     for args in (("build",), ("impact", "account")):
         done = run(*args, "--root", str(site))
         assert (done.returncode, done.stderr) == (0, ""), done.stderr
+
+
+HALF_PAIR = '!!timestamp "\\ud83d"'   # YAML reads the escape as half of a UTF-16 pair
+
+
+@pytest.mark.parametrize(("old", "new", "line"), [
+    ("    source: the pricing notes, 2026-12\n", f"    source: {HALF_PAIR}\n", 57),
+    ("    certified: {by: Robin, on: 2026-11-01}\n", f"    certified: {{by: {HALF_PAIR}, on: 2026-11-01}}\n", 90),
+])
+def test_a_broken_character_behind_a_tag_is_refused_never_a_traceback(site: Path, old: str, new: str,
+                                                                      line: int) -> None:
+    """T12's second tasting: behind !!timestamp the half pair stayed text, and quote() crashed on it as the graph was
+    built (onto_graph.py add_provenance), in every command. The tag is refused first."""
+    edit(site, old, new)
+    problem = (f"ontology.yaml: line {line}: '!!timestamp' is a YAML tag, and ontology.yaml uses no tags, anchors or "
+               "aliases; if it is meant as text, put the value in quotes")
+    check = run("check", "--root", str(site))
+    assert (check.returncode, check.stdout, check.stderr) == (
+        1, f"FAIL  {problem}\nONTOLOGY FAILED: 1 failure, 0 warnings\n", "")
+    build = run("build", "--root", str(site))
+    assert (build.returncode, build.stdout, build.stderr) == (1, "", f"ontology: {problem}\n")
+
+
+def test_a_query_file_that_is_not_utf8(site: Path, tmp_path: Path) -> None:
+    query = tmp_path / "q.rq"
+    text = "SELECT ?t WHERE { ?t rdfs:comment ?m }   # the caf\xe9 terms\n"
+    query.write_bytes(text.encode("cp1252"))   # one byte a letter, so the byte is the letter's place
+    done = run("query", "--file", str(query), "--root", str(site))
+    assert (done.returncode, done.stdout, done.stderr) == (
+        1, "", f"ontology: can't read the query file {query}: not UTF-8 text (byte {text.index(chr(0xe9))})\n")
+
+
+def test_build_out_into_a_missing_folder(site: Path, tmp_path: Path) -> None:
+    folder = tmp_path / "missing"
+    out = folder / "graph.ttl"
+    done = run("build", "--out", str(out), "--root", str(site))
+    assert (done.returncode, done.stdout, done.stderr) == (
+        1, "", f"ontology: can't write {out}: the folder {folder} doesn't exist\n")
+    assert not folder.exists()
+
+
+def test_build_out_onto_a_folder(site: Path, tmp_path: Path) -> None:
+    done = run("build", "--out", str(tmp_path), "--root", str(site))
+    assert (done.returncode, done.stdout, done.stderr) == (1, "", f"ontology: can't write {tmp_path}: it is a folder\n")
 
 
 def test_a_root_that_is_no_folder(tmp_path: Path) -> None:

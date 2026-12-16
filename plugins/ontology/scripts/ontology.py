@@ -85,13 +85,27 @@ def cmd_check(args: argparse.Namespace, root: Path) -> int:
     return 1 if fails else 0
 
 
+def write_out(out: Path, text: str) -> None:
+    """build's --out file, or OntologyError saying why it can't be written. A missing folder is never created."""
+    try:
+        out.write_text(text, encoding="utf-8")
+    except OSError as e:
+        if not out.parent.exists():
+            why = f"the folder {out.parent} doesn't exist"
+        elif out.is_dir():
+            why = "it is a folder"
+        else:
+            why = e.strerror or str(e)
+        raise OntologyError([f"can't write {out}: {why}"]) from None
+
+
 def cmd_build(args: argparse.Namespace, root: Path) -> int:
     onto, graph = load_graph(required_file(root))
     if args.reasoned:
         graph = reason(graph, onto.base)
     text = graph.serialize(format="turtle")
     if args.out:
-        Path(args.out).write_text(text, encoding="utf-8")
+        write_out(Path(args.out), text)
         print(f"wrote {args.out}: {len(graph)} triples{', reasoned' if args.reasoned else ''}")
     else:
         sys.stdout.write(text)
@@ -103,6 +117,8 @@ def cmd_query(args: argparse.Namespace, root: Path) -> int:
         raise OntologyError(["query takes one query: as text, or --file <path>"])
     try:
         text = args.sparql if args.sparql is not None else Path(args.file).read_text(encoding="utf-8-sig")
+    except UnicodeDecodeError as e:
+        raise OntologyError([f"can't read the query file {args.file}: not UTF-8 text (byte {e.start})"]) from None
     except OSError as e:
         raise OntologyError([f"can't read the query file {args.file}: {e.strerror or e}"]) from None
     onto, graph = load_graph(required_file(root))
