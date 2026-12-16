@@ -5,7 +5,9 @@
    sh:Violation fails the check, sh:Warning is printed and doesn't.
 2. The relations every file must have: depends-on, transitive, and uses, with the inverse used-by.
 3. In Python: every lives_in file exists and every page is a route (onto_places.py).
-4. How many live terms are certified: a prov:wasAttributedTo and a prov:generatedAtTime, and no
+4. Every glossary section in a .md file under the root is what `glossary` would write (onto_glossary.py). With no
+   marker line in any .md file, nothing is checked and nothing is printed.
+5. How many live terms are certified: a prov:wasAttributedTo and a prov:generatedAtTime, and no
    prov:invalidatedAtTime. A retired term isn't counted.
 """
 from __future__ import annotations
@@ -27,6 +29,7 @@ from rdflib.plugins.sparql.sparql import Query
 from rdflib.query import Processor
 from rdflib.term import Identifier, Node
 
+from onto_glossary import glossary_problems
 from onto_graph import ONTO, SH, local_id, relation_problems
 from onto_load import Ontology
 from onto_places import file_problem, page_problem, routes
@@ -122,6 +125,10 @@ def place_findings(root: Path, onto: Ontology) -> list[Finding]:
     return found
 
 
+def glossary_findings(root: Path, onto: Ontology) -> list[Finding]:
+    return [Finding(FAIL, "", problem) for problem in glossary_problems(root, onto)]
+
+
 def certified_count(graph: Graph) -> tuple[int, int, int]:
     """(certified live terms, live terms, retired terms)."""
     terms = set(graph.subjects(RDF.type, ONTO.Term))
@@ -133,7 +140,8 @@ def certified_count(graph: Graph) -> tuple[int, int, int]:
 
 def check(root: Path, onto: Ontology, graph: Graph) -> tuple[list[Finding], str]:
     """Every finding, worst first, and the certified line."""
-    found = shacl_findings(graph, onto.base) + relation_findings(graph, onto.base) + place_findings(root, onto)
+    found = (shacl_findings(graph, onto.base) + relation_findings(graph, onto.base) + place_findings(root, onto)
+             + glossary_findings(root, onto))
     certified, live, retired = certified_count(graph)
     line = f"certified: {certified} of {live} live terms"
     if retired:
