@@ -1,0 +1,91 @@
+# A made-up coin shop, for the ontology plugin's tests. It passes `ontology.py check` with no failure and no warning;
+# each test copies it to pytest's temp folder and changes one thing there.
+base: https://example.org/coin-shop/ontology#
+
+kinds:
+  thing:
+    meaning: Anything the shop names.
+    kinds:
+      feature:
+        meaning: Something a member can use.
+      data:
+        meaning: Information the shop keeps or reads.
+
+relations:
+  depends-on:
+    meaning: The first needs the second to work.
+    transitive: true
+  uses:
+    meaning: The first reads or calls the second.
+    inverse: used-by
+  related-to:
+    symmetric: true
+
+terms:
+  - id: account
+    kind: feature
+    meaning: A member's sign-in and profile.
+    names: [account, profile]
+    lives_in:
+      pages: [/login]
+    source: https://example.org/coin-shop/spec
+    certified: {by: Robin, on: 2026-12-15}
+
+  - id: wallet
+    kind: feature
+    meaning: Where a member keeps their coins.
+    names: [wallet, purse]
+    example: Open your wallet to see the balance.
+    rules:
+      - A wallet belongs to one account.
+    lives_in:
+      pages: [/wallet, "/wallet/[id]"]
+      files: [src/lib/wallet.ts]
+      graphql: [WalletQuery]
+    links:
+      - depends-on: account
+      - uses: price-feed
+    source: https://example.org/coin-shop/spec
+    certified: {by: Robin, on: 2026-12-15}
+
+  - id: price-feed
+    kind: data
+    meaning: The latest price of each coin.
+    lives_in:
+      files: [src/lib/prices.ts]
+      graphql: [PricesQuery]
+    source: the pricing notes, 2026-12
+
+  - id: checkout
+    kind: feature
+    meaning: Paying for coins from a wallet.
+    lives_in:
+      pages: [/help/checkout]
+    links:
+      - depends-on: wallet
+      - uses: price-feed
+    source: https://example.org/coin-shop/spec
+
+  - id: payment
+    kind: feature
+    meaning: One transfer of money for an order.
+    links:
+      - depends-on: checkout
+    source: https://example.org/coin-shop/spec
+
+  - id: dashboard
+    kind: feature
+    meaning: The member's first page after sign-in.
+    lives_in:
+      pages: [/]
+    links:
+      - uses: wallet
+      - related-to: account
+    source: https://example.org/coin-shop/spec
+
+  - id: old-cart
+    kind: feature
+    meaning: The basket the shop had before checkout.
+    source: https://example.org/coin-shop/spec
+    certified: {by: Robin, on: 2026-11-01}
+    retired: 2026-12-01

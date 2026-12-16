@@ -1,0 +1,10 @@
+{
+  "name": "ontology",
+  "version": "0.1.0",
+  "description": "What a repo's words mean, as a standard graph: a script reads the repo's ontology.yaml, builds RDF with RDFS, OWL and PROV, checks it with SHACL shapes, reasons with OWL-RL, and answers SPARQL and impact questions. A script that a repo's check runs; no skill or hook.",
+  "author": {
+    "name": "CodeMonkey Mike"
+  },
+  "defaultEnabled": false,
+  "keywords": ["ontology", "rdf", "owl", "shacl", "sparql", "prov", "glossary"]
+}

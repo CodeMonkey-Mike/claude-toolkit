@@ -78,6 +78,12 @@
       "description": "A hook that checks each shell, read and edit call against the repo's .claude/blast-radius.json before it runs, and refuses or asks first for the risky ones.",
       "source": "./plugins/blast-radius",
       "category": "productivity"
+    },
+    {
+      "name": "ontology",
+      "description": "What a repo's words mean, as a standard graph: reads its ontology.yaml, builds RDF (RDFS, OWL, PROV), checks it with SHACL, reasons with OWL-RL, and answers SPARQL and impact questions.",
+      "source": "./plugins/ontology",
+      "category": "productivity"
     }
   ]
 }
