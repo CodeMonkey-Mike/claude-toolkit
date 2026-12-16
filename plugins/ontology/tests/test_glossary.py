@@ -240,6 +240,24 @@ def test_write_refuses_a_file_it_cannot_write(site: Path, capsys: pytest.Capture
         os.chmod(notes, stat.S_IREAD | stat.S_IWRITE)
 
 
+def test_write_refuses_a_file_it_cannot_read(site: Path, capsys: pytest.CaptureFixture[str],
+                                             monkeypatch: pytest.MonkeyPatch) -> None:
+    notes = site / "CLAUDE.md"
+    put(notes, START, END)
+    real = Path.read_bytes
+
+    def locked(path: Path) -> bytes:
+        if path.name == "CLAUDE.md":
+            raise PermissionError(13, "Permission denied")
+        return real(path)
+
+    monkeypatch.setattr(Path, "read_bytes", locked)
+    assert glossary(capsys, site, "--write", str(notes)) == (
+        1, [], f"ontology: can't write the glossary to {notes}: it can't be read: Permission denied\n")
+    monkeypatch.undo()
+    assert notes.read_bytes() == as_bytes(START, END)
+
+
 def test_write_refuses_a_file_that_is_not_markdown(site: Path, capsys: pytest.CaptureFixture[str]) -> None:
     notes = site / "CLAUDE.txt"
     put(notes, START, END)
