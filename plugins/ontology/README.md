@@ -32,10 +32,14 @@ context.
   predicate and an object, such as "basket depends-on account". Turtle is a plain-text way to write triples; `build`
   prints the graph in it.
 - **IRIs.** An IRI is a global ID that looks like a web address. Every term, kind and relation gets one: the file's
-  `base` followed by its id, so `basket` is `https://example.org/bookshop/ontology#basket`. One real thing has one ID,
-  so facts about it from different places join up.
-- **RDFS.** RDF Schema adds **classes**, the kinds of things, and `rdfs:subClassOf`, which puts them in a tree. Each
-  kind in the file is an `rdfs:Class`; a term's meaning is its `rdfs:comment` and each of its names an `rdfs:label`.
+  `base` followed by its id, so `basket` is `https://example.org/bookshop/ontology#basket`. An IRI names the same thing
+  wherever it appears, so facts about it from different places join up. RDF doesn't promise the reverse: one thing may
+  have two IRIs, and `owl:sameAs` is how a graph says that two IRIs name the same thing.
+- **RDFS.** RDF Schema adds **classes**, the kinds of things, and `rdfs:subClassOf`. `A rdfs:subClassOf B` says that
+  every member of class A is also a member of class B: every `feature` is a `thing`. A class may have more than one
+  parent class, so in RDFS the classes need not form a tree. This file's kinds do form one, because the YAML nests each
+  kind under exactly one parent. Each kind in the file is an `rdfs:Class`; a term's meaning is its `rdfs:comment` and
+  each of its names an `rdfs:label`.
 - **OWL and the reasoner.** OWL (the Web Ontology Language) states rules about relations: a **transitive** relation
   chains (if A depends on B and B on C, A depends on C), a **symmetric** one works both ways, and an **inverse** is the
   same link read backwards. Each relation is an `owl:ObjectProperty`, with `owl:TransitiveProperty`,
@@ -47,9 +51,11 @@ context.
   shapes are in `shapes.ttl`, and `check` runs them with pySHACL, before any reasoning.
 - **SPARQL.** SPARQL is the query language for RDF, a SQL for graphs: you write a pattern of triples with blanks
   (variables), and the graph fills the blanks. `query` runs one.
-- **PROV.** PROV is the standard vocabulary for **provenance**: where a fact came from, who vouched for it, and when
-  it stopped being true. A term's `source` becomes `prov:wasDerivedFrom`, its `certified` becomes
-  `prov:wasAttributedTo` and `prov:generatedAtTime`, and `retired` becomes `prov:invalidatedAtTime`.
+- **PROV.** PROV is the standard vocabulary for **provenance**: where a thing (PROV calls it an **entity**) came from,
+  who was responsible for it, when it was made, and when it stopped being valid. Every term is a `prov:Entity`. Its
+  `source` becomes `prov:wasDerivedFrom`, and `retired` becomes `prov:invalidatedAtTime`. Its `certified` becomes two
+  facts. `prov:wasAttributedTo` names who was responsible for an entity; the plugin uses it for the person who
+  certified the term. `prov:generatedAtTime` is the time an entity was made; the plugin uses the date of certification.
 
 ## The file: ontology.yaml
 
@@ -177,8 +183,10 @@ terms:
 | `retired` | The date the term stopped being true. It stays in the file | `prov:invalidatedAtTime` |
 
 **Ids** start with a letter or a digit, then letters, digits, `-` and `_`. One id names one thing: two terms, or a
-term and a kind, can't share one. **Dates** are written 2026-12-15 (or as a full timestamp); in the graph each is an
-`xsd:dateTime`, a date at midnight. A blank text counts as missing.
+term and a kind, can't share one. **Dates** are written 2026-12-15, or as a full timestamp such as 2026-06-01T10:30:00.
+In the graph each is an `xsd:dateTime`, a date and a time: a date on its own becomes that day at midnight
+(`2026-12-15T00:00:00`), and a full timestamp keeps its time (and its time zone, if it has one). A blank text counts
+as missing.
 
 **Plain values.** YAML has surprises. PyYAML, the reader this plugin uses, follows YAML 1.1, which reads `on`, `yes`
 and `no` as true or false, and `12:30` as a number. This plugin's loader reads only `true` and `false`, `null` (or `~`,
@@ -411,11 +419,11 @@ ontology: can't write the glossary to README.md: it has no glossary markers; add
   would fetch those addresses.
 - **SHACL runs before the reasoner.** After reasoning every term is also a `prov:Entity`, which could pass for a kind,
   so the shapes see the graph as the file says it.
-- **The plugin's own vocabulary.** No standard term covers a few facts, so they use the prefix `onto:`, the plugin's
-  own namespace (`https://github.com/CodeMonkey-Mike/claude-toolkit/plugins/ontology/vocab#`): `onto:Term` (a
-  subclass of `prov:Entity`), `onto:example`, `onto:rule`, `onto:page`, `onto:file` and `onto:graphql`. These
-  definitions go into every graph, so a built graph describes itself. A file's `base` may not overlap this namespace
-  or a standard one.
+- **The plugin's own vocabulary.** None of the standards above has a term for a few facts, so they use the prefix
+  `onto:`, the plugin's own namespace (`https://github.com/CodeMonkey-Mike/claude-toolkit/plugins/ontology/vocab#`):
+  `onto:Term` (a subclass of `prov:Entity`), `onto:example`, `onto:rule`, `onto:page`, `onto:file` and `onto:graphql`.
+  These definitions go into every graph, so a built graph describes itself. A file's `base` may not overlap this
+  namespace or a standard one.
 - **The graph is never committed.** `ontology.yaml` is the only copy anyone edits; `build --out` writes wherever you
   say, and nothing reads that file back.
 
