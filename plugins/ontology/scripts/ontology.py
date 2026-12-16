@@ -6,19 +6,25 @@
     python ontology.py query "<SPARQL>"         run a query on the reasoned graph and print the rows
     python ontology.py query --file q.rq        the same, the query read from a file
     python ontology.py impact <id>              what depends on the term (directly or through a chain), what uses it
+    python ontology.py glossary [--write f.md]  the certified terms as a short glossary, or put it in the file
     --root <dir>                                the repo (default: the current folder), before or after the command
 
-The file's shape is in onto_load.py; the graph it becomes (RDF, RDFS, OWL, PROV) in onto_graph.py. ontology.yaml is
-the master copy: the graph is built on demand, never committed.
+The plugin's README.md explains each command and each standard, with a full example of the file. The file's shape is
+also in onto_load.py; the graph it becomes (RDF, RDFS, OWL, PROV) in onto_graph.py. ontology.yaml is the master copy:
+the graph is built on demand, never committed.
 
 check: pySHACL validates the graph against the plugin's shapes.ttl before any reasoning (shapes.ttl says what each
 shape asks), then Python checks that every lives_in file exists and every page is a route under src/app/
-(onto_places.py). It prints one line per failure and per warning, naming the term's id, then how many live terms are
-certified. A warning doesn't fail. With no ontology.yaml it prints `ONTOLOGY SKIPPED: no ontology.yaml here` and
-exits 0. build, query and impact need the file: without it they stop with a plain error.
+(onto_places.py), and that every glossary section in a .md file is up to date (onto_glossary.py). It prints one line
+per failure and per warning, naming the term's id or the file, then how many live terms are certified. A warning
+doesn't fail. With no ontology.yaml it prints `ONTOLOGY SKIPPED: no ontology.yaml here` and exits 0. build, query,
+impact and glossary need the file: without it they stop with a plain error.
 
 query and impact work on the reasoned graph (owlrl's OWL-RL closure); onto_query.py lists the bound prefixes and why
 a SERVICE, FROM or FROM NAMED query is refused. Nothing here reaches the network.
+
+glossary prints one line per certified live term; with --write (a path from the current folder) it replaces what is
+between the two marker lines in a .md file under the root, and leaves the rest of the file as it was.
 
 Exit codes: 0 done (check: no failure), 1 a failure or an error, 2 a command line argparse refuses.
 """
@@ -30,7 +36,9 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 
-from onto_graph import load_graph, reason
+from onto_glossary import glossary_lines, write_glossary
+from onto_graph import RESERVED, load_graph, reason
+from onto_load import load
 from onto_query import impact, run_query
 from onto_yaml import OntologyError
 
@@ -134,8 +142,18 @@ def cmd_impact(args: argparse.Namespace, root: Path) -> int:
     return 0
 
 
+def cmd_glossary(args: argparse.Namespace, root: Path) -> int:
+    lines = glossary_lines(load(required_file(root), RESERVED))
+    if args.write is None:
+        for line in lines:
+            print(line)
+    else:
+        print(write_glossary(root, args.write, lines))
+    return 0
+
+
 COMMANDS: dict[str, Callable[[argparse.Namespace, Path], int]] = {
-    "check": cmd_check, "build": cmd_build, "query": cmd_query, "impact": cmd_impact}
+    "check": cmd_check, "build": cmd_build, "query": cmd_query, "impact": cmd_impact, "glossary": cmd_glossary}
 
 
 def parser() -> argparse.ArgumentParser:
@@ -153,6 +171,9 @@ def parser() -> argparse.ArgumentParser:
     query.add_argument("--file", help="read the query from this file")
     imp = sub.add_parser("impact", parents=[root], help="what depends on a term, and what uses it")
     imp.add_argument("id", help="the term's id")
+    glossary = sub.add_parser("glossary", parents=[root], help="the certified terms as a short glossary")
+    glossary.add_argument("--write", metavar="FILE",
+                          help="put it between the glossary markers in this .md file instead of printing it")
     return ap
 
 

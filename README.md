@@ -30,6 +30,7 @@ script from this folder runs the file here, the current one.
 | `stop-check` | Before an agent may finish its turn, runs the repo's fast checks (listed in `.claude/stop-check.json`) on the files that agent edited, and hands any failure back to it to fix. Each agent, kitchen cooks included, is checked on its own edits only; after 3 blocks in a row it may stop and the person gets a notice. **No skill**, so it adds nothing to the context | Mike's own (2026-12-12), roadmap K1; plan in `workflow-enhancements/k1-k4-checks-plan.md` | not on yet |
 | `code-limits` | No god files, no god functions: a limit on each file's length and on each Python function's length, branches (complexity) and nesting. What is over a limit when a repo starts is recorded at that size and may only shrink; anything new must meet the limits. **No skill, hook or command**: a repo's check and its stop-check rules run `scripts/code_limits.py` | Mike's own (2026-12-12), roadmap K4; plan in `workflow-enhancements/k1-k4-checks-plan.md` | not on yet |
 | `blast-radius` | The wall behind every "never do this" list: before each Bash, PowerShell, Read or edit call, a hook checks it against the repo's `.claude/blast-radius.json` and refuses it (`deny`; `kitchen`, for the kitchen's agents only) or asks a person first (`ask`; with permission prompts off, as in the kitchen, the hook refuses it instead). Rules are six git checks by name (force push, push to the default branch, delete a remote branch, `--no-verify`, ...), paths, scripts run, and commands, and a command is read the way a shell runs it. **No skill**, so it adds nothing to the context | Mike's own (2026-12-12), roadmap K3; plan in `workflow-enhancements/k3-blast-radius-plan.md` | `claude-toolkit`, `cryptorich-web` (each its own rules) |
+| `ontology` | What a repo's words mean, as a standard graph: `scripts/ontology.py` reads the repo's `ontology.yaml`, builds RDF (with RDFS, OWL and PROV), checks it with SHACL shapes, reasons over it with OWL-RL, answers SPARQL and impact questions, and writes a glossary of the certified terms into a `.md` file (the check fails when it goes stale). **No skill, hook or agent**: a repo's check runs the script | Mike's own (2026-12-15), roadmap K23; details in `plugins/ontology/README.md` | nothing to switch on: a repo's check runs its script from this folder; none does yet |
 
 What we changed in each, compared with the original:
 
@@ -112,7 +113,8 @@ It takes effect in the next session started in that project. To switch one on ev
    needs only Python, as `python` on the PATH. `higgsfield` needs the `higgsfield` CLI and its login, and for the
    voice skill Python with `playwright` and the logged-in `hfbot-profile` Chrome (`plugins/higgsfield/README.md`).
    `headless-agent` is never installed or switched on: code imports it from this folder. Nor is `pr-review`: repos
-   copy its workflow, and its scripts run from this folder.
+   copy its workflow, and its scripts run from this folder. Nor is `ontology`: a repo's check runs its script, which
+   needs Python with PyYAML, rdflib, pySHACL and owlrl at the versions in `scripts/requirements-check.txt`.
 
 ## Add a tool
 
