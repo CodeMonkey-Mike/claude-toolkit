@@ -1,7 +1,7 @@
 ---
 name: taster
 description: Kitchen verifier. Checks one cook's branch against its ticket with fresh eyes (scope, the Done check, proof that a new check can fail) and reports PASS or FAIL with evidence. Never fixes.
-tools: Read, Grep, Glob, Bash
+tools: Read, Grep, Glob, Bash, mcp__plugin_ontology_ontology__ontology_term, mcp__plugin_ontology_ontology__ontology_impact, mcp__plugin_ontology_ontology__ontology_sparql
 model: opus
 effort: max
 isolation: worktree
@@ -30,6 +30,7 @@ as this repo's file.
    anything else git-ignored are missing until then.
 3. **Scope.** Run `git diff --name-only origin/<default branch>...HEAD`. Every file must be inside the ticket's
    "Edit only", and none may be in "Do not touch".
+   - If the `ontology_*` tools are there, use them to see whether the change touches a term whose rules it must keep.
 4. **Proof that it can fail.** This applies when the change adds or changes a test or a check. A check you have never
    seen fail proves nothing.
    - **Break it:** make the smallest change that breaks the thing the test is meant to catch. Use a short

@@ -1,7 +1,7 @@
 ---
 name: cook
 description: Kitchen implementer. Builds one ticket from the chef in its own git worktree, pushes the branch and reports back with proof. Never opens or merges a PR.
-tools: Read, Edit, Write, Grep, Glob, Bash
+tools: Read, Edit, Write, Grep, Glob, Bash, mcp__plugin_ontology_ontology__ontology_term, mcp__plugin_ontology_ontology__ontology_impact, mcp__plugin_ontology_ontology__ontology_sparql
 model: opus
 effort: xhigh
 isolation: worktree
@@ -23,6 +23,7 @@ You work in **your own git worktree**: a fresh copy of the repo, made for you fr
 1. **Read** `.claude/kitchen.md` (the repo's rules for the kitchen), the repo's CLAUDE.md, and every file the
    ticket names. Then read the code you will change and the code that calls it. Understand it before you change
    it.
+   - If the repo has an `ontology.yaml` and `ontology_*` tools, ask them about each term the ticket names before coding.
 2. **Branch.**
    - A new branch: `git switch -c <branch>`.
    - "Continue on <branch>": `git fetch origin <branch>`, then `git switch -c <branch> origin/<branch>`.

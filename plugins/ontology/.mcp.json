@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "ontology": {
+      "command": "python",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/onto_mcp.py"],
+      "alwaysLoad": true
+    }
+  }
+}
