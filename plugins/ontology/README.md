@@ -23,8 +23,13 @@ it:
 
 The graph is built on demand, each time a command runs, and is never committed.
 
-**No skill, hook or agent.** It is a command-line script that a repo's check runs, so it adds nothing to a session's
-context.
+Agents can ask it too. Where the plugin is switched on, an MCP server (`scripts/onto_mcp.py`) gives every session
+three read-only tools: what a term means, what depends on it, and one SPARQL query ("Agents ask it: the MCP server",
+below).
+
+**No skill, hook or agent.** The command-line script adds nothing to a session's context: a repo's check runs it
+without the plugin being switched on. The MCP server does add to it: where the plugin is on, the three tools'
+descriptions and the server's two-sentence instructions load into every session, so they are kept short.
 
 ## The standards, and where this plugin uses each
 
@@ -402,6 +407,168 @@ $ ontology.py glossary --write README.md
 ontology: can't write the glossary to README.md: it has no glossary markers; add these two lines where the glossary goes, each a whole line from the first column: <!-- ontology:glossary:start --> and <!-- ontology:glossary:end -->
 ```
 
+## Agents ask it: the MCP server
+
+**MCP**, the Model Context Protocol, is how Claude Code gives a session tools that another program provides. That
+program is an **MCP server**: Claude Code starts it, asks it which tools it has, and passes each call from the session
+to it; the server answers with text. This plugin's server is `scripts/onto_mcp.py`. Its three tools answer from the
+repo's `ontology.yaml`, so that an agent can ask "what is this word, what does the code call it, what breaks if I
+change it" before it changes code. They only read: nothing writes to the file or anywhere in the repo, and nothing
+reaches the network.
+
+The outputs below are real, from the bookshop example above.
+
+### ontology_term
+
+What a term means, its other names, its example, its rules, where it lives, its links, and whether it is certified.
+Give its id or any of its names, in any letter case:
+
+```
+ontology_term("cart")
+basket (feature): certified by Sam on 2026-12-15
+meaning: The books a reader has picked but not paid for yet.
+names: basket, cart
+rules:
+- A basket belongs to one account.
+- Checkout empties the basket.
+lives in:
+- pages: /basket
+- files: src/lib/basket.ts
+- graphql: BasketQuery, AddToBasket
+links:
+- depends-on account
+- uses stock
+
+Sources:
+- basket: https://example.org/bookshop/spec; certified by Sam on 2026-12-15
+- account: https://example.org/bookshop/spec; certified by Sam on 2026-12-15
+- stock: the warehouse notes; draft, not certified
+```
+
+What a term doesn't have is left out. The first line says when a term is a draft (`order (feature): draft, not
+certified`) and when it was retired (`wishlist (feature): retired on 2026-12-01, no longer in use; certified by Sam on
+2026-06-01`). When two terms share a name, both are shown, and the first line says so. A name that isn't there gets up
+to three close ids or names:
+
+```
+ontology_term("baskit")
+'baskit' is not in the ontology: no term has that id or name. The closest:
+- basket
+
+Sources:
+- basket: https://example.org/bookshop/spec; certified by Sam on 2026-12-15
+```
+
+### ontology_impact
+
+What may break if a term changes: the three lines `ontology.py impact` prints, unchanged. It takes an id or a name, as
+`ontology_term` does; when a name fits more than one term, it lists their ids and asks for one.
+
+```
+ontology_impact("Cart")
+'Cart' is a name of basket.
+impact of basket
+depends on it, directly or through a chain: checkout, order
+used by: book-page
+
+Sources:
+- basket: https://example.org/bookshop/spec; certified by Sam on 2026-12-15
+- checkout: https://example.org/bookshop/spec; certified by Sam on 2026-12-15
+- order: the shop owner's notes; draft, not certified
+- book-page: https://example.org/bookshop/spec; draft, not certified
+```
+
+### ontology_sparql
+
+One query on the reasoned graph, with the same bound prefixes and the same guard as `query`:
+
+```
+ontology_sparql("SELECT ?term WHERE { ?term :depends-on :account } ORDER BY ?term")
+?term
+:basket
+:checkout
+:order
+(3 rows)
+
+Sources:
+- account: https://example.org/bookshop/spec; certified by Sam on 2026-12-15
+- basket: https://example.org/bookshop/spec; certified by Sam on 2026-12-15
+- checkout: https://example.org/bookshop/spec; certified by Sam on 2026-12-15
+- order: the shop owner's notes; draft, not certified
+```
+
+A query whose answer names no term, such as a count, ends with `Sources: ontology.yaml as a whole; the answer names no
+term.`
+
+### Sources
+
+Every answer about terms ends with **Sources**: one line per term the answer names, with its `source` and its
+certification (by whom and when, or "draft, not certified"), so an agent can tell a fact Mike agreed with from a
+proposal. For SPARQL that means the terms in the result and the terms the query itself names:
+`SELECT ?m WHERE { :basket rdfs:comment ?m }` returns only a text, but the fact is basket's.
+
+### What it refuses, and what stops an answer
+
+- **A SPARQL update** (INSERT, DELETE, LOAD, CLEAR and the rest), with the reason:
+
+  ```
+  The query is a SPARQL update (INSERT DATA), and this tool only reads: ask with SELECT, ASK, CONSTRUCT or DESCRIBE.
+  ```
+
+- **SERVICE, FROM and FROM NAMED**, as `query` refuses them: `the query uses SERVICE, which would fetch from the
+  network; query only the repo's own graph`.
+- **No `ontology.yaml`:** every tool says `This repo has no ontology: no ontology.yaml in <the repo's folder>.`
+- **A file that doesn't load, or that fails a SHACL shape:** every tool answers with the lines `check` prints, after
+  one line that says the file has to be fixed first:
+
+  ```
+  ontology.yaml has to be fixed first: these are the failures `ontology.py check` prints for it.
+  FAIL  term 'order' has no meaning: give it one under meaning
+  ```
+
+A SHACL warning, a `lives_in` file that doesn't exist, a page that isn't a route and a stale glossary don't stop an
+answer. They are normal halfway through a change, which is when an agent asks; `check` still reports them.
+
+### How it starts, and which repo it reads
+
+The plugin's `.mcp.json` tells Claude Code how to start the server:
+
+```json
+{
+  "mcpServers": {
+    "ontology": {
+      "command": "python",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/onto_mcp.py"],
+      "alwaysLoad": true
+    }
+  }
+}
+```
+
+Claude Code starts it with a session in a repo where the plugin is on, and talks to it over its standard input and
+output (stdio). The tools' full names come from the plugin's name and the server's key:
+`mcp__plugin_ontology_ontology__ontology_term`, `mcp__plugin_ontology_ontology__ontology_impact` and
+`mcp__plugin_ontology_ontology__ontology_sparql`.
+
+**Which repo.** Claude Code sets `CLAUDE_PROJECT_DIR` to the folder the session started in; without it, the server
+starts from its current folder. From there it goes up to the nearest folder that has a `.git` (a folder, or the file a
+worktree has), so a session started in a subfolder still finds the repo's root; with none, it uses the folder itself.
+
+**It answers from the folder the session was started in.** A kitchen cook or taster works in its own worktree, but
+the server belongs to the session that started them, so it reads the main checkout's `ontology.yaml`, not the
+worktree's. That matters when a change edits `ontology.yaml` itself: the tools show the file as it was before the
+change. To ask about the worktree's file, run `ontology.py query` or `impact` with `--root <the worktree>`.
+
+**When it reloads.** The server builds the graph at the first call, not when it starts, and keeps it with the file's
+modification time. The first call after `ontology.yaml` changes builds it again, with no restart, and a file that
+appears or disappears between calls is noticed at the next one.
+
+**Why `alwaysLoad`.** Claude Code otherwise hides MCP tools behind its ToolSearch tool: a session finds them only by
+searching. The kitchen's cook and taster have a fixed list of tools without ToolSearch, so they would never see these.
+With `alwaysLoad` the three tools and their descriptions load into every session where the plugin is on, which is why
+the descriptions are short. The cook and taster list the three full names; in a repo without the plugin those names
+match nothing and are ignored.
+
 ## What isn't obvious
 
 - **Two relations are required.** Every file defines `depends-on` with `transitive: true`, and `uses` with
@@ -429,20 +596,34 @@ ontology: can't write the glossary to README.md: it has no glossary markers; add
 
 ## Switch it on in a repo
 
-It has no skill or hook, so there is nothing to enable in Claude Code. A repo runs the script from this toolkit's
-folder in its own check:
+**The check** needs nothing switched on in Claude Code. A repo runs the script from this toolkit's folder in its own
+check:
 
 ```
 python <toolkit>/plugins/ontology/scripts/ontology.py check
 ```
 
 It needs:
-- Python with the four packages at the versions pinned in this repo's `scripts/requirements-check.txt`: PyYAML
-  (reads the file), rdflib (the graph and SPARQL), pySHACL (the shapes) and owlrl (the reasoner);
+- Python with four packages at the versions pinned in this repo's `scripts/requirements-check.txt`: PyYAML (reads
+  the file), rdflib (the graph and SPARQL), pySHACL (the shapes) and owlrl (the reasoner);
 - an `ontology.yaml` at the repo's root;
 - if the repo wants the glossary, the two marker lines in its `CLAUDE.md`, then one `glossary --write CLAUDE.md`.
 
 A CI runner needs a copy of this public repo and the same packages.
+
+**The MCP server** needs the plugin installed (`claude plugin install ontology@mike-tools`) and switched on in the
+repo's `.claude/settings.json`:
+
+```json
+{
+  "enabledPlugins": {
+    "ontology@mike-tools": true
+  }
+}
+```
+
+and Python on the PATH as `python`, with the same four packages and the `mcp` package (the official MCP Python SDK),
+at the versions pinned in `scripts/requirements-check.txt`. It takes effect in the next session started in the repo.
 
 ## The code
 
@@ -456,10 +637,14 @@ A CI runner needs a copy of this public repo and the same packages.
 | `scripts/onto_places.py` | Do the files exist, and are the pages routes |
 | `scripts/onto_query.py` | `query` and `impact` |
 | `scripts/onto_glossary.py` | `glossary`, and its part of `check` |
+| `scripts/onto_mcp.py` | The MCP server: `ontology_term`, `ontology_impact` and `ontology_sparql` |
+| `.mcp.json` | How Claude Code starts the MCP server |
 | `shapes.ttl` | The SHACL shapes, each with the message `check` prints |
 
 ## Tests
 
 From the toolkit's root: `python -m pytest -q -p no:cacheprovider plugins/ontology/tests`. They run on a made-up coin
 shop in `tests/fixtures/site`, copied to a temp folder for each test, and on this README's example
-(`tests/test_readme.py` loads the yaml block above and expects no SHACL or relation finding).
+(`tests/test_readme.py` loads the yaml block above and expects no SHACL or relation finding). `tests/test_mcp.py`
+calls the MCP server's three tools as plain functions, and starts the server once over stdio with the SDK's own
+client.
