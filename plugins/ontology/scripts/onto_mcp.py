@@ -158,10 +158,26 @@ def answer(build: Callable[[Ready], Reply]) -> str:
         return "\n".join(lines)
 
 
+def has_name(term: Term, key: str) -> bool:
+    """Whether one of the term's names is the key, a casefolded word."""
+    return key in {n.casefold() for n in term.names}
+
+
 def matches(onto: Ontology, name: str) -> list[Term]:
     """The terms whose id or one of whose names is the name, ignoring letter case and outer spaces."""
     key = name.strip().casefold()
-    return [t for t in onto.terms if key == t.id.casefold() or key in {n.casefold() for n in t.names}]
+    return [t for t in onto.terms if key == t.id.casefold() or has_name(t, key)]
+
+
+def chosen(onto: Ontology, name: str) -> Term | None:
+    """The one term ontology_impact answers for, first hit wins: the exact id (outer spaces ignored); an id ignoring
+    letter case, if only one fits; a name ignoring letter case, if only one term has it. None when none settles it."""
+    asked = name.strip()
+    key = asked.casefold()
+    exact = [t for t in onto.terms if t.id == asked]
+    by_id = [t for t in onto.terms if t.id.casefold() == key]
+    by_name = [t for t in onto.terms if has_name(t, key)]
+    return next((found[0] for found in (exact, by_id, by_name) if len(found) == 1), None)
 
 
 def unknown(onto: Ontology, name: str) -> Reply:
@@ -223,15 +239,23 @@ def term_reply(ready: Ready, name: str) -> Reply:
     return Reply(lines, named)
 
 
-def impact_reply(ready: Ready, name: str) -> Reply:
-    found = matches(ready.onto, name)
+def not_one(onto: Ontology, name: str) -> Reply:
+    """No single term settles the name: close ids and names when none fits, else the ids of every term it fits, each of
+    which chosen() takes as an exact id."""
+    found = matches(onto, name)
     if not found:
-        return unknown(ready.onto, name)
-    if len(found) > 1:
-        ids = [t.id for t in found]
-        return Reply([f"'{name.strip()}' names more than one term: {', '.join(ids)}. Ask again with one of these "
-                      "ids."], ids)
-    term = found[0]
+        return unknown(onto, name)
+    ids = [t.id for t in found]
+    return Reply([f"'{name.strip()}' names more than one term: {', '.join(ids)}. Ask again with one of these ids."],
+                 ids)
+
+
+def impact_reply(ready: Ready, name: str) -> Reply:
+    """impact()'s lines for the one term chosen() picks. A name gets a line before them saying whose it is; an id that
+    other terms have as a name gets one after them, with their ids."""
+    term = chosen(ready.onto, name)
+    if term is None:
+        return not_one(ready.onto, name)
     try:
         lines = impact(ready.reasoned, ready.onto.base, term.id)
     except OntologyError as e:   # a missing depends-on or uses relation
@@ -239,8 +263,11 @@ def impact_reply(ready: Ready, name: str) -> Reply:
     known = {t.id for t in ready.onto.terms}
     listed_ids = [tid for line in lines[1:] for tid in line.split(": ", 1)[-1].split(", ") if tid in known]
     asked = name.strip()
-    head = [] if asked.casefold() == term.id.casefold() else [f"'{asked}' is a name of {term.id}."]
-    return Reply([*head, *lines], [term.id, *listed_ids])
+    key = asked.casefold()
+    head = [] if key == term.id.casefold() else [f"'{asked}' is a name of {term.id}."]
+    sharing = [t.id for t in ready.onto.terms if t.id != term.id and has_name(t, key)]
+    note = [f"'{asked}' is also a name of {', '.join(sharing)}."] if sharing else []
+    return Reply([*head, *lines, *note], [term.id, *listed_ids, *sharing])
 
 
 def update_kinds(text: str) -> list[str]:

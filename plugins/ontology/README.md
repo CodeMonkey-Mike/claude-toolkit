@@ -461,8 +461,10 @@ Sources:
 
 ### ontology_impact
 
-What may break if a term changes: the three lines `ontology.py impact` prints, unchanged. It takes an id or a name, as
-`ontology_term` does; when a name fits more than one term, it lists their ids and asks for one.
+What may break if a term changes: the three lines `ontology.py impact` prints, unchanged. It takes an id or a name, in
+any letter case. An id comes first: the exact id, then an id in another letter case if only one fits; when other
+terms have that word as a name, a line after the three gives their ids. Then a name, if only one term has it. A word
+that still fits more than one term gets their ids, and a request to ask again with one.
 
 ```
 ontology_impact("Cart")

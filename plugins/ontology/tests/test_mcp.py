@@ -150,6 +150,33 @@ def test_two_terms_with_one_name_are_both_shown(repo: Path) -> None:
                                "- price-feed: the pricing notes, 2026-12; draft, not certified"]
 
 
+@pytest.mark.parametrize("asked", ["wallet", " wallet ", "Wallet", "WALLET"])
+def test_impact_answers_an_id_that_another_term_has_as_a_name(repo: Path, capsys: pytest.CaptureFixture[str],
+                                                               asked: str) -> None:
+    edit(repo, "    meaning: The member's first page after sign-in.\n",
+         "    meaning: The member's first page after sign-in.\n    names: [Wallet]\n")
+    code, out, err = main(capsys, "impact", "wallet", "--root", str(repo))
+    assert (code, err) == (0, "")
+    assert impact(asked) == [*out.splitlines(), f"'{asked.strip()}' is also a name of dashboard.",
+                             "", "Sources:",
+                             f"- wallet: {SPEC}; {ROBIN}",
+                             f"- checkout: {SPEC}; draft, not certified",
+                             f"- payment: {SPEC}; draft, not certified",
+                             f"- dashboard: {SPEC}; draft, not certified"]
+
+
+def test_ids_that_differ_only_in_letter_case_are_each_answered(repo: Path) -> None:
+    edit(repo, "  - id: old-cart\n", "  - id: Wallet\n    kind: data\n    meaning: A coin's address on its chain.\n"
+         "    names: [wallet]\n    source: the chain notes\n\n  - id: old-cart\n")
+    assert impact("WALLET") == ["'WALLET' names more than one term: wallet, Wallet. Ask again with one of these ids.",
+                                "", "Sources:", f"- wallet: {SPEC}; {ROBIN}",
+                                "- Wallet: the chain notes; draft, not certified"]
+    assert impact("wallet")[:4] == ["impact of wallet", "depends on it, directly or through a chain: checkout, payment",
+                                    "used by: dashboard", "'wallet' is also a name of Wallet."]
+    assert impact("Wallet")[:4] == ["impact of Wallet", "depends on it, directly or through a chain: (none)",
+                                    "used by: (none)", "'Wallet' is also a name of wallet."]
+
+
 def test_an_unknown_name_gets_close_ids_and_names(repo: Path) -> None:
     assert term("walet")[:2] == ["'walet' is not in the ontology: no term has that id or name. The closest:",
                                  "- wallet"]
