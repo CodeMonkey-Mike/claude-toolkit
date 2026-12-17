@@ -13,3 +13,6 @@ pyyaml==6.0.3
 rdflib==7.6.0
 pyshacl==0.40.2
 owlrl==7.6.2
+# The ontology plugin's MCP server (roadmap K24, Mike's OK 2026-12-16): the official MCP Python SDK. Version 2 renamed
+# FastMCP to MCPServer (mcp.server.mcpserver).
+mcp==2.3.0
