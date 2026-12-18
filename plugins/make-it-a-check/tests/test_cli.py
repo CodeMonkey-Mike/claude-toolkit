@@ -16,11 +16,17 @@ import pytest
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "mistakes.py"
 
 
+def clean_env() -> dict[str, str]:
+    """This environment with Python's own console encoding (no PYTHONUTF8, no PYTHONIOENCODING) and no git variable
+    from a caller's hook: an absolute GIT_DIR there would make git use that repo instead of the test's own."""
+    return {k: v for k, v in os.environ.items()
+            if k not in ("PYTHONUTF8", "PYTHONIOENCODING") and not k.startswith("GIT_")}
+
+
 def run(*args: str, cwd: Path, ceiling: Path | None = None) -> subprocess.CompletedProcess[str]:
-    """mistakes.py as a command from cwd, with Python's own console encoding (no PYTHONUTF8, no PYTHONIOENCODING) and
-    no git variable from a caller's hook. git looks for a repo no higher than the ceiling (default: cwd itself)."""
-    env = {k: v for k, v in os.environ.items()
-           if k not in ("PYTHONUTF8", "PYTHONIOENCODING") and not k.startswith("GIT_")}
+    """mistakes.py as a command from cwd, in clean_env(). git looks for a repo no higher than the ceiling (default:
+    cwd itself)."""
+    env = clean_env()
     env["GIT_CEILING_DIRECTORIES"] = str(ceiling or cwd)
     return subprocess.run([sys.executable, str(SCRIPT), *args], cwd=cwd, env=env, capture_output=True,
                           encoding="utf-8", timeout=60)
@@ -60,7 +66,8 @@ def test_without_root_the_log_goes_to_the_top_of_the_git_repo(tmp_path: Path) ->
     repo = tmp_path / "repo"
     deep = repo / "src" / "app"
     deep.mkdir(parents=True)
-    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    subprocess.run(["git", "init", "-q", str(repo)], check=True, env=clean_env())
+    assert (repo / ".git").is_dir()
     done = run("add", "--what", "Wrote to D:", "--kind", "hook", "--date", "2026-12-17", cwd=deep, ceiling=tmp_path)
     assert (done.returncode, done.stderr) == (0, "")
     assert (repo / "docs" / "agent-mistakes.md").is_file()
