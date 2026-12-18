@@ -138,8 +138,12 @@ def test_pipes_and_line_breaks_stay_inside_their_cells(tmp_path: Path, run: Run)
 
 
 def test_add_without_a_date_writes_today(tmp_path: Path, run: Run) -> None:
+    """The day is read before and after the run, so a run across midnight writes one of the two."""
+    before = date.today().isoformat()
     done = run("add", "--what", "Skipped the tests", "--kind", "test")
-    assert done == (0, f"| 1 | {date.today().isoformat()} | Skipped the tests | test | | |\n", "")
+    after = date.today().isoformat()
+    assert (done.code, done.err) == (0, "")
+    assert done.out in {f"| 1 | {day} | Skipped the tests | test | | |\n" for day in (before, after)}
 
 
 @pytest.mark.parametrize(("args", "err"), [
@@ -305,6 +309,71 @@ def test_a_row_that_is_not_a_mistake_row_is_refused(tmp_path: Path, run: Run) ->
         2, "", "mistakes: docs/agent-mistakes.md: line 3 is not a mistake row: it needs a row number, a kind (type, "
                "lint, test, check, hook, prose) and, in the last cell, a row number or nothing; fix it by hand\n")
     assert path.read_bytes() == (HEAD + "| 1 | 2026-11-01 | a | docs | x | |\n").encode("utf-8")
+
+
+EVERY_COMMAND = (("add", "--what", "x", "--kind", "prose", "--reason", "r", "--same-as", "2"), ("count",), ("repeats",))
+
+
+def test_two_rows_with_one_number_are_refused(tmp_path: Path, run: Run) -> None:
+    """Two branches that each added row 2, merged with both rows kept: rows 2 and 3 are two mistakes, not one."""
+    old = HEAD + ("| 1 | 2026-12-01 | a | lint | x | |\n"
+                  "| 2 | 2026-12-02 | b | prose | r | |\n"
+                  "| 2 | 2026-12-03 | c | prose | r | |\n")
+    path = write_log(tmp_path, old)
+    err = ("mistakes: docs/agent-mistakes.md: line 5 is row 2, as line 4 is: two rows can't share a number (as when "
+           "two branches that each added a row are merged); fix it by hand: give the later row the next free number, "
+           "and fix any \"same as\" that pointed at it\n")
+    for args in EVERY_COMMAND:
+        assert run(*args) == (2, "", err)
+    assert path.read_bytes() == old.encode("utf-8")
+
+
+@pytest.mark.parametrize(("table", "err"), [
+    ("| 1 | 2026-12-01 | a | lint | x | |\n"
+     "2 | 2026-12-02 | b | lint | y | |\n"
+     "| 3 | 2026-12-03 | c | lint | z | |\n",
+     "line 4 doesn't start with |: it is not a mistake row, and the table runs to its first blank line"),
+    ("| 1 | 2026-12-01 | a | lint | x | |\n"
+     "Notes below, with no blank line before them.\n",
+     "line 4 doesn't start with |: it is not a mistake row, and the table runs to its first blank line"),
+], ids=["a row's leading pipe deleted", "text right under the table"])
+def test_a_line_in_the_table_that_is_not_a_row_is_refused(tmp_path: Path, run: Run, table: str, err: str) -> None:
+    """Markdown ends a table only at a blank line: a line before it that isn't a row is a broken table, not its end."""
+    old = HEAD + table
+    path = write_log(tmp_path, old)
+    for args in EVERY_COMMAND:
+        assert run(*args) == (2, "", f"mistakes: docs/agent-mistakes.md: {err}; fix it by hand\n")
+    assert path.read_bytes() == old.encode("utf-8")
+
+
+def test_the_table_ends_at_its_first_blank_line(tmp_path: Path, run: Run) -> None:
+    """A blank line of spaces ends it too; a row-like line after it is the repo's own text, kept and never counted."""
+    old = HEAD + "| 1 | 2026-12-01 | a | lint | x | |\n  \n| 2 | 2026-12-02 | b | lint | y | |\n"
+    path = write_log(tmp_path, old)
+    assert run("count") == (0, "1\n", "")
+    assert run("add", "--what", "c", "--kind", "test", "--date", "2026-12-17") == (
+        0, "| 2 | 2026-12-17 | c | test | | |\n", "")
+    assert path.read_text(encoding="utf-8") == (
+        HEAD + "| 1 | 2026-12-01 | a | lint | x | |\n| 2 | 2026-12-17 | c | test | | |\n  \n"
+        "| 2 | 2026-12-02 | b | lint | y | |\n")
+
+
+@pytest.mark.parametrize(("table", "err"), [
+    ("| 1 | 2026-12-01 | a | prose | r | |\n"
+     "| 2 | 2026-12-02 | b | prose | r | 7 |\n", "line 4 is row 2, whose \"same as\" is 7"),
+    ("| 1 | 2026-12-01 | a | prose | r | |\n"
+     "| 2 | 2026-12-02 | b | prose | r | 2 |\n", "line 4 is row 2, whose \"same as\" is 2"),
+    ("| 1 | 2026-12-01 | a | prose | r | 2 |\n"
+     "| 2 | 2026-12-02 | b | prose | r | |\n", "line 3 is row 1, whose \"same as\" is 2"),
+], ids=["a row not in the table", "the row itself", "a later row"])
+def test_a_same_as_that_names_no_earlier_row_is_refused(tmp_path: Path, run: Run, table: str, err: str) -> None:
+    """A row that isn't in the table, the row itself, or a later row: only a hand edit makes one."""
+    old = HEAD + table
+    path = write_log(tmp_path, old)
+    for args in EVERY_COMMAND:
+        assert run(*args) == (2, "", f"mistakes: docs/agent-mistakes.md: {err}: not an earlier row of the table; fix "
+                                     "it by hand\n")
+    assert path.read_bytes() == old.encode("utf-8")
 
 
 def test_a_log_that_is_not_utf8_or_is_a_folder_is_refused(tmp_path: Path, run: Run) -> None:

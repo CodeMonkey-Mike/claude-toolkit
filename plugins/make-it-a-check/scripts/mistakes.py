@@ -17,6 +17,10 @@ root>"}. Kinds: type, lint, test, check, hook, prose. A prose row needs --reason
 file with --check. Rows are the same mistake only through --same-as, and chains join. The file is UTF-8 with "\\n" line
 ends; a row added to a file with "\\r\\n" ends takes the file's own, and nothing else in the file changes.
 
+The table runs from its header to its first blank line, as Markdown reads it. Every line there must be a mistake row
+with a number no other row has, and a "same as" that is empty or names an earlier row: a log edited by hand into
+anything else is refused by every command, never guessed around.
+
 Exit codes: 0 done, 2 bad input or a file it can't use: nothing is written, and stderr says why (one line starting
 "mistakes:", or argparse's usage and error for a command line it can't parse).
 """
@@ -149,6 +153,9 @@ def row_line(row: Row) -> str:
 
 
 def parse_row(line: str, where: str) -> Row:
+    if not line.strip().startswith("|"):
+        raise LogError(f"{where} doesn't start with |: it is not a mistake row, and the table runs to its first blank "
+                       "line; fix it by hand")
     found = cells(line)
     if len(found) != len(HEADER):
         raise LogError(f"{where} has {len(found)} cells, not {len(HEADER)}: it is not a mistake row; fix it by hand")
@@ -165,6 +172,29 @@ def table_start(lines: list[str]) -> int | None:
         if cells(lines[i]) == list(HEADER) and SEPARATOR.fullmatch(lines[i + 1].strip()):
             return i
     return None
+
+
+def table_rows(lines: list[str], head: int, name: str) -> tuple[list[Row], int]:
+    """The rows from under the --- line to the first blank line, where Markdown ends a table, and the index of that
+    blank line (or of the end). Every line there must be a mistake row, its number no other row's, its "same as" an
+    earlier row of the table: a log edited by hand into anything else is refused, never guessed around."""
+    rows: list[Row] = []
+    line_of: dict[int, int] = {}                    # a row's number: its line in the file, counted from 1
+    end = head + 2
+    while end < len(lines) and lines[end].strip():
+        row = parse_row(lines[end], f"{name}: line {end + 1}")
+        if row.number in line_of:
+            raise LogError(f"{name}: line {end + 1} is row {row.number}, as line {line_of[row.number]} is: two rows "
+                           "can't share a number (as when two branches that each added a row are merged); fix it by "
+                           'hand: give the later row the next free number, and fix any "same as" that pointed at it')
+        line_of[row.number] = end + 1
+        rows.append(row)
+        end += 1
+    for row in rows:
+        if row.same_as is not None and (row.same_as >= row.number or row.same_as not in line_of):
+            raise LogError(f'{name}: line {line_of[row.number]} is row {row.number}, whose "same as" is {row.same_as}: '
+                           "not an earlier row of the table; fix it by hand")
+    return rows, end
 
 
 def read_text(path: Path, name: str) -> str:
@@ -190,11 +220,7 @@ def read_log(root: Path) -> Log:
     if head is None:
         raise LogError(f"{name} holds no mistake table (no line {format_row(HEADER)} with its --- line under it): "
                        f"it may be another file, so it is left as it is; name another log in {CONFIG}")
-    end = head + 2
-    rows: list[Row] = []
-    while end < len(lines) and lines[end].strip().startswith("|"):
-        rows.append(parse_row(lines[end], f"{name}: line {end + 1}"))
-        end += 1
+    rows, end = table_rows(lines, head, name)
     eol = "\r\n" if lines[head].endswith("\r\n") else "\n"
     return Log(path, name, lines, end, eol, rows)
 
@@ -266,7 +292,8 @@ def cmd_count(args: argparse.Namespace, root: Path) -> int:
 
 
 def mistakes(rows: list[Row]) -> list[list[Row]]:
-    """The rows grouped into mistakes through "same as", chains joined (3 same as 1, 5 same as 3: rows 1, 3, 5)."""
+    """The rows grouped into mistakes through "same as", chains joined (3 same as 1, 5 same as 3: rows 1, 3, 5).
+    table_rows has made sure each "same as" names an earlier row of these."""
     parent = {row.number: row.number for row in rows}
 
     def top(number: int) -> int:
@@ -275,7 +302,7 @@ def mistakes(rows: list[Row]) -> list[list[Row]]:
         return number
 
     for row in rows:
-        if row.same_as is not None and row.same_as in parent:
+        if row.same_as is not None:
             parent[top(row.number)] = top(row.same_as)
     groups: dict[int, list[Row]] = {}
     for row in sorted(rows, key=lambda r: r.number):
