@@ -122,8 +122,16 @@ is no longer a repeat.
   UTF-8 with `\n` line ends.
 - **A file that holds no mistake table is refused, never overwritten.** The table is the first line with the header's
   six cells (spaces around them don't matter) and a `---` line under it. A file without one may be someone else's, so
-  every command stops with exit 2. So does a row in the table that isn't a mistake row (another number of cells, or a
-  kind that isn't one of the six). An empty file counts as no log yet.
+  every command stops with exit 2. An empty file counts as no log yet.
+- **A table edited by hand into something the script can't trust is refused, never guessed around.** The table runs
+  from its header to its first blank line, as Markdown reads it, so every line in between must be a mistake row: it
+  starts with `|`, has six cells, a row number no other row has, a kind that is one of the six, and a "Same as" that
+  is empty or names an earlier row of the table. A line that breaks any of these stops every command with exit 2, and
+  one `mistakes:` line on stderr names the line to fix by hand; the file is left as it is. Text of the repo's own
+  under the table needs a blank line before it.
+- **Two branches that each `add` a row, merged with both rows kept, give two rows one number.** The log rides on each
+  branch, so this happens. Every command then stops and names both lines. Fix it by hand: give the later row the next
+  free number, and fix any "Same as" that pointed at it.
 - **The log names no script.** Its intro line says which plugin writes it, not a script's file name: a repo whose
   file-placement check has the dead-pointer rule on would fail on a name it doesn't have.
 
