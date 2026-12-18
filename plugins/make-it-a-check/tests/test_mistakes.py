@@ -360,14 +360,18 @@ def test_the_table_ends_at_its_first_blank_line(tmp_path: Path, run: Run) -> Non
 
 @pytest.mark.parametrize(("table", "err"), [
     ("| 1 | 2026-12-01 | a | prose | r | |\n"
-     "| 2 | 2026-12-02 | b | prose | r | 7 |\n", "line 4 is row 2, whose \"same as\" is 7"),
+     "| 2 | 2026-12-02 | b | prose | r | |\n"
+     "| 4 | 2026-12-04 | d | prose | r | 3 |\n", "line 5 is row 4, whose \"same as\" is 3"),
     ("| 1 | 2026-12-01 | a | prose | r | |\n"
      "| 2 | 2026-12-02 | b | prose | r | 2 |\n", "line 4 is row 2, whose \"same as\" is 2"),
     ("| 1 | 2026-12-01 | a | prose | r | 2 |\n"
      "| 2 | 2026-12-02 | b | prose | r | |\n", "line 3 is row 1, whose \"same as\" is 2"),
 ], ids=["a row not in the table", "the row itself", "a later row"])
 def test_a_same_as_that_names_no_earlier_row_is_refused(tmp_path: Path, run: Run, table: str, err: str) -> None:
-    """A row that isn't in the table, the row itself, or a later row: only a hand edit makes one."""
+    """A row that isn't in the table, the row itself, or a later row: only a hand edit makes one.
+
+    The row not in the table is row 3, deleted by hand while row 4 still names it. Its number is lower than 4, so only
+    the "not in the table" half of the check refuses it; and row 2 is there, so EVERY_COMMAND's add would write."""
     old = HEAD + table
     path = write_log(tmp_path, old)
     for args in EVERY_COMMAND:
