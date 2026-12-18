@@ -1,0 +1,10 @@
+{
+  "name": "make-it-a-check",
+  "version": "0.1.0",
+  "description": "Turn a correction into a check that fails: /make-it-a-check hands it to the check-maker agent, which writes the cheapest hard check (a type, a lint rule, a test, a check script or a blast-radius rule), shows it fail and pass, removes the prose rule it replaces, and logs the mistake in the repo's mistake log.",
+  "author": {
+    "name": "CodeMonkey Mike"
+  },
+  "defaultEnabled": false,
+  "keywords": ["check", "lint", "test", "correction", "mistake-log", "prose-to-check", "agents"]
+}
