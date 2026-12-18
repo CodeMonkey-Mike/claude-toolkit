@@ -9,11 +9,64 @@ hook), so that no agent makes the same mistake again. Some mistakes can't be hel
 repo's **mistake log** records each one: what happened, the kind of fix, and the check's file, or why no check can hold
 it.
 
+`/make-it-a-check <the correction>` does that: it turns the correction into the cheapest check that fails on the
+mistake, proves the check can fail, removes the prose rule it replaces, and logs the mistake.
+
 `scripts/mistakes.py` keeps the log. It is the log's only writer, so the table's format never drifts. It has three
 commands: `add` writes a row, `count` says how many checks the log has added, and `repeats` lists the mistakes that
 came back while still only prose.
 
 Agents in any repo run it, so its arguments and its output are an interface: they change only with Mike's OK.
+
+## The command
+
+`/make-it-a-check <the correction, in Mike's words>`, as in `/make-it-a-check "don't use print in lib/, use the logger"`.
+
+- **The skill** (`SKILL.md`) does none of the work. It hands the correction, as given, to the plugin's agent
+  `check-maker` (`agents/check-maker.md`), a fresh subagent, so that the session's own context doesn't anchor the
+  choice. The brief holds the correction, the repo and the full path of `mistakes.py`. The skill relays the agent's
+  report word for word.
+- **The agent** works in the repo it is run in. It reads the repo's rules and finds where the mistake happens: the
+  files, the prose rule that says it now, the past example if the correction names one. Then it picks the cheapest hard
+  form that fits, in this order, and says why the cheaper ones don't:
+  1. a type, in the type checker the repo already runs (logged as kind `type`);
+  2. a lint rule, in the repo's existing linter config (`lint`);
+  3. a test, next to the code (`test`);
+  4. a rule in the repo's check script (`check`);
+  5. a rule in `.claude/blast-radius.json`, for an action rather than code (`hook`).
+
+  It never adds a tool or a dependency: if only a new one would do, it stops and says so.
+- **Red, then green.** It writes the check, plants the mistake once and shows the check fail, then takes the plant out
+  and shows it pass.
+- **The prose goes.** It deletes the rule the check replaces (in a CLAUDE.md, the kitchen file or a skill), or shortens
+  it to a pointer to the check.
+- **A judgment** no check can hold (tone, taste) gets no check, and nothing that only looks like one. It is logged as
+  `prose`, with the reason; the agent may add one line to CLAUDE.md if none says it yet.
+- **Repeats.** Before it logs, the agent reads the log for an earlier row of the same mistake and links the two with
+  `--same-as` (the script never matches text). After logging it runs `repeats`, so a mistake that came back while still
+  only prose shows up in its report.
+- **The repo's way.** It changes code the way the repo's CLAUDE.md says (a branch, a worktree, a pull request), and
+  where that says nothing, on a new branch. The check, the prose change and the log row go in one commit on that
+  branch. It never commits on, pushes to or merges into the default branch. It stops and reports, never works around,
+  when the check's file is protected: a blast-radius refusal, or a repo rule that needs the person's OK.
+- **The report**: the correction, the check and why the cheaper forms don't fit, red then green, the prose removed, the
+  log row, what `repeats` printed, and the branch.
+
+## Switch it on
+
+The plugin is off by default. In a project's `.claude/settings.json` (the toolkit's README.md, "Switch a plugin on in
+a project"):
+
+```json
+{ "enabledPlugins": { "make-it-a-check@mike-tools": true } }
+```
+
+It is installed once per machine with `claude plugin install make-it-a-check@mike-tools`. That changes every repo on
+the machine, so a session runs it, never the kitchen.
+
+It is not on in claude-toolkit yet: this repo's `.claude/settings.json` is a file the blast-radius hook asks about, so
+a session adds the line after the merge. This repo's log is `.claude/agent-mistakes.md`, named in
+`.claude/make-it-a-check.json`; the first `add` creates it.
 
 ## The log
 
@@ -134,6 +187,11 @@ is no longer a repeat.
   free number, and fix any "Same as" that pointed at it.
 - **The log names no script.** Its intro line says which plugin writes it, not a script's file name: a repo whose
   file-placement check has the dead-pointer rule on would fail on a name it doesn't have.
+- **`--plugin-dir` alone doesn't load it.** With `"defaultEnabled": false`, Claude Code 2.1.352 skips a plugin given
+  with `--plugin-dir` unless it is switched on: a headless test adds
+  `--settings '{"enabledPlugins": {"make-it-a-check@inline": true}}'` (seen 2026-12-17).
+- **The command's full name is `/make-it-a-check:make-it-a-check`**, and the agent's is
+  `make-it-a-check:check-maker`. The short `/make-it-a-check` reaches the skill too, headless included.
 
 ## Tests
 
@@ -141,3 +199,16 @@ From the toolkit's root: `python -m pytest -q -p no:cacheprovider plugins/make-i
 runs `add`, `count` and `repeats` in the test's own process; `test_cli.py` runs `mistakes.py` as a real command: the
 command line, the root it finds without `--root`, and UTF-8 output on a Windows console. Each works in pytest's temp
 folder.
+
+Proved in real headless runs on 2026-12-17 (`claude -p --plugin-dir`, switched on with `--settings`, Sonnet; a
+stand-in repo whose check is Ruff, whose CLAUDE.md said "Never use print() in lib/; use the logger", and whose top-level
+script prints). Each run made exactly one `check-maker` call, worked on a new branch and left master alone:
+- `/make-it-a-check "don't use print in lib/, use the logger"` added Ruff's T201 to the stand-in's Ruff config with a
+  `"!lib/**"` per-file ignore, so the top-level script's print still passed. It showed Ruff fail on a planted print in
+  `lib/` and pass once it was gone, shortened the CLAUDE.md line to a pointer to the rule, and logged row 1 as `lint`.
+  After a fast-forward merge, a planted print in `lib/` failed Ruff again, and `count` printed 1. (The first try
+  relayed a summary that dropped the log row; the skill now copies the agent's report as it is.)
+- `/make-it-a-check "write commit messages in a friendlier tone"` added no check: row 2 is `prose`, with the reason
+  (tone is taste), and one line went into CLAUDE.md. Only the log and CLAUDE.md changed.
+- `/make-it-a-check "again: commit messages should sound friendlier"` logged row 3 as `prose`, same as row 2, and
+  changed nothing but the log. `repeats` printed `rows 2, 3: ...`, and `count` still printed 1.
