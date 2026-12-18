@@ -8,6 +8,7 @@ Run:  python -m pytest -q -p no:cacheprovider plugins/make-it-a-check/tests
 """
 from __future__ import annotations
 
+import errno
 import importlib.util
 import json
 from collections.abc import Callable
@@ -31,6 +32,8 @@ NEW_LOG = ("# Agent mistakes\n"
            "check can. The make-it-a-check plugin writes the rows: add one with its `add` command, never by hand.\n"
            "\n" + HEAD)
 NO_REPEATS = "no repeats: no mistake logged twice or more is still only prose\n"
+# Each command, for a refusal of the log or its config, which all three make.
+EVERY_COMMAND = (("add", "--what", "x", "--kind", "prose", "--reason", "r", "--same-as", "2"), ("count",), ("repeats",))
 
 
 class Done(NamedTuple):
@@ -288,6 +291,27 @@ def test_a_config_it_cannot_use_writes_nothing(tmp_path: Path, run: Run, config:
     assert not (tmp_path.parent / "a.md").exists()
 
 
+@pytest.mark.parametrize(("config", "err"), [
+    (b'{"log": "caf\xe9.md"}', "'utf-8' codec can't decode byte 0xe9"),
+    (None, "[Errno "),
+], ids=["not UTF-8", "a folder"])
+def test_a_config_it_cannot_read_writes_nothing(tmp_path: Path, run: Run, config: bytes | None, err: str) -> None:
+    """A config that isn't UTF-8 (cp1252's é), or a folder by its name. The OS's own words after "[Errno " differ
+    (Windows: Permission denied; Linux: Is a directory), so only the message's start is checked, and its one line."""
+    path = tmp_path / ".claude" / "make-it-a-check.json"
+    path.parent.mkdir()
+    if config is None:
+        path.mkdir()
+    else:
+        path.write_bytes(config)
+    for args in EVERY_COMMAND:
+        done = run(*args)
+        assert (done.code, done.out, done.err.count("\n")) == (2, "", 1)
+        assert done.err.startswith(f"mistakes: {CONFIG} is not a JSON file this script can read: {err}")
+    assert all_files(tmp_path) == [".claude", ".claude/make-it-a-check.json"]
+    assert path.is_dir() if config is None else path.read_bytes() == config
+
+
 def test_a_log_with_no_table_is_refused_and_left_alone(tmp_path: Path, run: Run) -> None:
     old = "# Our notes\n\n| Name | Value |\n|---|---|\n| a | b |\n"
     path = write_log(tmp_path, old)
@@ -299,19 +323,23 @@ def test_a_log_with_no_table_is_refused_and_left_alone(tmp_path: Path, run: Run)
     assert path.read_bytes() == old.encode("utf-8")
 
 
-def test_a_row_that_is_not_a_mistake_row_is_refused(tmp_path: Path, run: Run) -> None:
-    old = HEAD + "| 1 | 2026-11-01 | a | lint | ruff.toml | |\n| 2 | 2026-11-02 | b | lint |\n"
+NOT_A_ROW = ("line 3 is not a mistake row: it needs a row number, a kind (type, lint, test, check, hook, prose) and, "
+             "in the last cell, a row number or nothing")
+
+
+@pytest.mark.parametrize(("table", "err"), [
+    ("| 1 | 2026-11-01 | a | lint | ruff.toml | |\n| 2 | 2026-11-02 | b | lint |\n",
+     "line 4 has 4 cells, not 6: it is not a mistake row"),
+    ("| 1 | 2026-11-01 | a | docs | x | |\n", NOT_A_ROW),
+    ("| x | 2026-12-01 | a | prose | r | |\n", NOT_A_ROW),
+    ("| 1 | 2026-12-01 | a | prose | r | abc |\n", NOT_A_ROW),
+], ids=["four cells", "a kind that is no kind", "a number that is no number", "a same as that is no number"])
+def test_a_row_that_is_not_a_mistake_row_is_refused(tmp_path: Path, run: Run, table: str, err: str) -> None:
+    old = HEAD + table
     path = write_log(tmp_path, old)
-    assert run("count") == (2, "", "mistakes: docs/agent-mistakes.md: line 4 has 4 cells, not 6: it is not a "
-                                   "mistake row; fix it by hand\n")
-    write_log(tmp_path, HEAD + "| 1 | 2026-11-01 | a | docs | x | |\n")
-    assert run("add", "--what", "x", "--kind", "test") == (
-        2, "", "mistakes: docs/agent-mistakes.md: line 3 is not a mistake row: it needs a row number, a kind (type, "
-               "lint, test, check, hook, prose) and, in the last cell, a row number or nothing; fix it by hand\n")
-    assert path.read_bytes() == (HEAD + "| 1 | 2026-11-01 | a | docs | x | |\n").encode("utf-8")
-
-
-EVERY_COMMAND = (("add", "--what", "x", "--kind", "prose", "--reason", "r", "--same-as", "2"), ("count",), ("repeats",))
+    for args in EVERY_COMMAND:
+        assert run(*args) == (2, "", f"mistakes: docs/agent-mistakes.md: {err}; fix it by hand\n")
+    assert path.read_bytes() == old.encode("utf-8")
 
 
 def test_two_rows_with_one_number_are_refused(tmp_path: Path, run: Run) -> None:
@@ -390,6 +418,33 @@ def test_a_log_that_is_not_utf8_or_is_a_folder_is_refused(tmp_path: Path, run: R
     path.mkdir()
     assert run("add", "--what", "x", "--kind", "test") == (
         2, "", "mistakes: docs/agent-mistakes.md is a folder, not a mistake log\n")
+
+
+def test_a_log_it_cannot_write_is_refused(tmp_path: Path, run: Run) -> None:
+    """docs is a file, so docs/agent-mistakes.md can't be made. Only add writes. The OS's own words after the message's
+    start differ (Windows: Cannot create a file when that file already exists; Linux: File exists)."""
+    docs = tmp_path / "docs"
+    docs.write_bytes(b"a file, not a folder\n")
+    done = run("add", "--what", "x", "--kind", "test")
+    assert (done.code, done.out, done.err.count("\n")) == (2, "", 1)
+    assert done.err.startswith("mistakes: can't write docs/agent-mistakes.md: ")
+    assert all_files(tmp_path) == ["docs"]
+    assert docs.read_bytes() == b"a file, not a folder\n"
+
+
+def test_a_log_it_cannot_read_is_refused(tmp_path: Path, run: Run, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A log that is there but can't be read, as one another program holds locked: reading its bytes fails."""
+    old = HEAD + "| 1 | 2026-11-01 | a | prose | r | |\n| 2 | 2026-11-02 | b | prose | r | |\n"
+    path = write_log(tmp_path, old)
+
+    def refuse(_: Path) -> bytes:
+        raise OSError(errno.EACCES, "Permission denied")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "read_bytes", refuse)
+        for args in EVERY_COMMAND:
+            assert run(*args) == (2, "", "mistakes: can't read docs/agent-mistakes.md: Permission denied\n")
+    assert path.read_bytes() == old.encode("utf-8")
 
 
 def test_a_root_that_is_no_folder(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
