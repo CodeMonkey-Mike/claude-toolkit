@@ -91,6 +91,7 @@ shows what it runs, and `--only <text>` runs a few. First time on a machine:
 - **taster**: the agent that checks one branch with fresh eyes before its PR, and fixes nothing.
 - **`claude[bot]`**: the PR reviewer (`.github/workflows/claude-code-review.yml`); the kitchen calls it the critic.
 - **finding**: a problem a review or a check reports; on a PR, a comment from `claude[bot]`.
+- **mistake log**: `.claude/agent-mistakes.md` (`.claude/make-it-a-check.json` names it): a row per mistake an agent was corrected on, with its check or why none can hold it; only make-it-a-check's `mistakes.py` writes it, as `/make-it-a-check` does.
 - **ledger**: one order's state, `.claude/kitchen/ledger.*` (git-ignored), kept by `plugins/kitchen/scripts/ledger.py`.
 - **Waiting on Mike**: the ledger's line for the one thing the kitchen needs from Mike.
 - **blast radius**: how much damage an action does if the agent got it wrong; the kitchen file's blast-radius list names the steps nobody in the kitchen takes, and the blast-radius plugin enforces part of that list.

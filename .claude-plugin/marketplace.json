@@ -84,6 +84,12 @@
       "description": "What a repo's words mean, as a standard graph: reads its ontology.yaml, builds RDF (RDFS, OWL, PROV), checks it with SHACL, reasons with OWL-RL, and answers SPARQL and impact questions.",
       "source": "./plugins/ontology",
       "category": "productivity"
+    },
+    {
+      "name": "make-it-a-check",
+      "description": "Turn a correction into a check that fails: /make-it-a-check hands it to the check-maker agent, which writes the cheapest hard check, shows it fail and pass, removes the prose it replaces, and logs the mistake.",
+      "source": "./plugins/make-it-a-check",
+      "category": "productivity"
     }
   ]
 }
