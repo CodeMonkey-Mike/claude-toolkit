@@ -1,0 +1,242 @@
+"""Pins _gen_model.main with everything outside stubbed: its stdout, stderr and exit code, the manifest file after every
+chunk, and every call it makes on the page. list_tts (the higgsfield CLI) and download (a URL fetch) are stubs, so
+nothing reaches Chrome, the CLI, the network or a credit.
+
+conftest.py puts the skill's folder on sys.path and gives the fakes.
+Run:  python -m pytest -q -p no:cacheprovider plugins/higgsfield/tests
+"""
+from __future__ import annotations
+
+import json
+import os
+import sys
+from collections.abc import Callable
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import _gen_model as gm
+import pytest
+from _cdp import IS_VIS, OPEN_MODEL_SELECTOR_JS
+
+CE = '[contenteditable="true"]'
+MODEL = "Seed Audio 1.0"
+SHOWN = ("evaluate", gm.MODEL_SHOWN_JS, [MODEL, IS_VIS])
+OPEN = ("evaluate", OPEN_MODEL_SELECTOR_JS, IS_VIS)
+BOX = ("evaluate", gm.MODEL_BOX_JS, [MODEL, IS_VIS])
+TYPED = ("evaluate", gm.TYPED_JS)
+TYPED_LINE = 'typed: {"script":"s","details":null}\n'
+USAGE = 'usage: python _gen_model.py "<model name>" <chunks.json> <outDir> ["voice details"]\n'
+ONE_CHUNK = [{"file": "chunk-01.mp3", "text": "one"}]
+
+
+def exit_code(main: Callable[[], None]) -> object:
+    """Run main(): its exit code, or "returned" when it ended without sys.exit."""
+    try:
+        main()
+    except SystemExit as e:
+        return e.code
+    return "returned"
+
+
+def start(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, chunks: list[dict[str, str]], *extra: str) -> Path:
+    """Write chunks.json and set the command line for MODEL. Returns the output folder, which doesn't exist yet."""
+    chunks_file = tmp_path / "chunks.json"
+    chunks_file.write_text(json.dumps(chunks), encoding="utf-8")
+    out = tmp_path / "out" / "takes"
+    monkeypatch.setattr(sys, "argv", ["_gen_model.py", MODEL, str(chunks_file), str(out), *extra])
+    return out
+
+
+def script_typed(text: str) -> list[tuple[Any, ...]]:
+    """The page calls that type one chunk into the script box, then look for the details textarea."""
+    return [("query_selector", CE), ("click", CE), ("press", "Control+A"), ("press", "Delete"), ("type", text, 6),
+            ("wait", 300), ("query_selector", "textarea")]
+
+
+def details_typed(details: str) -> list[tuple[Any, ...]]:
+    """The page calls that type the voice details into the textarea."""
+    return [("click", "textarea"), ("press", "Control+A"), ("press", "Delete"), ("type", details, 4), ("wait", 300)]
+
+
+@pytest.fixture
+def fakes(monkeypatch: pytest.MonkeyPatch, connection: Any, stub: Any) -> SimpleNamespace:
+    """Every name _gen_model uses that would reach Chrome, the CLI or the network, stubbed in its namespace. By default
+    the model is shown already, the page has a script box and no textarea, GENERATE is found and the CLI lists no
+    job."""
+    page = connection.page
+    page.answers[gm.MODEL_SHOWN_JS] = [True]
+    page.answers[OPEN_MODEL_SELECTOR_JS] = ["BUTTON"]
+    page.answers[gm.TYPED_JS] = [{"script": "s", "details": None}]
+    page.elements.add(CE)
+    ns = SimpleNamespace(page=page, connection=connection, click=stub(True), list_tts=stub([]), download=stub(None))
+    for name, fake in [("connect", connection), ("click_generate", ns.click), ("list_tts", ns.list_tts),
+                       ("download", ns.download)]:
+        monkeypatch.setattr(gm, name, fake)
+    return ns
+
+
+def test_fewer_than_three_arguments_print_the_usage_and_exit_1(
+        fakes: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    monkeypatch.setattr(sys, "argv", ["_gen_model.py", MODEL, "chunks.json"])
+    assert exit_code(gm.main) == 1
+    assert capsys.readouterr() == ("", USAGE)
+    assert fakes.connection.events == []
+
+
+# ---- the model
+
+
+def test_a_model_shown_already_is_not_picked_again(
+        fakes: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    out = start(monkeypatch, tmp_path, [])
+    assert exit_code(gm.main) == "returned"
+    assert capsys.readouterr() == ("model: Seed Audio 1.0\nDONE 0/0\n", "")
+    assert fakes.page.calls == [SHOWN]
+    assert out.is_dir()
+
+
+def test_a_model_not_shown_is_picked_from_the_selector(
+        fakes: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    start(monkeypatch, tmp_path, [])
+    fakes.page.answers[gm.MODEL_SHOWN_JS] = [False]
+    fakes.page.answers[gm.MODEL_BOX_JS] = [{"x": 30, "y": 40}]
+    assert exit_code(gm.main) == "returned"
+    assert capsys.readouterr() == ("model: Seed Audio 1.0\nDONE 0/0\n", "")
+    assert fakes.page.calls == [SHOWN, OPEN, ("wait", 2000), BOX, ("mouse.click", 30, 40), ("wait", 2500)]
+
+
+def test_a_model_not_in_the_selector_exits_2(
+        fakes: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    start(monkeypatch, tmp_path, ONE_CHUNK)
+    fakes.page.answers[gm.MODEL_SHOWN_JS] = [False]
+    fakes.page.answers[gm.MODEL_BOX_JS] = [None]
+    assert exit_code(gm.main) == 2
+    assert capsys.readouterr() == ("", "MODEL NOT FOUND Seed Audio 1.0\n")
+    assert fakes.page.calls == [SHOWN, OPEN, ("wait", 2000), BOX]
+    assert fakes.connection.events == ["enter", "exit"]
+
+
+# ---- typing a chunk
+
+
+def test_no_script_box_exits_3(
+        fakes: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    start(monkeypatch, tmp_path, ONE_CHUNK)
+    fakes.page.elements = set()
+    assert exit_code(gm.main) == 3
+    assert capsys.readouterr() == ("model: Seed Audio 1.0\n", "no script box\n")
+    assert fakes.page.calls == [SHOWN, ("query_selector", CE)]
+    assert fakes.connection.events == ["enter", "exit"]
+    assert fakes.list_tts.calls == []
+
+
+@pytest.mark.parametrize(("extra", "elements", "details_calls"), [
+    (["warm, slow"], {CE, "textarea"}, details_typed("warm, slow")),
+    (["warm, slow"], {CE}, []),
+    ([], {CE, "textarea"}, []),
+    ([""], {CE, "textarea"}, []),
+])
+def test_the_details_are_typed_only_when_given_and_the_textarea_is_there(
+        fakes: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+        extra: list[str], elements: set[str], details_calls: list[tuple[Any, ...]]) -> None:
+    start(monkeypatch, tmp_path, ONE_CHUNK, *extra)
+    fakes.page.elements = elements
+    fakes.click.answers = [False]
+    assert exit_code(gm.main) == "returned"
+    assert fakes.page.calls == [SHOWN, *script_typed("one"), *details_calls, TYPED]
+
+
+@pytest.mark.parametrize(("typed", "line"), [
+    ({"script": "héllo", "details": None}, 'typed: {"script":"héllo","details":null}'),
+    ({"script": "x" * 300, "details": "d"}, 'typed: {"script":"' + "x" * 149),  # cut at 160 characters
+])
+def test_the_typed_line_is_compact_json_cut_at_160(
+        fakes: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str],
+        typed: dict[str, Any], line: str) -> None:
+    start(monkeypatch, tmp_path, ONE_CHUNK)
+    fakes.page.answers[gm.TYPED_JS] = [typed]
+    fakes.click.answers = [False]
+    assert exit_code(gm.main) == "returned"
+    assert capsys.readouterr().out == "model: Seed Audio 1.0\n" + line + "\nDONE 0/1\n"
+
+
+# ---- a run over three chunks: a take, no GENERATE button, a timeout
+
+CHUNKS = [{"file": "chunk-01.mp3", "text": "one"}, {"file": "chunk-02.mp3", "text": "two"},
+          {"file": "chunk-03.mp3", "text": "three"}]
+TAKE = "https://r/täke.mp3"
+OLD_JOB = {"id": "old", "status": "completed", "result_url": "https://r/old.mp3"}
+NOT_YET = [OLD_JOB, {"id": "n1", "status": "processing", "result_url": "https://r/n1.mp3"},
+           {"id": "n2", "status": "COMPLETED", "result_url": ""}, {"id": "n3", "result_url": "https://r/n3.mp3"}]
+DONE_JOBS = [{"id": "n4", "status": "Completed", "result_url": TAKE},
+             {"id": "n5", "status": "completed", "result_url": "https://r/n5.mp3"}]
+ROW_1 = """[
+ {
+  "file": "chunk-01.mp3",
+  "ok": true,
+  "url": "https://r/täke.mp3",
+  "id": "n4"
+ }"""
+ROW_2 = """,
+ {
+  "file": "chunk-02.mp3",
+  "ok": false,
+  "err": "no-generate-btn"
+ }"""
+ROW_3 = """,
+ {
+  "file": "chunk-03.mp3",
+  "ok": false,
+  "err": "timeout"
+ }"""
+
+
+@pytest.fixture
+def three(fakes: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+          capsys: pytest.CaptureFixture[str]) -> SimpleNamespace:
+    """The run, with `snapshots`: the manifest file's text at each GENERATE click and each download (None before it
+    exists). The CLI's answers, in order: before chunk 1; three polls (a failed call, nothing new and done, the take);
+    before chunk 2 (a failed call); before chunk 3, and every poll after it (nothing new)."""
+    out = start(monkeypatch, tmp_path, CHUNKS)
+    manifest = out / "_manifest.json"
+    snapshots: list[str | None] = []
+
+    def snapshot(*_: Any, **__: Any) -> None:
+        snapshots.append(manifest.read_text(encoding="utf-8") if manifest.exists() else None)
+
+    fakes.click.answers = [True, False, True]
+    fakes.click.effect = snapshot
+    fakes.download.effect = snapshot
+    fakes.list_tts.answers = [[OLD_JOB], None, NOT_YET, DONE_JOBS, None, DONE_JOBS]
+    code = exit_code(gm.main)
+    return SimpleNamespace(code=code, std=capsys.readouterr(), out=out, manifest=manifest, snapshots=snapshots)
+
+
+def test_three_chunks_print_ok_fail_and_done(three: Any) -> None:
+    assert three.code == "returned"
+    assert three.std.out == ("model: Seed Audio 1.0\n" + TYPED_LINE + "OK   chunk-01.mp3 https://r/täke.mp3\n"
+                             + TYPED_LINE + TYPED_LINE + "FAIL chunk-03.mp3\nDONE 1/3\n")
+    assert three.std.err == ""
+
+
+def test_three_chunks_make_these_page_calls(fakes: Any, three: Any) -> None:
+    assert fakes.page.calls == [
+        SHOWN,
+        *script_typed("one"), TYPED, *[("wait", 2000)] * 3, ("wait", 800),
+        *script_typed("two"), TYPED,  # no button: no polls, no 800 ms wait
+        *script_typed("three"), TYPED, *[("wait", 2000)] * 90]
+    assert fakes.connection.events == ["enter", "exit"]
+
+
+def test_three_chunks_save_the_manifest_in_utf8_after_every_chunk(three: Any) -> None:
+    assert three.snapshots == [None, None, ROW_1 + "\n]", ROW_1 + ROW_2 + "\n]"]
+    # the bytes: UTF-8 with the non-ASCII kept, and the line ends of a text-mode write on this system
+    assert three.manifest.read_bytes() == (ROW_1 + ROW_2 + ROW_3 + "\n]").replace("\n", os.linesep).encode()
+
+
+def test_three_chunks_ask_the_cli_and_download_only_the_new_finished_take(fakes: Any, three: Any) -> None:
+    assert len(fakes.list_tts.calls) == 1 + 3 + 1 + 1 + 90
+    assert all(c == ((), {}) for c in fakes.list_tts.calls)
+    assert fakes.click.calls == [((fakes.page,), {"min_height": 0})] * 3
+    assert fakes.download.calls == [((TAKE, three.out / "chunk-01.mp3"), {})]
