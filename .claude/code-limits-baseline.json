@@ -38,9 +38,6 @@
   "plugins/file-placement/scripts/check_file_placement.py::rule_temp_folder": 17,
   "plugins/file-placement/scripts/check_file_placement.py::scan_old": 30,
   "plugins/file-placement/scripts/check_file_placement.py::staged_orphans": 29,
-  "plugins/higgsfield/skills/higgsfield-voice/_batch_generate.py::main": 20,
-  "plugins/higgsfield/skills/higgsfield-voice/_cdp.py::wait_for_new_mp3": 14,
-  "plugins/higgsfield/skills/higgsfield-voice/_gen_model.py::main": 23,
   "plugins/kitchen/scripts/ledger.py::render": 14,
   "scripts/check.py::main": 15
  },
@@ -50,7 +47,6 @@
   "plugins/chatgpt-image/scripts/delete_chats.py::approved_deletes": 5,
   "plugins/chatgpt-image/scripts/gen_images.py::Generator.run": 6,
   "plugins/chatgpt-image/scripts/probe_first_prompts.py::main": 5,
-  "plugins/file-placement/scripts/check_file_placement.py::scan_old": 5,
-  "plugins/higgsfield/skills/higgsfield-voice/_cdp.py::wait_for_new_mp3": 5
+  "plugins/file-placement/scripts/check_file_placement.py::scan_old": 5
  }
 }
