@@ -131,7 +131,7 @@ class BatchGenerator(Generator):
         super().ensure_chat()                    # pool-managed (broll default)
 
 
-def main() -> None:
+def _parse_args() -> argparse.Namespace:
     ap = argparse.ArgumentParser(
         description="Builder-facing ChatGPT batch image generator (canonical "
                     "Python port of gen-batch-freshchat.js + generate-broll-reload.js).")
@@ -160,42 +160,67 @@ def main() -> None:
     ap.add_argument("--registry", default=None, help="registry override (sandbox)")
     ap.add_argument("--fake", action="store_true",
                     help="SANDBOX/TEST ONLY: placeholder renders, no browser")
-    args = ap.parse_args()
+    return ap.parse_args()
 
-    if args.outdir:
-        outdir = Path(args.outdir)
-    elif args.batch:
-        outdir = project_folders.folder("batch_render_assets", flag="--outdir",
-                                        batch=args.batch)
-    else:
-        outdir = project_folders.folder("images_base", flag="--outdir or --batch") \
-            / gen_images.subdir_for(args.prefix)
 
-    raw = json.loads(Path(args.list).read_text(encoding="utf-8-sig"))
+def _output_folder(outdir: str | None, batch: str | None, prefix: str) -> Path:
+    """Where the list's images go: --outdir, else the project's folder for the --batch,
+    else the project's images_base/<x|yt|ig> for the --prefix."""
+    if outdir:
+        return Path(outdir)
+    if batch:
+        return project_folders.folder("batch_render_assets", flag="--outdir",
+                                      batch=batch)
+    return project_folders.folder("images_base", flag="--outdir or --batch") \
+        / gen_images.subdir_for(prefix)
+
+
+def _read_list(path: str) -> list[Item]:
+    """The --list file's items (a byte-order mark at its start is fine)."""
+    return json.loads(Path(path).read_text(encoding="utf-8-sig"))
+
+
+def _is_broll(prefix: str) -> bool:
+    return prefix.lower().startswith("broll")
+
+
+def _refuse_broll_without_a_folder(batch: str | None, outdir: str | None, raw: list[Item]) -> None:
+    """Stop the run when b-roll names no folder: no --batch, no --outdir, and an item
+    without its own `file`."""
+    if not batch and not outdir and not all("file" in it for it in raw):
+        sys.exit("ERROR: --prefix broll requires --batch=<id> (SHORTS -> "
+                 "shorts/<id>/render-assets/) or --outdir (LONGFORM/PERSONA "
+                 "-> the project folder). Refusing to mis-route b-roll.")
+
+
+def _refuse_broll_under_shared_assets(items: list[Item]) -> None:
+    """Stop the run when an item would land in the project's shared assets tree."""
+    shared = project_folders.folder("shared_assets")
+    root = shared.resolve() if shared else None
+    for it in items:
+        out = Path(it["_out"]).resolve()
+        if root and (out == root or root in out.parents):
+            sys.exit(f"ERROR: refusing to write b-roll under the shared assets "
+                     f"tree ({out}). Use --batch or --outdir at the project "
+                     "folder.")
+
+
+def main() -> None:
+    args = _parse_args()
+    outdir = _output_folder(args.outdir, args.batch, args.prefix)
+    raw = _read_list(args.list)
     items = normalize_items(raw, outdir, args.prefix)
 
     # The JS guard, kept verbatim in spirit: b-roll never writes under the shared
     # assets tree (loose b-roll there is the regression this prevents).
-    if args.prefix.lower().startswith("broll"):
-        if not args.batch and not args.outdir and not all(
-                "file" in it for it in raw):
-            sys.exit("ERROR: --prefix broll requires --batch=<id> (SHORTS -> "
-                     "shorts/<id>/render-assets/) or --outdir (LONGFORM/PERSONA "
-                     "-> the project folder). Refusing to mis-route b-roll.")
-        shared = project_folders.folder("shared_assets")
-        root = shared.resolve() if shared else None
-        for it in items:
-            out = Path(it["_out"]).resolve()
-            if root and (out == root or root in out.parents):
-                sys.exit(f"ERROR: refusing to write b-roll under the shared assets "
-                         f"tree ({out}). Use --batch or --outdir at the project "
-                         "folder.")
+    if _is_broll(args.prefix):
+        _refuse_broll_without_a_folder(args.batch, args.outdir, raw)
+        _refuse_broll_under_shared_assets(items)
 
     for it in items:                     # the JS mkdir'd each item's parent
         Path(it["_out"]).parent.mkdir(parents=True, exist_ok=True)
 
-    purpose = args.purpose or ("broll" if args.prefix.lower().startswith("broll")
-                               else args.prefix)
+    purpose = args.purpose or ("broll" if _is_broll(args.prefix) else args.prefix)
     g = BatchGenerator(args.prefix, outdir, purpose=purpose,
                        batch=args.chat_batch or args.batch, fresh=args.fresh,
                        chat_url=args.chat_url, registry=args.registry,
