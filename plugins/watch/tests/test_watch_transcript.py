@@ -8,6 +8,8 @@ from typing import Any
 
 import pytest
 
+import watch  # conftest.py puts the scripts folder on sys.path
+
 Run = Callable[..., tuple[object, str]]
 Events = list[tuple[object, ...]]
 URL = "https://example.com/v"
@@ -173,3 +175,79 @@ def test_captions_with_no_line_in_the_range_try_whisper(run_watch: Run, answers:
                    "Whisper fallback"),
     ]
     assert out == header("00:10 → 00:20 (10.0s)") + NOTHING_IN_RANGE + frames_md + NO_LINE_FELL_INSIDE + footer_md
+
+
+def fail_first_call(monkeypatch: pytest.MonkeyPatch, events: Events, name: str, error: BaseException) -> None:
+    """Make watch's own `name` (filter_range or format_transcript, which conftest.py leaves real) log each call as
+    (name, *args) and raise `error` the first time; later calls go to the real function."""
+    real: Callable[..., object] = getattr(watch, name)
+    calls: list[tuple[object, ...]] = []
+
+    def flaky(*args: object) -> object:
+        events.append((name, *args))
+        calls.append(args)
+        if len(calls) == 1:
+            raise error
+        return real(*args)
+
+    monkeypatch.setattr(watch, name, flaky)
+
+
+def whisper_calls(work: Path) -> Events:
+    """The two Whisper calls with the default Groq key, the audio file in this run's working folder."""
+    return [("load_api_key", None),
+            ("transcribe_video", "/v/video.mp4", work / "audio.mp3", {"backend": "groq", "api_key": "test-key"})]
+
+
+def test_captions_whose_text_fails_keep_their_segments(run_watch: Run, answers: dict[str, Any], events: Events,
+                                                       work: Path, monkeypatch: pytest.MonkeyPatch, frames_md: str,
+                                                       footer_md: str, no_transcript_md: str) -> None:
+    """The one try holds the parse, the range and the text: when only the text fails, the parsed segments stay, so
+    Whisper is not tried, and the report counts segments it has no text for."""
+    fail_first_call(monkeypatch, events, "format_transcript", ValueError("bad cue text"))
+    code, out = run_watch(URL, "--out-dir", str(work))
+    assert code == 0
+    assert events == [
+        *start_events(work),
+        ("parse_vtt", "/v/video.en.vtt"),
+        ("format_transcript", answers["parse_vtt"]),
+        ("stderr", "[watch] subtitle parse failed: bad cue text"),
+    ]
+    assert out == (header() + FULL_FRAMES + "- **Transcript:** 2 segments (via captions)\n"
+                   + frames_md + no_transcript_md + footer_md)
+
+
+def test_whisper_text_failing_keeps_whisper_segments(run_watch: Run, answers: dict[str, Any], events: Events,
+                                                     work: Path, monkeypatch: pytest.MonkeyPatch, frames_md: str,
+                                                     footer_md: str, no_transcript_md: str) -> None:
+    """The Whisper try holds the text too: a SystemExit from it is a failed fallback and the run goes on, with
+    Whisper's segments kept and no text, so the report counts them as via captions."""
+    answers["download"]["subtitle_path"] = None
+    fail_first_call(monkeypatch, events, "format_transcript", SystemExit("cannot format"))
+    code, out = run_watch(URL, "--out-dir", str(work))
+    assert code == 0
+    assert events == [
+        *start_events(work),
+        *whisper_calls(work),
+        ("format_transcript", answers["transcribe_video"][0]),
+        ("stderr", "[watch] whisper fallback failed: cannot format"),
+    ]
+    assert out == (header() + FULL_FRAMES + "- **Transcript:** 1 segments (via captions)\n"
+                   + frames_md + no_transcript_md + footer_md)
+
+
+def test_whisper_range_failing_is_a_failed_fallback(run_watch: Run, answers: dict[str, Any], events: Events,
+                                                    work: Path, monkeypatch: pytest.MonkeyPatch, frames_md: str,
+                                                    footer_md: str, no_transcript_md: str) -> None:
+    """The Whisper try holds the range too: a SystemExit from it is a failed fallback, and no transcript is left."""
+    answers["download"]["subtitle_path"] = None
+    fail_first_call(monkeypatch, events, "filter_range", SystemExit("cannot filter"))
+    code, out = run_watch(URL, "--start", "10", "--end", "20", "--out-dir", str(work))
+    assert code == 0
+    assert events == [
+        *start_events(work, "~20 frames at 2.000 fps over 00:10-00:20 (10.0s)", NOTHING_IN_RANGE_EXTRACT),
+        *whisper_calls(work),
+        ("filter_range", answers["transcribe_video"][0], 10.0, 20.0),
+        ("stderr", "[watch] whisper fallback failed: cannot filter"),
+    ]
+    assert out == header("00:10 → 00:20 (10.0s)") + NOTHING_IN_RANGE + frames_md + no_transcript_md + footer_md

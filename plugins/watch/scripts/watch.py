@@ -134,15 +134,17 @@ def _in_span(segments: list[Segment], span: Span) -> list[Segment]:
 
 
 def _captions(subtitle_path: str | None, span: Span) -> Transcript:
-    """The transcript from the downloaded captions; an empty one when there are none or they don't parse."""
+    """The transcript from the downloaded captions; an empty one when there are none or they don't parse, and their
+    segments with no text or source when only the text fails."""
     if not subtitle_path:
         return Transcript([], None, None)
+    segments: list[Segment] = []
     try:
         segments = _in_span(parse_vtt(subtitle_path), span)
         return Transcript(segments, format_transcript(segments), "captions")
     except Exception as exc:
         print(f"[watch] subtitle parse failed: {exc}", file=sys.stderr)
-        return Transcript([], None, None)
+        return Transcript(segments, None, None)
 
 
 def _no_key_hint(backend_choice: str | None) -> str:
@@ -156,12 +158,15 @@ def _no_key_hint(backend_choice: str | None) -> str:
     return f"[watch] {hint} — run `python3 {setup_py}` to enable the Whisper fallback"
 
 
-def _whisper(video_path: str, audio_path: Path, span: Span, backend_choice: str | None) -> Transcript | None:
-    """The transcript from the Whisper API; None, with the reason on stderr, when there is no key or it fails."""
+def _whisper(video_path: str, audio_path: Path, span: Span, backend_choice: str | None,
+             captions: Transcript) -> Transcript:
+    """The transcript from the Whisper API. When there is no key or it fails, the reason goes to stderr and the
+    captions' transcript stays, with Whisper's segments in place of theirs once Whisper has given them."""
     backend, api_key = load_api_key(backend_choice)
     if not (backend and api_key):
         print(_no_key_hint(backend_choice), file=sys.stderr)
-        return None
+        return captions
+    segments = captions.segments
     try:
         all_segments, used_backend = transcribe_video(
             video_path,
@@ -169,11 +174,11 @@ def _whisper(video_path: str, audio_path: Path, span: Span, backend_choice: str 
             backend=backend,
             api_key=api_key,
         )
+        segments = _in_span(all_segments, span)
+        return Transcript(segments, format_transcript(segments), f"whisper ({used_backend})")
     except SystemExit as exc:
         print(f"[watch] whisper fallback failed: {exc}", file=sys.stderr)
-        return None
-    segments = _in_span(all_segments, span)
-    return Transcript(segments, format_transcript(segments), f"whisper ({used_backend})")
+        return Transcript(segments, captions.text, captions.source)
 
 
 def _get_transcript(subtitle_path: str | None, video_path: str, audio_path: Path, span: Span, no_whisper: bool,
@@ -182,8 +187,7 @@ def _get_transcript(subtitle_path: str | None, video_path: str, audio_path: Path
     captions = _captions(subtitle_path, span)
     if captions.segments or no_whisper:
         return captions
-    whispered = _whisper(video_path, audio_path, span, backend_choice)
-    return whispered if whispered is not None else captions
+    return _whisper(video_path, audio_path, span, backend_choice, captions)
 
 
 def _print_video_facts(source: str, title: str | None, uploader: str | None, span: Span) -> None:
