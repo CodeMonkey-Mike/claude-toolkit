@@ -9,6 +9,19 @@
 - **No tautological tests.** A test that can only pass, or that repeats the code's own expression, proves nothing.
 - **Done:** `python scripts/check.py` passes and you show its output, plus the proof the table below asks for.
 
+## Code design
+
+Mike, 2026-12-20: new code follows four of the five "SOLID" rules, and a change to old code follows them in the part
+it changes. The fifth, dependency inversion, is left out on purpose. Old code that breaks them is fixed as roadmap item D6.
+
+1. **One job per function and module.** Reading files, calling an outside service and deciding what to do are
+   separate functions. The code limits enforce part of this.
+2. **Extend, don't edit.** A new case doesn't grow an `if/elif` on a kind string: use a table of handlers
+   (`{"x": handle_x}`), or take a function as an argument.
+3. **A wrapper keeps the promise.** A subclass method takes what its parent's takes and returns what it returns (the
+   strict types check overrides). A wrapper function passes on the arguments it doesn't use (`**kwargs`).
+4. **Only what it uses.** A function takes the values it needs (`order_path`), not a whole dict it reads one key from.
+
 ## Run, check, verify
 
 `python scripts/check.py` runs every plugin's tests and the repo's checks, in parallel, in about two minutes. `--list`
