@@ -92,20 +92,29 @@ def _read_env_key(name: str) -> str | None:
         return None
     _check_file_permissions(CONFIG_FILE)
     try:
-        for line in CONFIG_FILE.read_text(encoding="utf-8").splitlines():
-            line = line.strip()
-            if not line or line.startswith("#") or "=" not in line:
-                continue
-            key, _, raw = line.partition("=")
-            if key.strip() != name:
-                continue
-            raw = raw.strip()
-            if len(raw) >= 2 and raw[0] in ('"', "'") and raw[-1] == raw[0]:
-                raw = raw[1:-1]
-            return raw or None
+        text = CONFIG_FILE.read_text(encoding="utf-8")
     except OSError:
         return None
+    return _find_env_value(text, name)
+
+
+def _find_env_value(text: str, name: str) -> str | None:
+    """The value of the first `name=value` line in a .env text, unquoted; None when there is none or it is empty."""
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, raw = line.partition("=")
+        if key.strip() == name:
+            return _unquote(raw.strip()) or None
     return None
+
+
+def _unquote(raw: str) -> str:
+    """The value without a matching pair of quotes around it, when it has one."""
+    if len(raw) >= 2 and raw[0] in ('"', "'") and raw[-1] == raw[0]:
+        return raw[1:-1]
+    return raw
 
 
 def _have_api_key() -> tuple[bool, str | None]:
