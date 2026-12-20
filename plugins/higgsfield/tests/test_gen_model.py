@@ -240,3 +240,30 @@ def test_three_chunks_ask_the_cli_and_download_only_the_new_finished_take(fakes:
     assert all(c == ((), {}) for c in fakes.list_tts.calls)
     assert fakes.click.calls == [((fakes.page,), {"min_height": 0})] * 3
     assert fakes.download.calls == [((TAKE, three.out / "chunk-01.mp3"), {})]
+
+
+# ---- what is read when: the OK/FAIL line against the manifest's save, and chunks.json's encoding
+
+
+def test_a_take_prints_ok_before_its_row_is_saved_and_a_timeout_prints_fail_after(
+        fakes: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, printed: Any) -> None:
+    out = start(monkeypatch, tmp_path, CHUNKS)
+    lines = printed(out / "_manifest.json")
+    fakes.click.answers = [True, False, True]
+    fakes.list_tts.answers = [[OLD_JOB], DONE_JOBS, []]  # the take on chunk 1's first poll; nothing after
+    assert exit_code(gm.main) == "returned"
+    typed_line = TYPED_LINE.rstrip("\n")
+    assert lines.lines == [  # each line, with the manifest's text as it was printed
+        ("model: Seed Audio 1.0", None), (typed_line, None),
+        ("OK   chunk-01.mp3 https://r/täke.mp3", None),  # a take: printed, then saved
+        (typed_line, ROW_1 + "\n]"), (typed_line, ROW_1 + ROW_2 + "\n]"),  # no button: saved, nothing printed
+        ("FAIL chunk-03.mp3", ROW_1 + ROW_2 + ROW_3 + "\n]"),  # a timeout: saved, then printed
+        ("DONE 1/3", ROW_1 + ROW_2 + ROW_3 + "\n]")]
+
+
+def test_chunks_json_is_read_as_utf8(fakes: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    start(monkeypatch, tmp_path, [])
+    (tmp_path / "chunks.json").write_bytes('[{"file": "chunk-01.mp3", "text": "@ana-2 Grüße"}]'.encode())  # no \u
+    fakes.click.answers = [False]
+    assert exit_code(gm.main) == "returned"
+    assert fakes.page.calls == [SHOWN, *script_typed("@ana-2 Grüße"), TYPED]

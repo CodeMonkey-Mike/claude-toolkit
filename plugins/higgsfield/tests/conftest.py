@@ -123,6 +123,25 @@ class Stub:
         return self.answers.pop(0) if len(self.answers) > 1 else self.answers[0]
 
 
+class PrintedLines:
+    """Stands in for sys.stdout: keeps each line printed, with the text the file `watched` held as it was printed
+    (None: no file yet), so a test sees whether a line came before or after a write of that file."""
+
+    def __init__(self, watched: Path) -> None:
+        self.watched = watched
+        self.lines: list[tuple[str, str | None]] = []
+        self.part = ""
+
+    def write(self, text: str) -> int:
+        *ended, self.part = (self.part + text).split("\n")
+        for line in ended:
+            self.lines.append((line, self.watched.read_text(encoding="utf-8") if self.watched.exists() else None))
+        return len(text)
+
+    def flush(self) -> None:
+        """Nothing is held back: each line is kept as it ends."""
+
+
 @pytest.fixture
 def page() -> FakePage:
     """A fresh fake page: no answers, no elements."""
@@ -139,3 +158,15 @@ def connection(page: FakePage) -> FakeConnection:
 def stub() -> type[Stub]:
     """Make a stub: stub(answer, ...)."""
     return Stub
+
+
+@pytest.fixture
+def printed(monkeypatch: pytest.MonkeyPatch) -> Callable[[Path], PrintedLines]:
+    """Send stdout to a PrintedLines for the rest of the test: lines = printed(the file to watch)."""
+
+    def watch(watched: Path) -> PrintedLines:
+        lines = PrintedLines(watched)
+        monkeypatch.setattr(sys, "stdout", lines)
+        return lines
+
+    return watch

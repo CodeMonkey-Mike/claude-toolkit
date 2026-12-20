@@ -266,3 +266,28 @@ def test_three_chunks_wait_70_s_on_the_live_seen_and_a_set_taken_before_the_clic
     assert befores == [{SEEDED}, {SEEDED, LATE, TAKE}]  # the take is added to seen once it came
     assert list(fakes.seen) == [SEEDED, LATE, TAKE]
     assert [c[0] for c in fakes.click.calls] == [(fakes.page,)] * 3
+
+
+# ---- what is read when: the OK/FAIL line against the manifest's save, and chunks.json's encoding
+
+
+def test_the_ok_or_fail_line_is_printed_before_its_row_is_saved(
+        fakes: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, printed: Any) -> None:
+    audio = start(monkeypatch, tmp_path, CHUNKS)
+    out = printed(audio / "_manifest.json")
+    fakes.click.answers = [True, False, True]
+    fakes.wait.answers = [TAKE, None]
+    assert exit_code(bg.main) == "returned"
+    assert out.lines == [  # each line, with the manifest's text as it was printed
+        (WARNING.rstrip("\n"), None), ("VOICE: MIKE-CLONE", None),
+        ("OK   chunk-01-grüße.mp3 https://cdn/take-1.mp3", None),  # a take: printed, then saved
+        ("FAIL chunk-03.mp3", ROW_1 + ROW_2 + "\n]"),  # no button: saved, no line; a timeout: printed, then saved
+        ("DONE 1/3", ROW_1 + ROW_2 + ROW_3 + "\n]")]
+
+
+def test_chunks_json_is_read_as_utf8(fakes: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    start(monkeypatch, tmp_path, [])
+    (tmp_path / "chunks.json").write_bytes('[{"file": "chunk-01.mp3", "text": "Grüße"}]'.encode())  # not \u escapes
+    fakes.click.answers = [False]
+    assert exit_code(bg.main) == "returned"
+    assert fakes.page.calls == [("wait", 500), VOICE, DOM, ("query_selector", "textarea"), *typed("textarea", "Grüße")]
