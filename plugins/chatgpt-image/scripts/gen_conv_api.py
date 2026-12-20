@@ -6,7 +6,7 @@
 from __future__ import annotations
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:  # types only: nothing here runs, so importing this module needs no Playwright
-    from typing import TypedDict, TypeGuard
+    from typing import Any, TypedDict, TypeGuard
     from playwright.sync_api import Page
     ConvImage = TypedDict("ConvImage", {"id": str, "size": int, "w": int | None, "h": int | None, "t": float})  # _CONV_IMAGES_JS
 
@@ -89,20 +89,24 @@ def api_new_image_url(page: Page, conv_url: str | None, after_ts: float) -> str 
     conv_id = conv_id_of(conv_url)
     if not conv_id:
         return None
-    images = _conv_images(page, conv_id)
-    im = _newest_since(images, after_ts) if images else None
+    r = _conv_images_answer(page, conv_id)
+    if r is None:
+        return None
+    im = _newest_since(r.get("images", []), after_ts)
     if im is None:
         return None
-    url = _download_url(page, im["id"])
-    if url:
-        print(f"   api-capture: render {im['id']} ({im.get('w')}x{im.get('h')}, {im.get('size')} bytes) "
-              "found via the backend API")
-    return url
+    u = _download_answer(page, im)
+    if u is None:
+        return None
+    print(f"   api-capture: render {im['id']} ({im.get('w')}x{im.get('h')}, {im.get('size')} bytes) "
+          "found via the backend API")
+    return u["url"]
 
 
-def _conv_images(page: Page, conv_id: str) -> list[ConvImage] | None:
-    """Every image the conversation holds, per the backend API; None, with a line saying why,
-    when it can't be read."""
+def _conv_images_answer(page: Page, conv_id: str) -> dict[str, Any] | None:
+    """The backend API's answer listing the conversation's images; None, with a line saying why,
+    when the read raises or the answer is an error. Its "images" is the caller's to read: a
+    value there that isn't a list raises as it always did, where it is iterated."""
     try:
         r = page.evaluate(_CONV_IMAGES_JS, conv_id)
     except Exception as e:
@@ -111,7 +115,7 @@ def _conv_images(page: Page, conv_id: str) -> list[ConvImage] | None:
     if not isinstance(r, dict) or r.get("error"):
         print(f"   api-capture: {(r or {}).get('error')}")
         return None
-    return r.get("images", [])
+    return r
 
 
 def _newest_since(images: list[ConvImage], after_ts: float) -> ConvImage | None:
@@ -122,18 +126,19 @@ def _newest_since(images: list[ConvImage], after_ts: float) -> ConvImage | None:
     return sorted(fresh, key=lambda x: x.get("t") or 0)[-1]
 
 
-def _download_url(page: Page, image_id: str) -> str | None:
-    """The signed download URL of one image, per the backend API; None, with a line saying why,
-    when there is none."""
+def _download_answer(page: Page, image: ConvImage) -> dict[str, Any] | None:
+    """The backend API's answer for one image record's download URL, when it holds a URL; None,
+    with a line saying why, when it doesn't. The record's "id" is read inside the try, as the
+    read's argument: a record without one is a failed read ("download-url failed ('id')")."""
     try:
-        u = page.evaluate(_FILE_URL_JS, image_id)
+        u = page.evaluate(_FILE_URL_JS, image["id"])
     except Exception as e:
         print(f"   api-capture: download-url failed ({str(e).splitlines()[0][:80]})")
         return None
     if not isinstance(u, dict) or not u.get("url"):
         print(f"   api-capture: no download url ({(u or {}).get('error')})")
         return None
-    return u["url"]
+    return u
 
 
 def api_fresh_ids(page: Page, conv_url: str | None, after_ts: float) -> set[str] | None:

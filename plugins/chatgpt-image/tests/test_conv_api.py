@@ -165,3 +165,37 @@ def test_success_with_no_size_given(capsys: pytest.CaptureFixture[str]) -> None:
     page = ApiPage(conversation={"images": [image("file_bare", SEND)]}, download={"url": "u"})
     assert new_url(page) == "u"
     assert capsys.readouterr().out == "   api-capture: render file_bare (NonexNone, None bytes) found via the backend API\n"
+
+
+# The tests below were added after the move (round 2 of T16-T7a): the split of api_new_image_url changed two answers
+# the live JS never gives and no round-1 test held them, so they stayed green. They pin what origin/master does.
+
+@pytest.mark.parametrize("images", [[{"t": SEND}], [image("file_old", SEND + 10), {"t": SEND + 20, "w": 1024}]])
+def test_a_newest_record_without_an_id_is_a_failed_download_read(
+        images: list[dict[str, object]], capsys: pytest.CaptureFixture[str]) -> None:
+    # The record's "id" is the download read's argument, read inside its try: a KeyError there is a failed read.
+    page = ApiPage(conversation={"images": images}, download={"url": "https://files/x.png"})
+    assert new_url(page) is None
+    assert page.calls == [read_conv()]
+    assert capsys.readouterr().out == "   api-capture: download-url failed ('id')\n"
+
+
+@pytest.mark.parametrize(("images", "kind"), [(None, "NoneType"), (0, "int"), (0.0, "float"), (False, "bool")])
+def test_a_falsy_images_value_that_is_not_a_list_raises(
+        images: object, kind: str, capsys: pytest.CaptureFixture[str]) -> None:
+    # The answer's "images" is iterated as it is: a falsy value that can't be iterated raises, nothing is printed.
+    page = ApiPage(conversation={"images": images}, download={"url": "https://files/x.png"})
+    with pytest.raises(TypeError, match=f"^'{kind}' object is not iterable$"):
+        new_url(page)
+    assert page.calls == [read_conv()]
+    assert capsys.readouterr().out == ""
+
+
+@pytest.mark.parametrize("images", ["", {}])
+def test_a_falsy_images_value_that_iterates_empty_is_no_image(
+        images: object, capsys: pytest.CaptureFixture[str]) -> None:
+    # What the fix of the two tests above must keep: an empty iterable is "no image yet", quietly.
+    page = ApiPage(conversation={"images": images}, download={"url": "https://files/x.png"})
+    assert new_url(page) is None
+    assert page.calls == [read_conv()]
+    assert capsys.readouterr().out == ""
