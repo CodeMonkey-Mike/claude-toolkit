@@ -2,8 +2,7 @@
  "_about": "Written by claude-toolkit's code-limits plugin, never by hand: what was over a limit when the check started, at that size. It may only shrink.",
  "file_lines": {
   "plugins/chatgpt-image/scripts/gen_images.py": 987,
-  "plugins/file-placement/scripts/check_file_placement.py": 1015,
-  "plugins/file-placement/tests/test_check_file_placement.py": 628
+  "plugins/file-placement/scripts/check_file_placement.py": 743
  },
  "function_lines": {
   "plugins/chatgpt-image/scripts/chat_delete.py::delete_chat": 95,
