@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python \"${CLAUDE_PLUGIN_ROOT}/scripts/away_check.py\" hook",
+            "timeout": 300,
+            "statusMessage": "Checking the sign-ins before you leave"
+          }
+        ]
+      }
+    ]
+  }
+}

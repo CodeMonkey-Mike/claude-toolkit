@@ -1,0 +1,25 @@
+{
+  "about": "The sign-ins the away-check plugin checks when the person says they are leaving. By hand: python <toolkit>/plugins/away-check/scripts/away_check.py run",
+  "checks": [
+    {
+      "name": "Claude",
+      "run": ["claude", "auth", "status"],
+      "pass_if": "\"loggedIn\": true",
+      "expires_field": "loginExpiresAt",
+      "min_hours": 24,
+      "fix": "claude auth login"
+    },
+    {
+      "name": "Higgsfield",
+      "run": ["higgsfield", "account", "status"],
+      "pass_if": "credits",
+      "fail_if": "Session expired|Not authenticated",
+      "fix": "higgsfield auth login"
+    },
+    {
+      "name": "ChatGPT",
+      "cookie": {"chrome_profile": "chatgpt-profile", "host": "chatgpt.com", "name": "__Secure-next-auth.session-token", "min_hours": 12},
+      "fix": "python <toolkit>/plugins/chatgpt-image/scripts/setup_chatgpt.py"
+    }
+  ]
+}

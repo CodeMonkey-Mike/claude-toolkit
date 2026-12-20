@@ -90,6 +90,12 @@
       "description": "Turn a correction into a check that fails: /make-it-a-check hands it to the check-maker agent, which writes the cheapest hard check, shows it fail and pass, removes the prose it replaces, and logs the mistake.",
       "source": "./plugins/make-it-a-check",
       "category": "productivity"
+    },
+    {
+      "name": "away-check",
+      "description": "When the person says they are leaving, checks the repo's sign-ins (.claude/away-check.json) and tells the agent which are out, before a long run is left alone.",
+      "source": "./plugins/away-check",
+      "category": "productivity"
     }
   ]
 }

@@ -17,6 +17,12 @@
   "baselineFile": ".claude/basedpyright-baseline.json",
   "executionEnvironments": [
     {
+      "root": "plugins/away-check",
+      "extraPaths": [
+        "plugins/away-check/scripts"
+      ]
+    },
+    {
       "root": "plugins/chatgpt-image",
       "extraPaths": [
         "plugins/chatgpt-image/scripts"
