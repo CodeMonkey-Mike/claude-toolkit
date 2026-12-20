@@ -9,8 +9,7 @@
   "plugins/chatgpt-image/scripts/chat_delete.py::delete_chat": 95,
   "plugins/chatgpt-image/scripts/gen_images.py::Generator.gen_one": 215,
   "plugins/chatgpt-image/scripts/reconcile_chats.py::run_reconcile": 137,
-  "plugins/chatgpt-image/scripts/test_chat_lifecycle.py::main": 141,
-  "plugins/watch/scripts/watch.py::main": 203
+  "plugins/chatgpt-image/scripts/test_chat_lifecycle.py::main": 141
  },
  "complexity": {
   "plugins/chatgpt-image/scripts/chat_delete.py::delete_chat": 36,
@@ -43,8 +42,6 @@
   "plugins/higgsfield/skills/higgsfield-voice/_cdp.py::wait_for_new_mp3": 14,
   "plugins/higgsfield/skills/higgsfield-voice/_gen_model.py::main": 23,
   "plugins/kitchen/scripts/ledger.py::render": 14,
-  "plugins/watch/scripts/setup.py::_read_env_key": 14,
-  "plugins/watch/scripts/watch.py::main": 46,
   "scripts/check.py::main": 15
  },
  "nesting": {
