@@ -38,7 +38,6 @@
   "plugins/file-placement/scripts/check_file_placement.py::rule_temp_folder": 17,
   "plugins/file-placement/scripts/check_file_placement.py::scan_old": 30,
   "plugins/file-placement/scripts/check_file_placement.py::staged_orphans": 29,
-  "plugins/kitchen/scripts/ledger.py::render": 14,
   "scripts/check.py::main": 15
  },
  "nesting": {
