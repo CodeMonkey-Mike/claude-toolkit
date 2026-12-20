@@ -158,36 +158,38 @@ def _no_key_hint(backend_choice: str | None) -> str:
     return f"[watch] {hint} — run `python3 {setup_py}` to enable the Whisper fallback"
 
 
-def _whisper(video_path: str, audio_path: Path, span: Span, backend_choice: str | None,
+def _whisper(video_path: str, work: Path, span: Span, backend_choice: str | None,
              captions: Transcript) -> Transcript:
-    """The transcript from the Whisper API. When there is no key or it fails, the reason goes to stderr and the
-    captions' transcript stays, with Whisper's segments in place of theirs once Whisper has given them."""
+    """The transcript from the Whisper API, its audio in the working folder. When there is no key or it fails, the
+    reason goes to stderr and the captions' transcript stays, with Whisper's segments and then its text in place of
+    theirs once Whisper has given them."""
     backend, api_key = load_api_key(backend_choice)
     if not (backend and api_key):
         print(_no_key_hint(backend_choice), file=sys.stderr)
         return captions
-    segments = captions.segments
+    segments, text = captions.segments, captions.text
     try:
         all_segments, used_backend = transcribe_video(
             video_path,
-            audio_path,
+            work / "audio.mp3",
             backend=backend,
             api_key=api_key,
         )
         segments = _in_span(all_segments, span)
-        return Transcript(segments, format_transcript(segments), f"whisper ({used_backend})")
+        text = format_transcript(segments)
+        return Transcript(segments, text, f"whisper ({used_backend})")
     except SystemExit as exc:
         print(f"[watch] whisper fallback failed: {exc}", file=sys.stderr)
-        return Transcript(segments, captions.text, captions.source)
+        return Transcript(segments, text, captions.source)
 
 
-def _get_transcript(subtitle_path: str | None, video_path: str, audio_path: Path, span: Span, no_whisper: bool,
+def _get_transcript(subtitle_path: str | None, video_path: str, work: Path, span: Span, no_whisper: bool,
                     backend_choice: str | None) -> Transcript:
     """Captions first; Whisper when they give no segment in the span, unless --no-whisper."""
     captions = _captions(subtitle_path, span)
     if captions.segments or no_whisper:
         return captions
-    return _whisper(video_path, audio_path, span, backend_choice, captions)
+    return _whisper(video_path, work, span, backend_choice, captions)
 
 
 def _print_video_facts(source: str, title: str | None, uploader: str | None, span: Span) -> None:
@@ -317,8 +319,7 @@ def main() -> int:
         end_seconds=span.end,
     )
 
-    transcript = _get_transcript(dl["subtitle_path"], video_path, work / "audio.mp3", span, args.no_whisper,
-                                 args.whisper)
+    transcript = _get_transcript(dl["subtitle_path"], video_path, work, span, args.no_whisper, args.whisper)
 
     info = dl.get("info") or {}
 

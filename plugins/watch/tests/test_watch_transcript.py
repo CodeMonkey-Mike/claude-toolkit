@@ -316,3 +316,27 @@ def test_whisper_text_failing_keeps_the_captions_text_and_source(run_watch: Run,
     ]
     assert out == (header() + FULL_FRAMES + "- **Transcript:** 1 segments (via captions)\n"
                    + frames_md + CAPTIONS_ONLY_SOURCE.format("caption text") + footer_md)
+
+
+class _UnnamedBackend:
+    """A backend name Whisper gives back that can't be put in text: formatting it raises SystemExit."""
+
+    def __format__(self, format_spec: str, /) -> str:
+        raise SystemExit("cannot name the backend")
+
+
+def test_whisper_source_failing_keeps_whisper_text(run_watch: Run, answers: dict[str, Any], events: Events,
+                                                   work: Path, frames_md: str, footer_md: str) -> None:
+    """The old code set Whisper's text before it named the source: when naming it fails, the text stays, with no
+    source, so the report labels it captions."""
+    answers["download"]["subtitle_path"] = None
+    answers["transcribe_video"] = ([{"start": 2.0, "end": 3.0, "text": "From audio"}], _UnnamedBackend())
+    code, out = run_watch(URL, "--out-dir", str(work))
+    assert code == 0
+    assert events == [
+        *start_events(work),
+        *whisper_calls(work),
+        ("stderr", "[watch] whisper fallback failed: cannot name the backend"),
+    ]
+    assert out == (header() + FULL_FRAMES + "- **Transcript:** 1 segments (via captions)\n"
+                   + frames_md + CAPTIONS_ONLY_SOURCE.format("[00:02] From audio") + footer_md)
