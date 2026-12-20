@@ -251,3 +251,68 @@ def test_whisper_range_failing_is_a_failed_fallback(run_watch: Run, answers: dic
         ("stderr", "[watch] whisper fallback failed: cannot filter"),
     ]
     assert out == header("00:10 → 00:20 (10.0s)") + NOTHING_IN_RANGE + frames_md + no_transcript_md + footer_md
+
+
+def test_captions_whose_range_fails_fall_to_whisper(run_watch: Run, answers: dict[str, Any], events: Events,
+                                                    work: Path, monkeypatch: pytest.MonkeyPatch, frames_md: str,
+                                                    footer_md: str) -> None:
+    """The captions' try holds the range too: when it fails, no caption segment is kept, so Whisper is tried."""
+    answers["transcribe_video"] = ([{"start": 12.0, "end": 13.0, "text": "In range"}], "groq")
+    fail_first_call(monkeypatch, events, "filter_range", ValueError("bad range"))
+    code, out = run_watch(URL, "--start", "10", "--end", "20", "--out-dir", str(work))
+    assert code == 0
+    assert events == [
+        *start_events(work, "~20 frames at 2.000 fps over 00:10-00:20 (10.0s)", NOTHING_IN_RANGE_EXTRACT),
+        ("parse_vtt", "/v/video.en.vtt"),
+        ("filter_range", answers["parse_vtt"], 10.0, 20.0),
+        ("stderr", "[watch] subtitle parse failed: bad range"),
+        *whisper_calls(work),
+        ("filter_range", answers["transcribe_video"][0], 10.0, 20.0),
+    ]
+    assert out == (
+        header("00:10 → 00:20 (10.0s)")
+        + "- **Frames:** 2 @ 2.000 fps, focused mode (budget 20, max 80)\n- **Frame size:** 512px wide\n"
+        + "- **Transcript:** 1 segments in range (via whisper (groq))\n"
+        + frames_md
+        + "\n## Transcript\n\n_Source: whisper (groq). Filtered to 00:10 → 00:20:_\n\n```\n[00:12] In range\n```\n"
+        + footer_md
+    )
+
+
+def answer_in_turn(monkeypatch: pytest.MonkeyPatch, events: Events, name: str, outcomes: list[object]) -> None:
+    """Make watch's own `name` log each call as (name, *args) and give the next of `outcomes`: raised when it is an
+    exception, else returned."""
+
+    def in_turn(*args: object) -> object:
+        events.append((name, *args))
+        outcome = outcomes.pop(0)
+        if isinstance(outcome, BaseException):
+            raise outcome
+        return outcome
+
+    monkeypatch.setattr(watch, name, in_turn)
+
+
+CAPTIONS_ONLY_SOURCE = "\n## Transcript\n\n_Source: captions._\n\n```\n{}\n```\n"
+
+
+def test_whisper_text_failing_keeps_the_captions_text_and_source(run_watch: Run, answers: dict[str, Any],
+                                                                 events: Events, work: Path,
+                                                                 monkeypatch: pytest.MonkeyPatch, frames_md: str,
+                                                                 footer_md: str) -> None:
+    """Captions with no segment but a text, then Whisper's text failing: Whisper's segments are kept beside the
+    captions' text and source, as the old code's variables were."""
+    answers["parse_vtt"] = []
+    answer_in_turn(monkeypatch, events, "format_transcript", ["caption text", SystemExit("cannot format")])
+    code, out = run_watch(URL, "--out-dir", str(work))
+    assert code == 0
+    assert events == [
+        *start_events(work),
+        ("parse_vtt", "/v/video.en.vtt"),
+        ("format_transcript", []),
+        *whisper_calls(work),
+        ("format_transcript", answers["transcribe_video"][0]),
+        ("stderr", "[watch] whisper fallback failed: cannot format"),
+    ]
+    assert out == (header() + FULL_FRAMES + "- **Transcript:** 1 segments (via captions)\n"
+                   + frames_md + CAPTIONS_ONLY_SOURCE.format("caption text") + footer_md)
