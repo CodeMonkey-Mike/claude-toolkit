@@ -75,27 +75,44 @@ def event(led: dict[str, Any], text: str) -> None:
 
 
 def render(led: dict[str, Any]) -> str:
+    """The page Mike reads (ledger.md, and `show`): the header, the count, the tickets' table, the tail sections."""
     ts = led["tickets"]
-    count = {s: sum(1 for t in ts if t["state"] == s) for s in STATES}
     lines = [
+        *header_lines(led),
+        "",
+        count_line(ts),
+        "",
+        "| Ticket | Title | State | Branch | PR | " + " | ".join(COUNTER_HEADINGS[c] for c in COUNTERS) + " | Note |",
+        "|---|---|---|---|---|" + "---|" * len(COUNTERS) + "---|",
+        *[ticket_row(t) for t in ts],
+    ]
+    return "\n".join(lines + tail_sections(led)) + "\n"
+
+
+def header_lines(led: dict[str, Any]) -> list[str]:
+    """The order's title, its file and times, and the one thing the kitchen waits on Mike for."""
+    return [
         f"# Kitchen ledger: {led['title']}",
         "",
         f"Order: `{led['order']}` · started {led['started']} · updated {led['updated']}"
         + (f" · **finished {led['finished']}**" if led.get("finished") else ""),
         "",
         f"**Waiting on Mike:** {led['waiting'] or 'nothing'}",
-        "",
-        f"**{count['merged']} of {len(ts)} merged**"
-        + "".join(f", {count[s]} {s}" for s in ("blocked", "dropped") if count[s]),
-        "",
-        "| Ticket | Title | State | Branch | PR | " + " | ".join(COUNTER_HEADINGS[c] for c in COUNTERS) + " | Note |",
-        "|---|---|---|---|---|" + "---|" * len(COUNTERS) + "---|",
     ]
-    for t in ts:
-        cells = [t["id"], t["title"], t["state"], f"`{t['branch']}`" if t["branch"] else "", f"#{t['pr']}" if t["pr"] else "",
-                 *[str(t["counts"][c]) for c in COUNTERS], t["note"]]
-        lines.append("| " + " | ".join(c.replace("|", "/") for c in cells) + " |")
-    return "\n".join(lines + tail_sections(led)) + "\n"
+
+
+def count_line(tickets: list[dict[str, Any]]) -> str:
+    """How far the order is: "**2 of 5 merged**", then ", 1 blocked" and ", 1 dropped" where there are any."""
+    count = {s: sum(1 for t in tickets if t["state"] == s) for s in STATES}
+    return (f"**{count['merged']} of {len(tickets)} merged**"
+            + "".join(f", {count[s]} {s}" for s in ("blocked", "dropped") if count[s]))
+
+
+def ticket_row(t: dict[str, Any]) -> str:
+    """One ticket's row of the table. A `|` in a cell becomes `/`, so a title or a note can't break the table."""
+    cells = [t["id"], t["title"], t["state"], f"`{t['branch']}`" if t["branch"] else "", f"#{t['pr']}" if t["pr"] else "",
+             *[str(t["counts"][c]) for c in COUNTERS], t["note"]]
+    return "| " + " | ".join(c.replace("|", "/") for c in cells) + " |"
 
 
 def tail_sections(led: dict[str, Any]) -> list[str]:
