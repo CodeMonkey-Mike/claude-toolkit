@@ -50,6 +50,7 @@ from __future__ import annotations
 import argparse
 import concurrent.futures
 import datetime as dt
+import io
 import json
 import os
 import re
@@ -169,6 +170,20 @@ def expiry_problem(check: dict[str, Any], output: str) -> str:
     return ""
 
 
+def judge_output(check: dict[str, Any], done: subprocess.CompletedProcess[str], shown: str) -> str:
+    """Why a finished command does not count as signed in. Empty when it does."""
+    output = (done.stdout or "") + (done.stderr or "")
+    tail = " ".join(output.split())[-OUTPUT_TAIL:]
+    if done.returncode != 0:
+        return f"`{shown}` exited {done.returncode}: {tail}"
+    fail_if, pass_if = check.get("fail_if"), check.get("pass_if")
+    if fail_if and re.search(fail_if, output, re.IGNORECASE):
+        return f"the output matches `{fail_if}`: {tail}"
+    if pass_if and not re.search(pass_if, output, re.IGNORECASE):
+        return f"the output does not match `{pass_if}`: {tail}"
+    return expiry_problem(check, done.stdout or "")
+
+
 def run_command(check: dict[str, Any], root: Path, timeout: float) -> tuple[bool, str]:
     """(passed, why not). The command runs from the repo's root; its first item is looked up on PATH."""
     cmd = [str(part) for part in check["run"]]
@@ -180,16 +195,7 @@ def run_command(check: dict[str, Any], root: Path, timeout: float) -> tuple[bool
         return False, f"`{cmd[0]}` could not start ({err.strerror or err})"
     except subprocess.TimeoutExpired:
         return False, f"`{' '.join(cmd)}` ran past its time limit"
-    output = (done.stdout or "") + (done.stderr or "")
-    tail = " ".join(output.split())[-OUTPUT_TAIL:]
-    if done.returncode != 0:
-        return False, f"`{' '.join(cmd)}` exited {done.returncode}: {tail}"
-    fail_if, pass_if = check.get("fail_if"), check.get("pass_if")
-    if fail_if and re.search(fail_if, output, re.IGNORECASE):
-        return False, f"the output matches `{fail_if}`: {tail}"
-    if pass_if and not re.search(pass_if, output, re.IGNORECASE):
-        return False, f"the output does not match `{pass_if}`: {tail}"
-    problem = expiry_problem(check, done.stdout or "")
+    problem = judge_output(check, done, " ".join(cmd))
     return (not problem), problem
 
 
@@ -338,6 +344,10 @@ def main() -> int:
     parser.add_argument("mode", choices=["hook", "run"])
     parser.add_argument("--repo", help="run: a folder in the repo to check (default: the current folder)")
     args = parser.parse_args()
+    # Claude Code sends and reads UTF-8; Windows would read and write a pipe as cp1252
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        if isinstance(stream, io.TextIOWrapper):
+            stream.reconfigure(encoding="utf-8", errors="replace")
     if args.mode == "run":
         return run(args.repo)
     try:

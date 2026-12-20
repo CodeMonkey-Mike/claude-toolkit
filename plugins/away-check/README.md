@@ -75,6 +75,6 @@ The hook runs from the installed copy, so after the plugin changes: `claude plug
 
 ## Tests
 
-From the toolkit root: `python -m pytest -p no:cacheprovider plugins/away-check/tests` (42). They run the hook the
+From the toolkit root: `python -m pytest -p no:cacheprovider plugins/away-check/tests` (43). They run the hook the
 way Claude Code does, with JSON on stdin, in a stand-in repo, and build a stand-in Chrome cookie file for the cookie
 checks. No test opens Chrome or touches a real profile.

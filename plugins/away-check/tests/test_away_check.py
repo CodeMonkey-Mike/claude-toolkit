@@ -39,8 +39,10 @@ def make_repo(tmp_path: Path, checks: list[dict[str, Any]], **more: Any) -> Path
 
 
 def run_script(args: list[str], stdin: str = "", env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+    # PYTHONIOENCODING is dropped and PYTHONUTF8 is off, so the script meets a pipe the way Windows gives it: cp1252
+    base = {k: v for k, v in os.environ.items() if k not in ("PYTHONIOENCODING", "PYTHONUTF8")}
     return subprocess.run([PY, str(HOOK), *args], input=stdin, capture_output=True, text=True, encoding="utf-8",
-                          env={**os.environ, **(env or {})}, timeout=120)
+                          env={**base, **(env or {})}, timeout=120)
 
 
 def run_hook(prompt: str, cwd: Path, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
@@ -114,6 +116,16 @@ def test_hook_says_all_pass_in_one_line(tmp_path: Path) -> None:
     done = run_hook("good night", root)
     assert "all 1 sign-ins pass (always in)" in done.stdout
     assert "FAIL  " not in done.stdout
+
+
+def test_hook_reads_and_writes_utf8(tmp_path: Path) -> None:
+    """A curly apostrophe and a letter cp1252 can't decode in the prompt, and a tick in a command's output."""
+    tick = {"name": "ticked out", "run": [PY, "-c", "import sys; sys.stdout.buffer.write('\u2713 no session'.encode())"],
+            "fail_if": "no session", "fix": "sign in"}
+    root = make_repo(tmp_path, [tick])
+    done = run_hook("\u00c1 I\u2019ll be away until 5", root)
+    assert done.returncode == 0 and done.stderr == ""
+    assert "FAIL  ticked out" in done.stdout and "\u2713 no session" in done.stdout
 
 
 def test_hook_is_silent_on_an_ordinary_message(tmp_path: Path) -> None:
