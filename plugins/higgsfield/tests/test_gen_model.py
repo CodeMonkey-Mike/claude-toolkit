@@ -267,3 +267,55 @@ def test_chunks_json_is_read_as_utf8(fakes: Any, monkeypatch: pytest.MonkeyPatch
     fakes.click.answers = [False]
     assert exit_code(gm.main) == "returned"
     assert fakes.page.calls == [SHOWN, *script_typed("@ana-2 Grüße"), TYPED]
+
+
+# ---- a chunk with no "file" or no "text": each key is looked up where it always was (order T16, 2026-12-20)
+
+
+@pytest.mark.parametrize(("clicked", "jobs", "after_typing"), [
+    (False, [[]], [("list_tts",), ("click_generate",)]),
+    (True, [[]], [("list_tts",), ("click_generate",), *[("wait", 2000), ("list_tts",)] * 90]),
+    (True, [[OLD_JOB], DONE_JOBS], [("list_tts",), ("click_generate",), ("wait", 2000), ("list_tts",)]),
+])
+def test_a_chunk_with_no_file_is_typed_and_generated_before_its_key_error(
+        fakes: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str], logged: Any,
+        clicked: bool, jobs: list[Any], after_typing: list[tuple[Any, ...]]) -> None:
+    out = start(monkeypatch, tmp_path, [{"text": "one"}])
+    fakes.click.answers = [clicked]
+    fakes.click.effect = logged("click_generate")
+    fakes.list_tts.answers = jobs
+    fakes.list_tts.effect = logged("list_tts")
+    fakes.download.effect = logged("download")
+    with pytest.raises(KeyError) as raised:
+        gm.main()
+    assert raised.value.args == ("file",)
+    assert fakes.page.calls == [SHOWN, *script_typed("one"), TYPED, *after_typing]
+    assert capsys.readouterr() == ("model: Seed Audio 1.0\n" + TYPED_LINE, "")
+    assert not (out / "_manifest.json").exists()
+    assert fakes.connection.events == ["enter", "exit"]
+
+
+def test_a_chunk_with_no_text_clears_the_script_box_before_its_key_error(
+        fakes: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str],
+        logged: Any) -> None:
+    out = start(monkeypatch, tmp_path, [{"file": "chunk-01.mp3"}])
+    fakes.list_tts.effect = logged("list_tts")
+    with pytest.raises(KeyError) as raised:
+        gm.main()
+    assert raised.value.args == ("text",)
+    assert fakes.page.calls == [SHOWN, ("query_selector", CE), ("click", CE), ("press", "Control+A"),
+                                ("press", "Delete")]
+    assert capsys.readouterr() == ("model: Seed Audio 1.0\n", "")
+    assert not (out / "_manifest.json").exists()
+    assert fakes.connection.events == ["enter", "exit"]
+
+
+def test_a_chunk_with_no_text_and_no_script_box_exits_3(
+        fakes: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    start(monkeypatch, tmp_path, [{"file": "chunk-01.mp3"}])
+    fakes.page.elements = set()
+    assert exit_code(gm.main) == 3
+    assert capsys.readouterr() == ("model: Seed Audio 1.0\n", "no script box\n")
+    assert fakes.page.calls == [SHOWN, ("query_selector", CE)]
+    assert fakes.connection.events == ["enter", "exit"]
+    assert fakes.list_tts.calls == []

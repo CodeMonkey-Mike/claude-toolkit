@@ -161,6 +161,19 @@ def stub() -> type[Stub]:
 
 
 @pytest.fixture
+def logged(page: FakePage) -> Callable[[str], Callable[..., None]]:
+    """Make a stub's effect that logs (name,) in the test's page calls, so each call of that stub takes its place
+    among them: stub.effect = logged("click_generate")."""
+
+    def effect_for(name: str) -> Callable[..., None]:
+        def log(*_: Any, **__: Any) -> None:
+            page.calls.append((name,))
+        return log
+
+    return effect_for
+
+
+@pytest.fixture
 def printed(monkeypatch: pytest.MonkeyPatch) -> Callable[[Path], PrintedLines]:
     """Send stdout to a PrintedLines for the rest of the test: lines = printed(the file to watch)."""
 

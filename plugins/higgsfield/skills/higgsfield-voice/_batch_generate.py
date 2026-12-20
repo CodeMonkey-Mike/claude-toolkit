@@ -28,7 +28,7 @@ from _cdp import DOM_AUDIO_JS, click_generate, connect, run, wait_for_new_mp3, w
 from verify_tts import check
 
 if TYPE_CHECKING:  # types only: nothing here runs, so importing this module stays as it was
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Mapping, Sequence
 
     from playwright.sync_api import Page
     from verify_tts import Chunk
@@ -99,8 +99,9 @@ def watch_takes(page: Page) -> dict[str, bool]:
     return seen
 
 
-def fill_prompt(page: Page, text: str) -> None:
-    """Replace the prompt field's text (the textarea, else the contenteditable) with `text`."""
+def fill_prompt(page: Page, chunk: Mapping[str, str]) -> None:
+    """Replace the prompt field's text (the textarea, else the contenteditable) with the chunk's "text". The key is
+    read once the field is cleared, as it always was: a chunk with no "text" fails there."""
     h = page.query_selector("textarea") or page.query_selector('[contenteditable="true"]')
     assert h is not None, "no prompt field (textarea or contenteditable) on the page"
     h.click()
@@ -108,15 +109,16 @@ def fill_prompt(page: Page, text: str) -> None:
     page.keyboard.press("Control+A")
     page.keyboard.press("Delete")
     page.wait_for_timeout(120)
-    page.keyboard.type(text, delay=8)
+    page.keyboard.type(chunk["text"], delay=8)
     page.wait_for_timeout(300)
 
 
-def generate_chunk(page: Page, seen: dict[str, bool], chunk_file: str, record: Callable[[Row], None]) -> None:
-    """Click GENERATE for the filled prompt, wait up to 70 s for the new take, and record the chunk's row."""
+def generate_chunk(page: Page, seen: dict[str, bool], chunk: Mapping[str, str], record: Callable[[Row], None]) -> None:
+    """Click GENERATE for the filled prompt, wait up to 70 s for the new take, and record the chunk's row. The chunk's
+    "file" is read only for the row, as it always was: a chunk with no "file" fails after GENERATE."""
     before = set(seen)
     if not click_generate(page):
-        record({"file": chunk_file, "ok": False, "err": "no-generate-btn"})
+        record({"file": chunk["file"], "ok": False, "err": "no-generate-btn"})
         return
 
     # 2026-10-17: the Audio page no longer mounts an <audio> element for a fresh generation; the
@@ -125,9 +127,10 @@ def generate_chunk(page: Page, seen: dict[str, bool], chunk_file: str, record: C
     url = wait_for_new_mp3(page, seen, before, 70)
     if url:
         seen.setdefault(url, True)
-    print(("OK  " if url else "FAIL") + " " + chunk_file + (" " + url if url else ""))
-    record({"file": chunk_file, "ok": True, "url": url} if url
-           else {"file": chunk_file, "ok": False, "err": "timeout"})
+    row: Row = ({"file": chunk["file"], "ok": True, "url": url} if url
+                else {"file": chunk["file"], "ok": False, "err": "timeout"})
+    print(("OK  " if url else "FAIL") + " " + chunk["file"] + (" " + url if url else ""))
+    record(row)
     page.wait_for_timeout(700)
 
 
@@ -148,8 +151,8 @@ def main() -> None:
         voice_gate(page, expect_voice)
         seen = watch_takes(page)
         for c in chunks:
-            fill_prompt(page, c["text"])
-            generate_chunk(page, seen, c["file"], record)
+            fill_prompt(page, c)
+            generate_chunk(page, seen, c, record)
 
     print("DONE " + str(sum(1 for m in manifest if m["ok"])) + "/" + str(len(chunks)))
 
