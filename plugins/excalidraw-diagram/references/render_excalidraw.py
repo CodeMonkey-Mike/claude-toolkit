@@ -16,7 +16,10 @@ import argparse
 import json
 import sys
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any, NoReturn
+
+if TYPE_CHECKING:  # types only: Playwright stays a lazy import inside render
+    from playwright.sync_api import Browser, Page, Playwright
 
 
 def validate_excalidraw(data: dict[str, object]) -> list[str]:
@@ -85,7 +88,27 @@ def render(
         print("Run: cd .claude/skills/excalidraw-diagram/references && uv sync && uv run playwright install chromium", file=sys.stderr)
         sys.exit(1)
 
-    # Read and validate
+    data = load_diagram(excalidraw_path)
+    vp_width, vp_height = compute_viewport(data["elements"], max_width)
+
+    # Output path
+    if output_path is None:
+        output_path = excalidraw_path.with_suffix(".png")
+
+    template_url = find_template().as_uri()
+
+    with sync_playwright() as p:
+        browser = launch_chromium(p)
+        page = open_template(browser, template_url, vp_width, vp_height, scale)
+        draw_diagram(page, browser, data)
+        screenshot_svg(page, browser, output_path)
+        browser.close()
+
+    return output_path
+
+
+def load_diagram(excalidraw_path: Path) -> Any:
+    """Read and validate an .excalidraw file; on bad JSON or an invalid diagram, print why and exit 1."""
     raw = excalidraw_path.read_text(encoding="utf-8")
     try:
         data = json.loads(raw)
@@ -99,75 +122,88 @@ def render(
         for err in errors:
             print(f"  - {err}", file=sys.stderr)
         sys.exit(1)
+    return data
 
-    # Compute viewport size from element bounding box
-    elements = [e for e in data["elements"] if not e.get("isDeleted")]
-    min_x, min_y, max_x, max_y = compute_bounding_box(elements)
+
+def compute_viewport(elements: list[dict[str, Any]], max_width: int) -> tuple[int, int]:
+    """The viewport (width, height): the bounding box of the elements not deleted, plus 80 px each side."""
+    drawn = [e for e in elements if not e.get("isDeleted")]
+    min_x, min_y, max_x, max_y = compute_bounding_box(drawn)
     padding = 80
     diagram_w = max_x - min_x + padding * 2
     diagram_h = max_y - min_y + padding * 2
 
     # Cap viewport width, let height be natural
-    vp_width = min(int(diagram_w), max_width)
-    vp_height = max(int(diagram_h), 600)
+    return min(int(diagram_w), max_width), max(int(diagram_h), 600)
 
-    # Output path
-    if output_path is None:
-        output_path = excalidraw_path.with_suffix(".png")
 
-    # Template path (same directory as this script)
+def find_template() -> Path:
+    """The page template, in the same folder as this script; when it is missing, print where and exit 1."""
     template_path = Path(__file__).parent / "render_template.html"
     if not template_path.exists():
         print(f"ERROR: Template not found at {template_path}", file=sys.stderr)
         sys.exit(1)
+    return template_path
 
-    template_url = template_path.as_uri()
 
-    with sync_playwright() as p:
-        try:
-            browser = p.chromium.launch(headless=True)
-        except Exception as e:
-            if "Executable doesn't exist" in str(e) or "browserType.launch" in str(e):
-                print("ERROR: Chromium not installed for Playwright.", file=sys.stderr)
-                print("Run: cd .claude/skills/excalidraw-diagram/references && uv run playwright install chromium", file=sys.stderr)
-                sys.exit(1)
-            raise
-
-        page = browser.new_page(
-            viewport={"width": vp_width, "height": vp_height},
-            device_scale_factor=scale,
-        )
-
-        # Load the template
-        page.goto(template_url)
-
-        # Wait for the ES module to load (imports from esm.sh)
-        page.wait_for_function("window.__moduleReady === true", timeout=30000)
-
-        # Inject the diagram data and render
-        json_str = json.dumps(data)
-        result = page.evaluate(f"window.renderDiagram({json_str})")
-
-        if not result or not result.get("success"):
-            error_msg = result.get("error", "Unknown render error") if result else "renderDiagram returned null"
-            print(f"ERROR: Render failed: {error_msg}", file=sys.stderr)
-            browser.close()
+def launch_chromium(p: Playwright) -> Browser:
+    """Start headless Chromium; when Playwright's Chromium isn't installed, say how to install it and exit 1."""
+    try:
+        return p.chromium.launch(headless=True)
+    except Exception as e:
+        if "Executable doesn't exist" in str(e) or "browserType.launch" in str(e):
+            print("ERROR: Chromium not installed for Playwright.", file=sys.stderr)
+            print("Run: cd .claude/skills/excalidraw-diagram/references && uv run playwright install chromium", file=sys.stderr)
             sys.exit(1)
+        raise
 
-        # Wait for render completion signal
-        page.wait_for_function("window.__renderComplete === true", timeout=15000)
 
-        # Screenshot the SVG element
-        svg_el = page.query_selector("#root svg")
-        if svg_el is None:
-            print("ERROR: No SVG element found after render.", file=sys.stderr)
-            browser.close()
-            sys.exit(1)
+def open_template(browser: Browser, template_url: str, vp_width: int, vp_height: int, scale: int) -> Page:
+    """A new page of the viewport's size and scale, on the template, once its ES module has loaded."""
+    page = browser.new_page(
+        viewport={"width": vp_width, "height": vp_height},
+        device_scale_factor=scale,
+    )
+    page.goto(template_url)
 
-        svg_el.screenshot(path=str(output_path))
-        browser.close()
+    # Wait for the ES module to load (imports from esm.sh)
+    page.wait_for_function("window.__moduleReady === true", timeout=30000)
+    return page
 
-    return output_path
+
+def draw_diagram(page: Page, browser: Browser, data: Any) -> None:
+    """Hand the diagram to the template's renderDiagram and wait until it is drawn; if it fails, close and exit 1."""
+    json_str = json.dumps(data)
+    result = page.evaluate(f"window.renderDiagram({json_str})")
+    failure = render_failure(result)
+    if failure is not None:
+        exit_with_error(browser, failure)
+
+    # Wait for render completion signal
+    page.wait_for_function("window.__renderComplete === true", timeout=15000)
+
+
+def render_failure(result: Any) -> str | None:
+    """Why renderDiagram's result is a failure, as the message to print, or None when it succeeded."""
+    if result and result.get("success"):
+        return None
+    error_msg = result.get("error", "Unknown render error") if result else "renderDiagram returned null"
+    return f"Render failed: {error_msg}"
+
+
+def screenshot_svg(page: Page, browser: Browser, output_path: Path) -> None:
+    """Save the rendered SVG element as a PNG at output_path; when the page has none, close and exit 1."""
+    svg_el = page.query_selector("#root svg")
+    if svg_el is None:
+        exit_with_error(browser, "No SVG element found after render.")
+    svg_el.screenshot(path=str(output_path))
+
+
+def exit_with_error(browser: Browser, message: str) -> NoReturn:
+    """Print the error, close the browser and exit 1."""
+    print(f"ERROR: {message}", file=sys.stderr)
+    browser.close()
+    sys.exit(1)
 
 
 def main() -> None:

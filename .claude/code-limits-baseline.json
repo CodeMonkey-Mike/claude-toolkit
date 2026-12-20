@@ -10,7 +10,6 @@
   "plugins/chatgpt-image/scripts/gen_images.py::Generator.gen_one": 215,
   "plugins/chatgpt-image/scripts/reconcile_chats.py::run_reconcile": 137,
   "plugins/chatgpt-image/scripts/test_chat_lifecycle.py::main": 141,
-  "plugins/excalidraw-diagram/references/render_excalidraw.py::render": 98,
   "plugins/watch/scripts/watch.py::main": 203
  },
  "complexity": {
@@ -29,7 +28,6 @@
   "plugins/chatgpt-image/scripts/list_chats_api.py::main": 13,
   "plugins/chatgpt-image/scripts/reconcile_chats.py::run_reconcile": 58,
   "plugins/chatgpt-image/scripts/test_chat_lifecycle.py::main": 44,
-  "plugins/excalidraw-diagram/references/render_excalidraw.py::render": 16,
   "plugins/file-placement/scripts/check_file_placement.py::Ctx.loose": 16,
   "plugins/file-placement/scripts/check_file_placement.py::Known._known": 14,
   "plugins/file-placement/scripts/check_file_placement.py::dead_pointers": 20,
