@@ -92,10 +92,9 @@ def _read_env_key(name: str) -> str | None:
         return None
     _check_file_permissions(CONFIG_FILE)
     try:
-        text = CONFIG_FILE.read_text(encoding="utf-8")
+        return _find_env_value(CONFIG_FILE.read_text(encoding="utf-8"), name)
     except OSError:
         return None
-    return _find_env_value(text, name)
 
 
 def _find_env_value(text: str, name: str) -> str | None:

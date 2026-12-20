@@ -124,3 +124,24 @@ def test_an_oserror_while_reading_gives_none(config: Path, log: Log) -> None:
     config.mkdir()  # it exists, and reading a folder as text raises an OSError on every platform
     assert watch_setup._read_env_key(NAME) is None
     assert log == [("check", config), ("read", config)]
+
+
+class _LinesLost:
+    """A file text whose lines can't be had: splitting it raises an OSError."""
+
+    def splitlines(self) -> list[str]:
+        raise OSError("the lines went missing")
+
+
+def test_an_oserror_while_parsing_gives_none(config: Path, monkeypatch: pytest.MonkeyPatch, log: Log) -> None:
+    """The try holds the parse as well as the read. No real text raises an OSError as it is parsed: this stand-in for
+    the text read_text gives back is what pins the try's scope."""
+    config.write_text(f"{NAME}=v\n", encoding="utf-8")
+
+    def read_text(*_: object, **__: object) -> object:
+        log.append(("read", config))
+        return _LinesLost()
+
+    monkeypatch.setattr(config, "read_text", read_text)
+    assert watch_setup._read_env_key(NAME) is None
+    assert log == [("check", config), ("read", config)]
