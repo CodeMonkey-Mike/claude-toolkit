@@ -149,3 +149,23 @@ def test_the_fix_messages_and_footer_change_only_when_the_whole_file_is_good(che
     check.load_rules(write(p, all_off(fix={"skills": "S"})))
     assert check.FIX["root"] == "Own root fix." and check.FIX["skills"] == "S"    # added to, not replaced
     assert check.footer == DEFAULT_FOOTER                                         # the default, not the last file's
+
+
+# ── added on pick-up (2026-12-21): a rule in report mode is on; a section of the wrong type, its rule off ─────────────
+
+def test_a_rule_in_report_mode_needs_its_settings_like_one_that_enforces(check: ModuleType, tmp_path: Path):
+    p = tmp_path / "rules.json"
+    cfg = all_off()
+    cfg["modes"]["root"] = "report"
+    assert str(error_of(check, write(p, cfg))) == f"the rules file {p} needs 'root_allowed' (list)"
+    cfg["modes"]["root"] = "off"
+    assert check.load_rules(write(p, cfg))["root_allowed"] == []
+
+
+def test_a_section_of_the_wrong_type_is_named_by_its_first_setting_even_with_its_rules_off(check: ModuleType,
+                                                                                            tmp_path: Path):
+    p = tmp_path / "rules.json"
+    for section, value, named in (("skills", "x", "skills.allow' (list)"), ("skills", [], "skills.allow' (list)"),
+                                  ("temp", True, "temp.folder' (str)"), ("scripts", 3, "scripts.ext' (list)")):
+        assert str(error_of(check, write(p, all_off(**{section: value})))) == f"the rules file {p} needs '{named}", \
+            section

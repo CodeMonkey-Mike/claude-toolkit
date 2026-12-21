@@ -246,3 +246,25 @@ def test_temp_folder_names_the_areas_own_temp_folder(check: ModuleType, repo: Pa
         "video-creation/tmp": ("a temp folder outside video-creation/cache/", 2e6),
         "x-reply-guy/gone-debug": ("git tracks 1 file in it", 0.0),           # gone from the disk: no time
     }
+
+
+# ── added on pick-up (2026-12-21): which test on a folder comes first in Ctx.loose; no area temp folder, no git call ──
+
+def test_loose_tries_skip_dirs_and_the_fine_places_before_the_librarys_test(check: ModuleType, repo: Path, rules: Path):
+    for rel in ("video-creation/assets/sfx/__pycache__/x.log",          # SKIP_DIRS, though its name starts with _
+                "video-creation/assets/sfx/_qa/a.log",                  # a fine place, though a working folder's name
+                "video-creation/assets/sfx/_mine/b.log", "x-reply-guy/RUN.LOG"):
+        put(repo, rel)
+    cfg = check.load_rules(rules)
+    cfg["temp"]["also_allowed"] = ["video-creation/assets/sfx/_qa/**"]
+    assert check.Ctx(repo, cfg).loose == (["x-reply-guy/RUN.LOG"], [], ["video-creation/assets/sfx/_mine"])
+
+
+def test_temp_folder_asks_git_nothing_when_no_area_has_its_temp_folder(check: ModuleType, repo: Path, rules: Path,
+                                                                       monkeypatch: pytest.MonkeyPatch):
+    cfg = check.load_rules(rules)
+    cfg["areas"]["list"] = {"persona": ["persona.json"]}                     # the stand-in has no persona/tmp
+    ctx = check.Ctx(repo, cfg)
+    trace = record_outside_calls(monkeypatch, repo)
+    assert check.rule_temp_folder(ctx) == []
+    assert "git check-ignore" not in trace and trace.count("git ls-files") == 1 and "stat persona/tmp" in trace, trace

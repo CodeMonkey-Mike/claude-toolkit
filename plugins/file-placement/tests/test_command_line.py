@@ -7,9 +7,14 @@ from __future__ import annotations
 
 import json
 import os
+import pathlib
 import subprocess
 import sys
 from pathlib import Path
+from types import ModuleType
+from typing import Any
+
+import pytest
 
 from file_placement_testkit import CHECK, DEFAULT_FOOTER, git, put, run_apart, write_rules
 
@@ -113,3 +118,153 @@ def test_it_runs_isolated_from_another_folder(repo: Path, rules: Path, tmp_path:
     p = subprocess.run([sys.executable, "-I", str(CHECK), "--root", str(repo), "--config", str(rules)], cwd=tmp_path,
                        capture_output=True, text=True, encoding="utf-8", errors="replace")
     assert (p.returncode, p.stdout, p.stderr) == (0, "file placement: clean\n", "")
+
+
+# ── added on pick-up (2026-12-21): what follows a mode, the report's limits, the order inside the commit check ────────
+
+def test_what_follows_a_mode_and_an_unknown_name_the_console_cannot_encode(repo: Path):
+    assert on(repo, "--staged", "extra") == (0, "", "")                  # the commit check reads only its first word
+    assert on(repo, "--paths") == (0, "file placement: clean\n", "")
+    assert on(repo, "--hook", "stop", "extra", stdin='{"stop_hook_active": true}') == (0, "", "")
+    env = {**os.environ, "PYTHONIOENCODING": "cp1252"}
+    env.pop("PYTHONUTF8", None)
+    assert on(repo, "--st\u2603ged", env=env) == (2, "", UNKNOWN.format("--st?ged"))
+
+
+def test_the_full_scan_lists_two_hundred_and_the_commit_check_fifteen(repo: Path):
+    names = [f"stray{i:03}.txt" for i in range(201)]
+    for name in names:
+        put(repo, name)
+    more = "  ... and 1 more (run: python scripts/check-file-placement.py)"
+    code, out, err = on(repo)
+    lines = out.split("\n")
+    assert (code, err, lines[0]) == (1, "", "201 item(s) out of place:"), err
+    assert sum(line.endswith("  (not allowed in the repo root)") for line in lines) == 200 and lines[201] == more, out
+    git(repo, "add", *names[:16])
+    code, out, err = on(repo, "--staged")
+    assert (code, out) == (1, "") and err.startswith(
+        "COMMIT BLOCKED: these files don't belong where they're being added, name a script that doesn't exist, or "
+        "leave a script nothing uses (rules: .claude/file-placement.json):\n"
+        + "".join(f"  - {name}  (not allowed in the repo root)\n" for name in names[:15]) + more + "\n"
+        + DEFAULT_FOOTER + "\n"), err
+
+
+def test_the_commit_check_blocks_on_placement_then_pointers_then_orphans(repo: Path):
+    put(repo, "stray.txt")
+    put(repo, "playbooks/new.md", "Run `python scripts/zz_gone.py`.\n")
+    put(repo, "scripts/zz_new_orphan.py", "print(1)\n")
+    git(repo, "add", "stray.txt", "playbooks/new.md", "scripts/zz_new_orphan.py")
+    code, out, err = on(repo, "--staged")
+    assert (code, out) == (1, "")
+    blocked, fixes = err.split(DEFAULT_FOOTER + "\n")
+    assert blocked == ("COMMIT BLOCKED: these files don't belong where they're being added, name a script that doesn't "
+                       "exist, or leave a script nothing uses (rules: .claude/file-placement.json):\n"
+                       "  - stray.txt  (not allowed in the repo root)\n"
+                       "  - playbooks/new.md:1  (names scripts/zz_gone.py (line 1), which doesn't exist)\n"
+                       "  - scripts/zz_new_orphan.py  (nothing uses it)\n"), err
+    assert [line.split(":", 1)[0] for line in fixes.splitlines()] == ["orphan-script", "dead-pointer"], err
+
+
+def test_the_commit_check_judges_where_files_are_added_or_renamed_to_not_edits(repo: Path):
+    put(repo, "stray.txt")
+    git(repo, "add", "stray.txt")
+    git(repo, "commit", "-qm", "a stray from before")
+    put(repo, "stray.txt", "edited\n")
+    git(repo, "add", "stray.txt")
+    assert on(repo, "--staged") == (0, "", "")
+    git(repo, "commit", "-qm", "an edit")
+    git(repo, "mv", "stray.txt", "stray2.txt")
+    code, out, err = on(repo, "--staged")
+    assert (code, out) == (1, "") and "\n  - stray2.txt  (not allowed in the repo root)\n" in err, err
+
+
+# ── the order of main's calls outside Python and of its prints, run in this process ──────────────────────────────────
+
+def trace_main(check: ModuleType, monkeypatch: pytest.MonkeyPatch, repo: Path, *args: str) -> tuple[int, list[str]]:
+    """main() on the stand-in, in this process, and a trace of its git calls ("git <args>"), walks ("walk <rel>"),
+    stats ("stat <rel>") and prints ("stdout: <first line>", "stderr: <first line>"), in the order they happen."""
+    trace: list[str] = []
+    real_run, real_walk, real_stat = subprocess.run, os.walk, pathlib.Path.stat
+    cut = len(str(repo.resolve())) + 1
+
+    def rel(p: object) -> str:
+        return str(p)[cut:].replace("\\", "/") or "."
+
+    def run(cmd: Any, *a: Any, **k: Any) -> Any:
+        trace.append(" ".join(cmd))
+        return real_run(cmd, *a, **k)
+
+    def walk(top: Any, *a: Any, **k: Any) -> Any:
+        trace.append(f"walk {rel(top)}")
+        return real_walk(top, *a, **k)
+
+    def stat(self: pathlib.Path, *, follow_symlinks: bool = True) -> os.stat_result:
+        trace.append(f"stat {rel(self)}")
+        return real_stat(self, follow_symlinks=follow_symlinks)
+
+    class Stream:
+        def __init__(self, name: str) -> None:
+            self.name = name
+
+        def write(self, s: str) -> int:
+            if s.strip():
+                trace.append(f"{self.name}: {s.strip().splitlines()[0]}")
+            return len(s)
+
+        def flush(self) -> None:
+            pass
+
+    monkeypatch.setattr(subprocess, "run", run)
+    monkeypatch.setattr(os, "walk", walk)
+    monkeypatch.setattr(pathlib.Path, "stat", stat)
+    monkeypatch.setattr(sys, "stdout", Stream("stdout"))
+    monkeypatch.setattr(sys, "stderr", Stream("stderr"))
+    monkeypatch.setattr(sys, "argv", [str(CHECK), "--root", str(repo), "--config", str(repo.parent / "rules.json"),
+                                      *args])
+    return check.main(), trace
+
+
+def is_in_order(trace: list[str], wanted: list[str]) -> bool:
+    it = iter(trace)
+    return all(any(event == w for event in it) for w in wanted)
+
+
+def test_the_commit_check_runs_git_and_prints_each_warning_in_its_order(check: ModuleType, repo: Path,
+                                                                         monkeypatch: pytest.MonkeyPatch):
+    put(repo, "scripts/zz_old_orphan.py", "print(1)\n")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "an orphan from before")
+    put(repo, "scripts/zz_new_orphan.py", "print(2)\n")
+    put(repo, "playbooks/new.md", "Run `python scripts/zz_gone.py`.\n")
+    put(repo, "x-reply-guy/run.log")
+    git(repo, "add", "scripts/zz_new_orphan.py", "playbooks/new.md")
+    code, trace = trace_main(check, monkeypatch, repo, "--staged")
+    older = "stderr: file placement, a warning (it does not block this commit): these scripts were already orphans " \
+            "before it:"
+    loose = "stderr: file placement, a warning (it does not block this commit): git ignores these, so no commit " \
+            "shows them, but they are out of place:"
+    blocked = "stderr: COMMIT BLOCKED: these files don't belong where they're being added, name a script that " \
+              "doesn't exist, or leave a script nothing uses (rules: .claude/file-placement.json):"
+    assert code == 1
+    assert [e for e in trace if not e.startswith("stat ")][:3] == [   # the stats before: resolving --root and --config
+        "git diff --cached --name-only --diff-filter=ACR -z", "walk .",
+        "git diff --cached --name-only --diff-filter=ACMR -z"], trace
+    assert is_in_order(trace, ["git diff --cached --name-status -z --diff-filter=DR",
+                               "git diff --cached --name-only -z --no-renames", "git ls-tree -r -z --name-only HEAD",
+                               older, "walk .", "git check-ignore --stdin -z", loose, blocked]), trace
+    assert [e for e in trace[trace.index(older):] if e.startswith("git ")] == ["git check-ignore --stdin -z"], trace
+    assert trace[-1] == blocked, trace
+
+
+def test_the_full_scan_prints_its_findings_before_the_report_only_scan(check: ModuleType, repo: Path, rules: Path,
+                                                                       monkeypatch: pytest.MonkeyPatch):
+    write_rules(rules, {"area-top": "report"})
+    put(repo, "stray.txt")
+    put(repo, "repurpose/zz_stray.py")
+    code, trace = trace_main(check, monkeypatch, repo)
+    found = trace.index("stdout: 1 item(s) out of place:")
+    listed = trace.index("stdout: Not enforced yet: 1 item(s), listed only; they never change the exit code (each "
+                         "rule's mode is in .claude/file-placement.json).")
+    between = trace[found + 1:listed]
+    assert code == 1 and listed == len(trace) - 1 and "git ls-files -z" in trace[:found], trace
+    assert between and all(e.startswith("stat ") for e in between) and "stat repurpose/zz_stray.py" in between, trace

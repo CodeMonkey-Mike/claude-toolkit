@@ -105,3 +105,27 @@ def test_paths_mode_prints_each_reason_on_stdout_in_the_order_given(repo: Path, 
     assert (code, err) == (1, ""), err
     assert out.startswith("2 item(s) out of place:\n  - x-reply-guy/tmp/run.log  (a log: git must not track it)\n"
                           "  - stray.txt  (not allowed in the repo root)\n"), out
+
+
+# ── added on pick-up (2026-12-21): the first moved-out folder listed wins; case; a file's own name ────────────────────
+
+def test_the_first_moved_out_folder_listed_wins(check: ModuleType, rules: Path):
+    cfg = check.load_rules(rules)
+    for moved_out, wanted in (({"x-reply-guy/old/inner": "INNER", "x-reply-guy/old": "OLD"}, "INNER"),
+                              ({"x-reply-guy/old": "OLD", "x-reply-guy/old/inner": "INNER"}, "OLD")):
+        cfg["moved_out"] = moved_out
+        ctx = check.Ctx(rules.parent, cfg)
+        assert check.path_reason(ctx, "x-reply-guy/old/inner/a.txt", ALL, SKILL_ROOTS) == ("moved-out", wanted)
+
+
+def test_case_and_a_files_own_name(check: ModuleType, rules: Path):
+    assert reasons(check, rules, [
+        "repurpose/ZZ.PY", "repurpose/RUN.LOG", "video-creation/assets/sfx/_file.png", "x-reply-guy/scripts/debug",
+        "x-reply-guy/scripts/tmp-notes.txt",
+    ], ALL) == {
+        "repurpose/ZZ.PY": ("area-top", "code at the top of repurpose/"),
+        "repurpose/RUN.LOG": ("log-place", LOG),
+        "video-creation/assets/sfx/_file.png": None,                             # only folders are working folders
+        "x-reply-guy/scripts/debug": None,                                       # only folders are temp folders
+        "x-reply-guy/scripts/tmp-notes.txt": None,
+    }
