@@ -1,0 +1,115 @@
+"""main, pinned before it was split (roadmap D3, order T16, 2026-12-20): what each mode prints, on which stream, in what
+order, and with what exit code; what a bad command line or a broken rules file stops, and before what; and that a file
+name the console can't show never crashes the check. Every test runs the check as a command on the stand-in repo
+(conftest.py); how the tests work: test_check_file_placement.py's docstring."""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+from file_placement_testkit import CHECK, DEFAULT_FOOTER, git, put, run_apart, write_rules
+
+UNKNOWN = "file placement: unknown argument {!r} (usage: the docstring of scripts/check-file-placement.py)\n"
+
+
+def on(repo: Path, *args: str, stdin: str | None = None, env: dict[str, str] | None = None) -> tuple[int, str, str]:
+    return run_apart("--root", str(repo), "--config", str(repo.parent / "rules.json"), *args, stdin=stdin, env=env)
+
+
+# ── what stops the check before it looks at anything ─────────────────────────────────────────────────────────────────
+
+def test_an_option_without_its_value_stops_the_check(repo: Path):
+    assert run_apart("--root") == (2, "", "file placement: --root needs a value\n")
+    assert run_apart("--root", str(repo), "--config") == (2, "", "file placement: --config needs a value\n")
+
+
+def test_an_unknown_argument_stops_the_check_before_the_rules_file_is_read(repo: Path, rules: Path):
+    rules.unlink()
+    for arg in ("--stagged", "", "--hook", "--paths-x"):
+        assert on(repo, arg) == (2, "", UNKNOWN.format(arg)), arg
+    assert on(repo, "--hook", "start") == (2, "", UNKNOWN.format("--hook"))
+    assert on(repo, "--hook", "stop", stdin='{"stop_hook_active": true}') == (0, "", "")   # the Stop hook's own way
+    assert on(repo, "--hook", "stop", stdin="not json") == (0, "", "")
+
+
+def test_a_broken_rules_file_stops_every_mode_with_its_message_on_stderr(repo: Path, rules: Path):
+    rules.write_text("not json", encoding="utf-8")
+    said = f"FILE PLACEMENT: the rules file can't be read: {rules.resolve()}: Expecting value: line 1 column 1 (char 0)"
+    for args in ((), ("--staged",), ("--paths", "a.txt")):
+        assert on(repo, *args) == (2, "", said + "\n"), args
+    assert on(repo, "--hook", "stop", stdin="{}") == (2, "", said + ". The check can't run until that is fixed.\n")
+
+
+# ── the full scan and --paths: stdout ────────────────────────────────────────────────────────────────────────────────
+
+def test_the_full_scan_prints_findings_then_the_report_only_rules_in_their_own_words(repo: Path, rules: Path):
+    write_rules(rules, {"area-top": "report"})
+    cfg = json.loads(rules.read_text(encoding="utf-8"))
+    cfg["fix"] = {"area-top": "Own words."}
+    rules.write_text(json.dumps(cfg), encoding="utf-8")
+    put(repo, "stray.txt")
+    put(repo, "repurpose/zz_stray.py")
+    assert on(repo) == (1, "1 item(s) out of place:\n  - stray.txt  (not allowed in the repo root)\n" + DEFAULT_FOOTER
+                        + "\n\nNot enforced yet: 1 item(s), listed only; they never change the exit code (each "
+                        "rule's mode is in .claude/file-placement.json).\n\n[area-top] 1. Own words.\n"
+                        "  - repurpose/zz_stray.py  (code at the top of repurpose/)\n", "")
+
+
+def test_paths_mode_never_lists_the_report_only_rules(repo: Path, rules: Path):
+    write_rules(rules, {"area-top": "report"})
+    put(repo, "repurpose/zz_stray.py")                    # on disk, and found by the full scan's second pass
+    assert on(repo, "--paths", "repurpose/zz_new.py") == (0, "file placement: clean\n", "")
+    code, out, err = on(repo)
+    assert (code, err) == (0, "") and out.startswith("file placement: clean\n\nNot enforced yet: 1 item(s)"), out
+
+
+# ── the commit check: stderr ─────────────────────────────────────────────────────────────────────────────────────────
+
+def test_the_commit_check_prints_its_warnings_then_what_blocks_on_stderr(repo: Path):
+    put(repo, "scripts/zz_old_orphan.py", "print(1)\n")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "an orphan from before")
+    put(repo, "scripts/zz_new_orphan.py", "print(2)\n")
+    put(repo, "x-reply-guy/run.log")                      # git ignores it: only a warning
+    git(repo, "add", "scripts/zz_new_orphan.py")
+    code, out, err = on(repo, "--staged")
+    assert (code, out) == (1, ""), out
+    older = err.index("these scripts were already orphans before it:\n  - scripts/zz_old_orphan.py  (nothing uses it)")
+    loose = err.index("but they are out of place:\n  - x-reply-guy/run.log  (a log at the top of x-reply-guy/)")
+    blocked = err.index("COMMIT BLOCKED: these files don't belong where they're being added, name a script that "
+                        "doesn't exist, or leave a script nothing uses (rules: .claude/file-placement.json):\n"
+                        "  - scripts/zz_new_orphan.py  (nothing uses it)")
+    assert older < loose < blocked and err.endswith("\n"), err
+
+
+def test_the_commit_check_skips_the_rules_that_are_not_enforced(repo: Path, rules: Path):
+    write_rules(rules, {"dead-pointer": "report", "orphan-script": "report", "log-place": "off"})
+    put(repo, "playbooks/new.md", "Run `python scripts/zz_gone.py`.\n")   # a dead pointer
+    put(repo, "scripts/zz_new_orphan.py", "print(1)\n")                  # an orphan
+    put(repo, "x-reply-guy/run.log")                                     # a log out of place
+    git(repo, "add", "playbooks/new.md", "scripts/zz_new_orphan.py")
+    assert on(repo, "--staged") == (0, "", "")
+
+
+# ── output the console can't encode ──────────────────────────────────────────────────────────────────────────────────
+
+def test_a_name_the_console_cannot_encode_is_replaced_not_a_crash(repo: Path):
+    env = {**os.environ, "PYTHONIOENCODING": "cp1252"}
+    env.pop("PYTHONUTF8", None)
+    name = "stray\u2603.txt"                              # a snowman: no cp1252 byte for it
+    code, out, err = on(repo, "--paths", name, env=env)
+    assert (code, err) == (1, "") and "  - stray?.txt  (not allowed in the repo root)" in out, out + err
+    put(repo, name)
+    git(repo, "add", name)
+    code, out, err = on(repo, "--staged", env=env)
+    assert (code, out) == (1, "") and "  - stray?.txt  (not allowed in the repo root)" in err, out + err
+
+
+def test_it_runs_isolated_from_another_folder(repo: Path, rules: Path, tmp_path: Path):
+    p = subprocess.run([sys.executable, "-I", str(CHECK), "--root", str(repo), "--config", str(rules)], cwd=tmp_path,
+                       capture_output=True, text=True, encoding="utf-8", errors="replace")
+    assert (p.returncode, p.stdout, p.stderr) == (0, "file placement: clean\n", "")

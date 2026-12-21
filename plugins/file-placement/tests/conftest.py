@@ -5,10 +5,12 @@ test_check_file_placement.py's docstring."""
 from __future__ import annotations
 
 from pathlib import Path
+from types import ModuleType
+from typing import Iterator
 
 import pytest
 
-from file_placement_testkit import git, put, write_rules
+from file_placement_testkit import git, load_check, put, write_rules
 
 
 @pytest.fixture
@@ -40,3 +42,14 @@ def repo(tmp_path: Path, rules: Path) -> Path:
     git(r, "add", "-A")
     git(r, "commit", "-qm", "clean")
     return r
+
+
+@pytest.fixture
+def check() -> Iterator[ModuleType]:
+    """The check as a module (added 2026-12-20, roadmap D3). Its load_rules writes a rules file's fix messages into the
+    one FIX every load shares, so they are put back after each test."""
+    module = load_check()
+    saved = dict(module.FIX)
+    yield module
+    module.FIX.clear()
+    module.FIX.update(saved)
