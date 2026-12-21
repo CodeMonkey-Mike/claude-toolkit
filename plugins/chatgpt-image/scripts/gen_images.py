@@ -63,7 +63,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:  # types only: nothing here runs, so importing this module stays as it was
     from typing import Any, Literal, TypedDict
-    from playwright.sync_api import BrowserContext, Page, Playwright
+    from playwright.sync_api import Page
     Item = dict[str, Any]  # one image to make: an item of a --list file is parsed JSON (gen_batch adds "_out")
     GenResult = bool | Literal["skip", "limited"]  # what gen_one returns ("limited" = ChatGPT's image cap)
     GenSummary = TypedDict("GenSummary", {"ok": int, "skip": int, "fail": int})  # what run() returns
@@ -89,6 +89,10 @@ from gen_conv_api import (  # noqa: E402
     is_real_conv as is_real_conv, resolve_conv_url as resolve_conv_url)
 _GET_GEN_IMGS_JS, _NEWEST_CONV_JS, _CONV_IMAGES_JS, _FILE_URL_JS = (
     GET_GEN_IMGS_JS, NEWEST_CONV_JS, CONV_IMAGES_JS, FILE_URL_JS)
+# So does the profile launch (gen_profile, moved unchanged and imported back as above).
+from gen_profile import (PROFILE_POLL_S as PROFILE_POLL_S, PROFILE_WAIT_S as PROFILE_WAIT_S,  # noqa: E402
+                         launch_profile_waiting as launch_profile_waiting, profile_busy as profile_busy)
+_profile_busy = profile_busy
 
 if isinstance(sys.stdout, io.TextIOWrapper) and isinstance(sys.stderr, io.TextIOWrapper):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -120,38 +124,6 @@ def default_images_base() -> Path:
     """The calling project's post-image folder ("images_base"); stops the run when the
     project names none (pass --images-base instead)."""
     return project_folders.folder("images_base", flag="--images-base")
-
-
-PROFILE_WAIT_S = 1800      # max wait for another process to let go of the chatgpt profile
-PROFILE_POLL_S = 30
-
-
-def _profile_busy(exc: Exception) -> bool:
-    """Chrome hands a second launch on a profile that is already open to the running
-    browser ("Opening in existing browser session") and Playwright reports the target as
-    closed. That is contention, not a broken profile."""
-    s = str(exc)
-    return "existing browser session" in s or "has been closed" in s
-
-
-def launch_profile_waiting(p: Playwright) -> BrowserContext:
-    """chat_pool.launch_profile, but WAIT (poll 30 s, up to 30 min) while another process
-    still holds the shared chatgpt profile. 2026-11-09: a shorts builder released the
-    `chatgpt` stage lock when its images were done, while its gen run was still sweeping
-    with the profile open; Lane 3 then got the lock and crashed on launch. The lock alone
-    does not cover a holder's tail, so the launch waits. Any other error raises at once.
-    (chat_pool.launch_profile itself stays fail-loud for its other callers.)"""
-    t0 = time.monotonic()
-    while True:
-        try:
-            return pool.launch_profile(p)
-        except Exception as e:
-            waited = time.monotonic() - t0
-            if not _profile_busy(e) or waited >= PROFILE_WAIT_S:
-                raise
-            print(f"   chatgpt profile is open in another process; waiting "
-                  f"{PROFILE_POLL_S}s (waited {int(waited)}s of {PROFILE_WAIT_S}s)")
-            time.sleep(PROFILE_POLL_S)
 
 
 def sweep_once(registry: pool.RegPath = None) -> dict[str, int] | dict[str, int | str]:
