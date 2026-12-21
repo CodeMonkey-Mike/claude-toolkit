@@ -86,14 +86,20 @@ from typing import Iterable, cast
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # finds its modules beside it, under python -I too
 from placement_args import parse_args  # noqa: E402
-from placement_constants import (BINARY_EXT, CODE_EXT, GIT_REPO_ENV, MODES, NEW_RULES, OLD_RULES,  # noqa: E402
-                                 PATH_BUG, PRUNE, RULES, RULES_FILE, SKIP_DIRS, TOKEN, UNSTAGED, URL, WIN_ABS)
+from placement_constants import (BINARY_EXT, CODE_EXT, GIT_REPO_ENV, NEW_RULES, OLD_RULES, RULES,  # noqa: E402
+                                 RULES_FILE, TOKEN, UNSTAGED, URL, WIN_ABS)
 from placement_findings import FIX, Finding  # noqa: E402
 from placement_globs import matches  # noqa: E402
+from placement_loose import walk_loose  # noqa: E402
 from placement_mentions import mentioned, script_mentions  # noqa: E402
+from placement_old_rules import scan_old  # noqa: E402
+from placement_path_rules import path_reason  # noqa: E402
 from placement_report import report_only  # noqa: E402
-from placement_shape import NEEDS, SHAPE, Rules, RulesError  # noqa: E402
-from placement_skills import depth_of, in_skill_violation, skill_roots  # noqa: E402
+from placement_rules_file import (check_fix, checked_modes, fill_and_check_settings, needed_settings,  # noqa: E402
+                                  read_rules)
+from placement_shape import Rules, RulesError  # noqa: E402
+from placement_skills import skill_roots  # noqa: E402
+from placement_temp_folder import rule_temp_folder  # noqa: E402
 from placement_tree_rules import rule_area_top, rule_library, rule_log_place  # noqa: E402
 
 
@@ -113,32 +119,10 @@ def load_rules(path: Path) -> Rules:
     """The rules file, checked: every rule has a mode; every setting a rule that is on reads is there, with the right
     type; a setting only rules that are off read may be left out (it gets an empty default). The file's "fix" section
     replaces those rules' fix messages."""
-    try:
-        cfg = json.loads(Path(path).read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        raise RulesError(f"the rules file is missing: {path}") from None
-    except (OSError, ValueError) as e:
-        raise RulesError(f"the rules file can't be read: {path}: {e}") from None
-    modes = cfg.get("modes") if isinstance(cfg, dict) else None
-    if not isinstance(modes, dict) or set(modes) != set(RULES) or any(m not in MODES for m in modes.values()):
-        raise RulesError(f"the rules file {path}: 'modes' must give each of {', '.join(RULES)} "
-                         f"exactly one of {' / '.join(MODES)}")
-    needed = {k for r in RULES if modes[r] != "off" for k in NEEDS[r]} | {("modes",)}
-    for keys, kind in SHAPE.items():
-        node, parent = cfg, None
-        for k in keys:
-            parent, node = node, (node.get(k) if isinstance(node, dict) else None)
-        if node is None and keys not in needed and isinstance(parent, dict | None):
-            node = DEFAULTS.get(keys, kind())
-            holder = cfg
-            for k in keys[:-1]:
-                holder = holder.setdefault(k, {})
-            holder[keys[-1]] = node
-        if not isinstance(node, kind) or (kind is int and isinstance(node, bool)):
-            raise RulesError(f"the rules file {path} needs '{'.'.join(keys)}' ({kind.__name__})")
-    bad = [r for r, msg in cfg["fix"].items() if r not in RULES or not isinstance(msg, str)]
-    if bad:
-        raise RulesError(f"the rules file {path}: 'fix' takes a rule name and a message; not {', '.join(map(str, bad))}")
+    cfg = read_rules(path)
+    modes = checked_modes(cfg, path)
+    fill_and_check_settings(cfg, needed_settings(modes), DEFAULTS, path)
+    check_fix(cfg["fix"], path)
     FIX.update(cfg["fix"])
     global footer
     footer = cfg["fix_footer"]
@@ -251,102 +235,10 @@ class Ctx:
         (the skills rule's job), path-bug folders (that rule's), other checkouts, and a folder once it is reported, so
         nothing is reported twice. The root's own files are the root rule's."""
         if self._loose is None:
-            temp_places = [f"{a}/{self.temp_dir(a)}/**" for a in self.areas] + self.cfg["temp"]["also_allowed"]
-            fine = (self.video, self.cfg["logs"]["allowed"], temp_places, self.skip)
-            logs: list[str] = []
-            temps: list[str] = []
-            library: list[str] = []
-            for dirpath, dirs, files in os.walk(self.root):
-                here = self.rel(dirpath)
-                keep = []
-                for d in dirs:
-                    rd = f"{here}/{d}" if here else d
-                    if d in SKIP_DIRS or d == "skills" or PATH_BUG.match(d) or any(matches(rd, g) for g in fine):
-                        continue
-                    if self.library_work_dir(rd, d):
-                        library.append(rd)
-                        continue
-                    if self.is_temp_name(d):
-                        temps.append(rd)
-                        continue
-                    keep.append(d)
-                dirs[:] = keep
-                if here:
-                    logs += [f"{here}/{f}" for f in files if f.lower().endswith(".log")]
-            self._loose = (logs, temps, library)
+            self._loose = walk_loose(self)
         return self._loose
 
-# ── the first four rules (root, moved-out, path-bug, skills): unchanged logic, their lists now in the rules file ──────
-
-def scan_old(ctx: Ctx, rules: set[str]) -> list[Finding]:
-    root, cfg, found = ctx.root, ctx.cfg, []
-    if "moved-out" in rules:
-        for moved, why in cfg["moved_out"].items():
-            p = root / moved
-            if p.exists():                   # the newest time anywhere inside, so a deep new file counts as new
-                newest = max([p.stat().st_mtime] + [Path(d).stat().st_mtime for d, _, _ in os.walk(p)])
-                found.append(Finding(moved, why, newest, "moved-out"))
-    if "root" in rules:
-        for entry in root.iterdir():
-            if entry.name not in cfg["root_allowed"]:
-                found.append(Finding(entry.name, "not allowed in the repo root", entry.stat().st_mtime, "root"))
-    if "path-bug" in rules:
-        for dirpath, dirs, _ in os.walk(root):
-            dirs[:] = [d for d in dirs if d not in PRUNE and not matches(ctx.rel(os.path.join(dirpath, d)), ctx.skip)] \
-                if depth_of(ctx, dirpath) < 6 else []
-            for d in list(dirs):
-                if PATH_BUG.match(d):
-                    p = Path(dirpath) / d
-                    found.append(Finding(ctx.rel(p), "'Users...AppData...' folder (a path that lost its backslashes)",
-                                         p.stat().st_mtime, "path-bug"))
-                    dirs.remove(d)
-    if "skills" in rules:
-        sk = cfg["skills"]
-        roots = skill_roots(ctx)
-        root_rels = sorted((ctx.rel(r) for r in roots), key=len, reverse=True)
-        for sr in roots:
-            for dirpath, dirs, files in os.walk(sr):
-                dirs[:] = [d for d in dirs if d not in SKIP_DIRS and not PATH_BUG.match(d)]
-                for d in dirs:
-                    p = Path(dirpath) / d
-                    if d in sk["work_dirs"] and not matches(ctx.rel(p) + "/x", sk["allow"]):
-                        found.append(Finding(ctx.rel(p), "working folder inside a skill folder", p.stat().st_mtime,
-                                             "skills"))
-                dirs[:] = [d for d in dirs if d not in sk["work_dirs"]]
-                for f in files:
-                    p = Path(dirpath) / f
-                    why = in_skill_violation(ctx, ctx.rel(p), root_rels)
-                    if why:
-                        found.append(Finding(ctx.rel(p), why, p.stat().st_mtime, "skills"))
-    return found
-
 # ── the five new rules ───────────────────────────────────────────────────────────────────────────────────────────────
-
-def rule_temp_folder(ctx: Ctx) -> list[Finding]:
-    reasons: dict[str, list[str]] = defaultdict(list)
-    temps = ctx.loose[1]
-    for d in temps:
-        area = d.split("/", 1)[0]
-        where = f"{area}/{ctx.temp_dir(area)}/" if area in ctx.areas else "its area's temp folder"
-        reasons[d].append(f"a temp folder outside {where}")
-    tmps = [t for t in (f"{a}/{ctx.temp_dir(a)}" for a in ctx.areas) if (ctx.root / t).is_dir()]
-    ignored = ctx.ignored_all([f"{t}/probe" for t in tmps])
-    for t in tmps:
-        if f"{t}/probe" not in ignored:
-            reasons[t].append("git doesn't ignore it")
-    tracked_in: dict[str, int] = defaultdict(int)
-    for p in ctx.tracked:
-        parts = p.split("/")
-        if matches(p, ctx.video) or "skills" in parts[:-1]:
-            continue
-        for i, seg in enumerate(parts[:-1]):
-            if ctx.is_temp_name(seg):
-                tracked_in["/".join(parts[:i + 1])] += 1
-                break
-    for folder, n in tracked_in.items():
-        reasons[folder].append(f"git tracks {n} file{'' if n == 1 else 's'} in it")
-    return [Finding(p, "; ".join(r), ctx.mtime(p), "temp-folder") for p, r in reasons.items()]
-
 
 def rule_orphan_script(ctx: Ctx) -> list[Finding]:
     sc = ctx.cfg["scripts"]
@@ -586,38 +478,6 @@ def scan(ctx: Ctx, rules: set[str]) -> list[Finding]:
     return found
 
 
-def path_reason(ctx: Ctx, p: str, rules: set[str], skill_root_rels: list[str]) -> tuple[str, str] | None:
-    """The first rule a path that is about to be added breaks, and why; None if it breaks none."""
-    cfg, parts = ctx.cfg, p.split("/")
-    if "moved-out" in rules:
-        moved = next((m for m in cfg["moved_out"] if p == m or p.startswith(m + "/")), None)
-        if moved:
-            return "moved-out", cfg["moved_out"][moved]
-    if "root" in rules and parts[0] not in cfg["root_allowed"]:
-        return "root", "not allowed in the repo root"
-    if "path-bug" in rules and any(PATH_BUG.match(x) for x in parts):
-        return "path-bug", "'Users...AppData...' folder (a path that lost its backslashes)"
-    if "skills" in rules:
-        why = in_skill_violation(ctx, p, skill_root_rels)
-        if why:
-            return "skills", why
-    name = parts[-1]
-    if "area-top" in rules and len(parts) == 2 and parts[0] in ctx.areas and not name.lower().endswith(".log") \
-            and not matches(name, cfg["areas"]["docs_and_config"] + ctx.areas[parts[0]]):
-        exts = {e.lower() for e in cfg["scripts"]["ext"]}
-        return "area-top", (f"code at the top of {parts[0]}/" if Path(name).suffix.lower() in exts
-                            else f"not docs or a listed config file, at the top of {parts[0]}/")
-    if "log-place" in rules and name.lower().endswith(".log"):
-        return "log-place", "a log: git must not track it"
-    if "library" in rules and any(ctx.library_work_dir("/".join(parts[:i + 1]), seg)
-                                  for i, seg in enumerate(parts[:-1])):
-        return "library", "inside a working folder of the shared library"
-    if "temp-folder" in rules and not matches(p, ctx.video) and "skills" not in parts[:-1] \
-            and any(ctx.is_temp_name(seg) for seg in parts[:-1]):
-        return "temp-folder", "inside a temp folder: git must not track temp output"
-    return None
-
-
 def check_paths(ctx: Ctx, paths: list[str], rules: set[str]) -> list[Finding]:
     """Check repo-relative paths that are about to exist (staged files, or --paths)."""
     root_rels = sorted((ctx.rel(r) for r in skill_roots(ctx)), key=len, reverse=True) if "skills" in rules else []
@@ -675,11 +535,80 @@ def stop_hook(root: Path, rules_file: Path) -> int:
     return 0
 
 
-def main() -> int:
+def staged_findings(ctx: Ctx, enforced: set[str]) -> tuple[list[Finding], list[Finding]]:
+    """The commit check's findings, from what git has staged: (what blocks the commit, the orphans from before it)."""
+    out = ctx.git("diff", "--cached", "--name-only", "--diff-filter=ACR", "-z").stdout
+    staged = [p for p in out.split("\0") if p]
+    found = check_paths(ctx, staged, enforced)
+    if "dead-pointer" in enforced:
+        # every file the commit writes, edits included: with only the added ones (the placement rules' list), an
+        # edit that named a missing script passed every commit (Phase E to H; found 2026-12-10)
+        out = ctx.git("diff", "--cached", "--name-only", "--diff-filter=ACMR", "-z").stdout
+        found += staged_dead_pointers(ctx, [p for p in out.split("\0") if p])
+    older: list[Finding] = []
+    if "orphan-script" in enforced:
+        made, older = staged_orphans(ctx)
+        found += made
+    return found, older
+
+
+def run_staged(ctx: Ctx, args: list[str], enforced: set[str]) -> int:
+    """--staged, the commit check: its two warnings, then what blocks the commit, on stderr; 1 if anything blocks."""
+    found, older = staged_findings(ctx, enforced)
+    if older:
+        print(report(older, "file placement, a warning (it does not block this commit): these scripts were "
+                            "already orphans before it:"), file=sys.stderr)
+    loose = unstaged_findings(ctx, enforced)
+    if loose:
+        print(report(loose, "file placement, a warning (it does not block this commit): git ignores these, so no "
+                            "commit shows them, but they are out of place:"), file=sys.stderr)
+    if found:
+        print(report(found, f"COMMIT BLOCKED: these files don't belong where they're being added, name a script "
+                            f"that doesn't exist, or leave a script nothing uses (rules: {RULES_FILE}):"),
+              file=sys.stderr)
+        return 1
+    return 0
+
+
+def print_found(found: list[Finding]) -> None:
+    """What --paths or the full scan found, on stdout, or that all is clean."""
+    if found:
+        print(report(found, f"{len(found)} item(s) out of place:", limit=200))
+    else:
+        print("file placement: clean")
+
+
+def run_paths(ctx: Ctx, args: list[str], enforced: set[str]) -> int:
+    """--paths a b: these repo-relative paths, as if they were being added; 1 if one is out of place."""
+    found = check_paths(ctx, args[1:], enforced)
+    print_found(found)
+    return 1 if found else 0
+
+
+def run_full_scan(ctx: Ctx, args: list[str], enforced: set[str]) -> int:
+    """No argument: the enforced rules over the tree, then the report-only rules' findings, listed; 1 if an enforced
+    rule found anything."""
+    found = scan(ctx, enforced)
+    print_found(found)
+    listed = {r for r in RULES if ctx.cfg["modes"][r] == "report"}
+    extra = scan(ctx, listed) if listed else []
+    if extra:
+        print(report_only(extra))
+    return 1 if found else 0
+
+
+MODE_RUNS = {"--staged": run_staged, "--paths": run_paths}   # a first argument; none is the full scan
+
+
+def replace_what_the_console_cannot_encode() -> None:
     for stream in (sys.stdout, sys.stderr):  # a file name the console can't encode must not crash the check
         if isinstance(stream, io.TextIOWrapper):
             with contextlib.suppress(AttributeError, ValueError):
                 stream.reconfigure(errors="replace")
+
+
+def main() -> int:
+    replace_what_the_console_cannot_encode()
     try:
         root, rules_file, args = parse_args(sys.argv[1:])
     except ValueError as e:
@@ -687,7 +616,7 @@ def main() -> int:
         return 2
     if args[:2] == ["--hook", "stop"]:
         return stop_hook(root, rules_file)
-    if args and args[0] not in ("--staged", "--paths"):
+    if args and args[0] not in MODE_RUNS:
         print(f"file placement: unknown argument {args[0]!r} (usage: the docstring of scripts/check-file-placement.py)",
               file=sys.stderr)
         return 2
@@ -698,45 +627,8 @@ def main() -> int:
         return 2
     ctx = Ctx(root, cfg)
     enforced = {r for r in RULES if cfg["modes"][r] == "enforce"}
-    if args[:1] == ["--staged"]:
-        out = ctx.git("diff", "--cached", "--name-only", "--diff-filter=ACR", "-z").stdout
-        staged = [p for p in out.split("\0") if p]
-        found = check_paths(ctx, staged, enforced)
-        if "dead-pointer" in enforced:
-            # every file the commit writes, edits included: with only the added ones (the placement rules' list), an
-            # edit that named a missing script passed every commit (Phase E to H; found 2026-12-10)
-            out = ctx.git("diff", "--cached", "--name-only", "--diff-filter=ACMR", "-z").stdout
-            found += staged_dead_pointers(ctx, [p for p in out.split("\0") if p])
-        if "orphan-script" in enforced:
-            made, older = staged_orphans(ctx)
-            found += made
-            if older:
-                print(report(older, "file placement, a warning (it does not block this commit): these scripts were "
-                                    "already orphans before it:"), file=sys.stderr)
-        loose = unstaged_findings(ctx, enforced)
-        if loose:
-            print(report(loose, "file placement, a warning (it does not block this commit): git ignores these, so no "
-                                "commit shows them, but they are out of place:"), file=sys.stderr)
-        if found:
-            print(report(found, f"COMMIT BLOCKED: these files don't belong where they're being added, name a script "
-                                f"that doesn't exist, or leave a script nothing uses (rules: {RULES_FILE}):"),
-                  file=sys.stderr)
-            return 1
-        return 0
-    if args[:1] == ["--paths"]:
-        found = check_paths(ctx, args[1:], enforced)
-    else:
-        found = scan(ctx, enforced)
-    if found:
-        print(report(found, f"{len(found)} item(s) out of place:", limit=200))
-    else:
-        print("file placement: clean")
-    if not args:
-        listed = {r for r in RULES if cfg["modes"][r] == "report"}
-        extra = scan(ctx, listed) if listed else []
-        if extra:
-            print(report_only(extra))
-    return 1 if found else 0
+    run = MODE_RUNS[args[0]] if args else run_full_scan
+    return run(ctx, args, enforced)
 
 
 if __name__ == "__main__":
