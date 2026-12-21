@@ -5,14 +5,11 @@
   "plugins/file-placement/tests/test_check_file_placement.py": 628
  },
  "function_lines": {
-  "plugins/chatgpt-image/scripts/chat_delete.py::delete_chat": 95,
   "plugins/chatgpt-image/scripts/reconcile_chats.py::run_reconcile": 137,
   "plugins/chatgpt-image/scripts/test_chat_lifecycle.py::main": 141,
   "plugins/watch/scripts/watch.py::main": 203
  },
  "complexity": {
-  "plugins/chatgpt-image/scripts/chat_delete.py::delete_chat": 36,
-  "plugins/chatgpt-image/scripts/chat_delete.py::heal_titles": 24,
   "plugins/chatgpt-image/scripts/chatgpt-open-lint.py::main": 17,
   "plugins/chatgpt-image/scripts/delete_chats.py::approved_deletes": 25,
   "plugins/chatgpt-image/scripts/delete_chats.py::build_plan": 18,
@@ -40,7 +37,6 @@
   "scripts/check.py::main": 15
  },
  "nesting": {
-  "plugins/chatgpt-image/scripts/chat_delete.py::delete_chat": 5,
   "plugins/chatgpt-image/scripts/chat_pool.py::probe_session": 5,
   "plugins/chatgpt-image/scripts/delete_chats.py::approved_deletes": 5,
   "plugins/chatgpt-image/scripts/probe_first_prompts.py::main": 5,
