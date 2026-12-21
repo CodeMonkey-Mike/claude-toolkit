@@ -2,7 +2,7 @@
  "_about": "Written by claude-toolkit's code-limits plugin, never by hand: what was over a limit when the check started, at that size. It may only shrink.",
  "file_lines": {
   "plugins/chatgpt-image/scripts/gen_images.py": 987,
-  "plugins/file-placement/scripts/check_file_placement.py": 743
+  "plugins/file-placement/scripts/check_file_placement.py": 635
  },
  "function_lines": {
   "plugins/chatgpt-image/scripts/chat_delete.py::delete_chat": 95,
@@ -27,16 +27,10 @@
   "plugins/chatgpt-image/scripts/list_chats_api.py::main": 13,
   "plugins/chatgpt-image/scripts/reconcile_chats.py::run_reconcile": 58,
   "plugins/chatgpt-image/scripts/test_chat_lifecycle.py::main": 44,
-  "plugins/file-placement/scripts/check_file_placement.py::Ctx.loose": 16,
   "plugins/file-placement/scripts/check_file_placement.py::Known._known": 14,
   "plugins/file-placement/scripts/check_file_placement.py::dead_pointers": 20,
   "plugins/file-placement/scripts/check_file_placement.py::head_texts": 13,
-  "plugins/file-placement/scripts/check_file_placement.py::load_rules": 25,
-  "plugins/file-placement/scripts/check_file_placement.py::main": 28,
-  "plugins/file-placement/scripts/check_file_placement.py::path_reason": 30,
   "plugins/file-placement/scripts/check_file_placement.py::rule_orphan_script": 23,
-  "plugins/file-placement/scripts/check_file_placement.py::rule_temp_folder": 17,
-  "plugins/file-placement/scripts/check_file_placement.py::scan_old": 30,
   "plugins/file-placement/scripts/check_file_placement.py::staged_orphans": 29,
   "plugins/higgsfield/skills/higgsfield-voice/_batch_generate.py::main": 20,
   "plugins/higgsfield/skills/higgsfield-voice/_cdp.py::wait_for_new_mp3": 14,
@@ -52,7 +46,6 @@
   "plugins/chatgpt-image/scripts/delete_chats.py::approved_deletes": 5,
   "plugins/chatgpt-image/scripts/gen_images.py::Generator.run": 6,
   "plugins/chatgpt-image/scripts/probe_first_prompts.py::main": 5,
-  "plugins/file-placement/scripts/check_file_placement.py::scan_old": 5,
   "plugins/higgsfield/skills/higgsfield-voice/_cdp.py::wait_for_new_mp3": 5
  }
 }
