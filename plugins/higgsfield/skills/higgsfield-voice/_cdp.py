@@ -153,29 +153,40 @@ def wait_for_new_mp3(page: Page, seen: Collection[str], before: Container[str], 
     rows_before = page.evaluate(COUNT_ROWS_JS)
     for i in range(seconds):
         page.wait_for_timeout(1000)
-        url = _first_new(seen, before)
+        url = (_first_new(seen, before) or _new_dom_mp3(page, dom_before)
+               or _new_card_mp3(page, seen, before, rows_before))
         if url:
             return url
-        if dom_before is not None:
-            for u in page.evaluate(DOM_AUDIO_JS):
-                if u not in dom_before and ".mp3" in u.lower():
-                    return u
-        if page.evaluate(COUNT_ROWS_JS) > rows_before:
-            page.wait_for_timeout(1500)
-            top = page.evaluate(TOP_PLAY_JS)
-            if top:
-                page.mouse.click(top["x"], top["y"])
-                for _ in range(24):
-                    if url:
-                        break
-                    page.wait_for_timeout(250)
-                    url = _first_new(seen, before)
-                page.mouse.click(top["x"], top["y"])  # pause
-                if url:
-                    return url
         if log_every and i % log_every == 0:
             print(f"  waiting... {i}s")
     return None
+
+
+def _new_dom_mp3(page: Page, dom_before: Container[str] | None) -> str | None:
+    """Way (2): with `dom_before` given, the first <audio>/<source> mp3 src in the page that isn't in it."""
+    if dom_before is None:
+        return None
+    return next((u for u in page.evaluate(DOM_AUDIO_JS) if u not in dom_before and ".mp3" in u.lower()), None)
+
+
+def _new_card_mp3(page: Page, seen: Collection[str], before: Container[str], rows_before: int) -> str | None:
+    """Way (3): when the History has more rows than `rows_before`, click the top row's Play, poll `seen` for the new
+    mp3 it loads (24 times, 250 ms apart), and click again to pause. None when no row is new, or nothing loaded."""
+    if page.evaluate(COUNT_ROWS_JS) <= rows_before:
+        return None
+    page.wait_for_timeout(1500)
+    top = page.evaluate(TOP_PLAY_JS)
+    if not top:
+        return None
+    page.mouse.click(top["x"], top["y"])
+    url = None
+    for _ in range(24):
+        page.wait_for_timeout(250)
+        url = _first_new(seen, before)
+        if url:
+            break
+    page.mouse.click(top["x"], top["y"])  # pause
+    return url
 
 
 def run(main: Callable[[], object]) -> None:

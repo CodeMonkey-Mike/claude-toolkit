@@ -55,26 +55,48 @@ from __future__ import annotations
 import argparse
 import io
 import json
-import random
-import re
+import random as random  # still importable from here; gen_send draws the typing waits now
 import sys
 import tempfile
 import time
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 if TYPE_CHECKING:  # types only: nothing here runs, so importing this module stays as it was
-    from datetime import datetime
-    from typing import Any, Literal, TypedDict, TypeGuard
-    from playwright.sync_api import BrowserContext, Page, Playwright
+    from typing import Any, Literal, TypedDict
+    from playwright.sync_api import Page
     Item = dict[str, Any]  # one image to make: an item of a --list file is parsed JSON (gen_batch adds "_out")
     GenResult = bool | Literal["skip", "limited"]  # what gen_one returns ("limited" = ChatGPT's image cap)
     GenSummary = TypedDict("GenSummary", {"ok": int, "skip": int, "fail": int})  # what run() returns
-    ConvImage = TypedDict("ConvImage", {"id": str, "size": int, "w": int | None, "h": int | None, "t": float})  # _CONV_IMAGES_JS
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import chat_pool as pool  # noqa: E402
 import chat_delete  # noqa: E402
 import project_folders  # noqa: E402
+# The helpers that sat here live in modules beside this file (roadmap D3, order T16): the image-cap
+# reply, the page and its composer, and the backend-API reads. Callers import them from gen_images,
+# so every name is imported back ("x as x" marks a re-export), the JS strings under their old names.
+from gen_image_cap import (  # noqa: E402
+    IMAGE_LIMIT_RE as IMAGE_LIMIT_RE, LIMIT_AFTER_RE as LIMIT_AFTER_RE, LIMIT_IN_RE as LIMIT_IN_RE,
+    LIMIT_DEFAULT_WAIT_S as LIMIT_DEFAULT_WAIT_S, LIMIT_MARGIN_S as LIMIT_MARGIN_S,
+    LIMIT_MAX_TOTAL_S as LIMIT_MAX_TOTAL_S, image_limit_wait_s as image_limit_wait_s)
+from gen_page import (  # noqa: E402
+    COMPOSER_SEL as COMPOSER_SEL, FILE_ID_RE as FILE_ID_RE, GET_GEN_IMGS_JS as GET_GEN_IMGS_JS,
+    composer_loaded as composer_loaded, dismiss_dialog as dismiss_dialog, file_id as file_id,
+    get_gen_imgs as get_gen_imgs, goto_chat as goto_chat, ref_list as ref_list, upload_ref as upload_ref)
+from gen_conv_api import (  # noqa: E402
+    CONV_IMAGES_JS as CONV_IMAGES_JS, FILE_URL_JS as FILE_URL_JS, NEWEST_CONV_JS as NEWEST_CONV_JS,
+    api_fresh_ids as api_fresh_ids, api_new_image_url as api_new_image_url, conv_id_of as conv_id_of,
+    is_real_conv as is_real_conv, resolve_conv_url as resolve_conv_url)
+_GET_GEN_IMGS_JS, _NEWEST_CONV_JS, _CONV_IMAGES_JS, _FILE_URL_JS = (
+    GET_GEN_IMGS_JS, NEWEST_CONV_JS, CONV_IMAGES_JS, FILE_URL_JS)
+# So do Generator's steps: the prompt sent (gen_send), the render found (gen_capture) and kept (gen_keep), fake
+# mode's run (gen_fake); and the profile launch (gen_profile, moved unchanged and imported back as above).
+from gen_send import attach_refs, published_conv_url, send_prompt, type_prompt  # noqa: E402
+from gen_capture import Capture, cap_reply, rebaseline  # noqa: E402
+from gen_fake import run_fake  # noqa: E402
+from gen_profile import (PROFILE_POLL_S as PROFILE_POLL_S, PROFILE_WAIT_S as PROFILE_WAIT_S,  # noqa: E402
+                         launch_profile_waiting as launch_profile_waiting, profile_busy as profile_busy)
+_profile_busy = profile_busy
 
 if isinstance(sys.stdout, io.TextIOWrapper) and isinstance(sys.stderr, io.TextIOWrapper):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -86,75 +108,16 @@ PROFILE_DIR = pool.PROFILE_DIR           # one profile, defined once in chat_poo
 # claude-toolkit repo): "images_base" and "reference_dirs" in its .claude/chatgpt-image.json,
 # see project_folders.py. social-media's: schedule-tweets/images and its reference/ folder.
 IMAGE_URL_PATTERN = "estuary/content"
-# The 2026-09-27 ChatGPT UI (Chat/Work toggle) dropped #prompt-textarea: the composer is now a bare
-# ProseMirror div (role=textbox, aria-label "Ask ChatGPT", no id/data-id). Old selectors kept first.
-COMPOSER_SEL = ('#prompt-textarea, div[contenteditable="true"][data-id], '
-                'div.ProseMirror[contenteditable="true"][role="textbox"]')
-FILE_ID_RE = re.compile(r"id=(file_[A-Za-z0-9]+)")
 # Composer-click failure diagnostics live OUTSIDE the repo (it is public on GitHub and a
 # ChatGPT screenshot shows the account): %TEMP%\chatgpt-diag\.
 DIAG_DIR = Path(tempfile.gettempdir()) / "chatgpt-diag"
 COMPOSER_COOLDOWN_MS = 60000   # wait before the one reload + re-click (429 windows are short)
-
-# ChatGPT's IMAGE CAP replies (seen live 2026-11-23, batch evaa-pieverse): "You're out of image
-# creations for now. Try again in 15 minutes." and "... will be available after 10:59 AM. Do you
-# want to try ...". The capture loop used to read either as a hung render: ~8 min of reload/API
-# waits, the one retry, then IMG FAIL, so the cap ate the row's attempts (and a caller re-running
-# the list kept poking the cap). Now the reply is recognised, the run WAITS until the stated time
-# and re-sends the same item (no image was made, so a re-send cannot duplicate one).
-IMAGE_LIMIT_RE = re.compile(
-    r"out of image creations|image (?:generation|creation)s?\s+limit|"
-    r"(?:hit|reached)\s+(?:the|your)\s+(?:\w+\s+)?limit|\brate limit", re.I)
-LIMIT_AFTER_RE = re.compile(r"available\s+(?:again\s+)?after\s+(\d{1,2}):(\d{2})\s*([AaPp])?\.?\s*[Mm]?\.?", re.I)
-LIMIT_IN_RE = re.compile(
-    r"(?:try again|available(?: again)?)\s+in\s+(?:about\s+|around\s+|roughly\s+)?(\d+)\s*"
-    r"(seconds?|secs?|minutes?|mins?|hours?|hrs?)", re.I)
-LIMIT_DEFAULT_WAIT_S = 15 * 60       # a cap reply that names no time
-LIMIT_MARGIN_S = 60                  # wait a minute past the stated time
-LIMIT_MAX_TOTAL_S = 3 * 3600         # past this the row fails loudly instead of waiting on
 
 _ASSISTANT_TEXTS_JS = """
 () => Array.from(document.querySelectorAll('[data-message-author-role="assistant"]'))
   .map(m => m.innerText || '')
 """
 ASSISTANT_TEXTS_JS = _ASSISTANT_TEXTS_JS  # the public name diag_chatgpt.py reads
-
-
-def image_limit_wait_s(text: str | None, now: datetime | None = None) -> int | None:
-    """Seconds to wait when `text` is ChatGPT's image-cap reply, else None. `now` = a naive local
-    datetime (tests pass one; the clock times ChatGPT prints are the browser's local time)."""
-    import datetime as _dt
-    t = " ".join((text or "").split())
-    if not t or not (IMAGE_LIMIT_RE.search(t) or LIMIT_AFTER_RE.search(t)):
-        return None
-    now = now or _dt.datetime.now()
-    m = LIMIT_AFTER_RE.search(t)
-    if m:
-        hh, mm, ap = int(m.group(1)), int(m.group(2)), (m.group(3) or "").lower()
-        if ap == "p" and hh < 12:
-            hh += 12
-        elif ap == "a" and hh == 12:
-            hh = 0
-        if hh < 24 and mm < 60:
-            target = now.replace(hour=hh, minute=mm, second=0, microsecond=0)
-            if target < now - _dt.timedelta(minutes=5):
-                # an earlier clock time than now: no AM/PM given and it means the evening, or
-                # it is tomorrow's time. Take the next occurrence (12 h steps when no AM/PM).
-                step = _dt.timedelta(hours=12 if not ap else 24)
-                while target < now - _dt.timedelta(minutes=5):
-                    target += step
-            return max(0, int((target - now).total_seconds())) + LIMIT_MARGIN_S
-    m = LIMIT_IN_RE.search(t)
-    if m:
-        n, unit = int(m.group(1)), m.group(2).lower()
-        mult = 1 if unit.startswith("s") else 3600 if unit.startswith("h") else 60
-        return n * mult + LIMIT_MARGIN_S
-    return LIMIT_DEFAULT_WAIT_S
-
-_GET_GEN_IMGS_JS = """
-() => Array.from(document.querySelectorAll('img')).map(i => i.src)
-  .filter(s => s.includes('estuary/content') || s.includes('oaiusercontent'))
-"""
 
 
 def subdir_for(prefix: str) -> str:
@@ -165,288 +128,6 @@ def default_images_base() -> Path:
     """The calling project's post-image folder ("images_base"); stops the run when the
     project names none (pass --images-base instead)."""
     return project_folders.folder("images_base", flag="--images-base")
-
-
-def ref_list(ref: str | list[str] | tuple[str, ...] | None) -> list[str]:
-    """`ref` may be one path or a list (multi-coin lineups upload several)."""
-    if not ref:
-        return []
-    return list(ref) if isinstance(ref, (list, tuple)) else [ref]
-
-
-def file_id(src: str) -> str:
-    m = FILE_ID_RE.search(src)
-    return m.group(1) if m else src
-
-
-def get_gen_imgs(page: Page) -> list[str]:
-    return page.evaluate(_GET_GEN_IMGS_JS)
-
-
-def composer_loaded(page: Page, ms: int = 12000) -> bool:
-    try:
-        page.locator(COMPOSER_SEL).first.wait_for(timeout=ms)
-        return True
-    except Exception:
-        return False
-
-
-def upload_ref(page: Page, ref: str | list[str] | tuple[str, ...] | None) -> bool:
-    """Attach every reference before the prompt is typed. ChatGPT's first file input is NOT `multiple`
-    (2026-10-10, retire-early IMG-22: "Non-multiple file input can only accept single file" on a four-logo
-    row, and the prompt went out with no references): attach them ONE AT A TIME, re-finding the input each
-    time because the composer re-renders, unless a `multiple` input exists. True only if all attached."""
-    refs = ref_list(ref)
-    if not refs:
-        return False
-    try:
-        multi = page.locator('input[type="file"][multiple]')
-        if len(refs) > 1 and multi.count() > 0:
-            fi = multi.first
-            fi.wait_for(state="attached", timeout=8000)
-            fi.set_input_files(refs, timeout=8000)
-            page.wait_for_timeout(4000 * len(refs))
-            print(f"   attached {len(refs)} references (one multi-file input)")
-            return True
-        for i, r in enumerate(refs, 1):
-            fi = page.locator('input[type="file"]').first
-            fi.wait_for(state="attached", timeout=8000)
-            fi.set_input_files(r, timeout=8000)
-            page.wait_for_timeout(4000)
-            if len(refs) > 1:
-                print(f"   attached reference {i}/{len(refs)}: {Path(r).name}")
-        return True
-    except Exception as e:
-        print("   ref upload failed:", str(e).splitlines()[0])
-        return False
-
-
-_NEWEST_CONV_JS = r"""
-async () => {
-  const s = await fetch('/api/auth/session', { credentials: 'include' })
-    .then(x => (x.ok ? x.json() : null)).catch(() => null);
-  const tok = s && s.accessToken;
-  if (!tok) return { error: 'no access token' };
-  const H = { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' };
-  const l = await fetch('/backend-api/conversations?offset=0&limit=1&order=updated',
-    { credentials: 'include', headers: H });
-  if (!l.ok) return { error: 'conversations list HTTP ' + l.status };
-  const j = await l.json();
-  if (!j.items || !j.items.length) return { error: 'conversations list empty' };
-  const it = j.items[0];
-  const ageMin = (Date.now() - new Date(it.create_time).getTime()) / 60000;
-  if (!(ageMin >= -5 && ageMin <= 10)) return { error: 'newest conversation is ' + Math.round(ageMin) + 'm old, not this run' };
-  return { id: it.id };
-}
-"""
-
-
-_CONV_IMAGES_JS = r"""
-async (convId) => {
-  const s = await fetch('/api/auth/session', { credentials: 'include' }).then(x => x.ok ? x.json() : null).catch(() => null);
-  const tok = s && s.accessToken; if (!tok) return { error: 'no token' };
-  const H = { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' };
-  const g = await fetch('/backend-api/conversation/' + convId, { credentials: 'include', headers: H });
-  if (!g.ok) return { error: 'conversation HTTP ' + g.status };
-  const c = await g.json();
-  const msgs = Object.values(c.mapping || {}).map(n => n.message).filter(Boolean).sort((a, b) => (a.create_time || 0) - (b.create_time || 0));
-  const out = [];
-  for (const m of msgs) {
-    const role = m.author && m.author.role;
-    if (role !== 'tool' && role !== 'assistant') continue;
-    for (const part of ((m.content && m.content.parts) || [])) {
-      if (part && typeof part === 'object' && part.content_type === 'image_asset_pointer' && part.asset_pointer) {
-        const id = part.asset_pointer.split('://')[1] || part.asset_pointer;
-        out.push({ id, size: part.size_bytes || 0, w: part.width, h: part.height, t: m.create_time || 0 });
-      }
-    }
-  }
-  return { images: out };
-}
-"""
-
-_FILE_URL_JS = r"""
-async (fileId) => {
-  const s = await fetch('/api/auth/session', { credentials: 'include' }).then(x => x.ok ? x.json() : null).catch(() => null);
-  const tok = s && s.accessToken; if (!tok) return { error: 'no token' };
-  const H = { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' };
-  const d = await fetch('/backend-api/files/' + fileId + '/download', { credentials: 'include', headers: H });
-  if (!d.ok) return { error: 'download HTTP ' + d.status };
-  const j = await d.json();
-  return { url: j.download_url || j.url || null, name: j.file_name || null };
-}
-"""
-
-
-def is_real_conv(url: str | None) -> TypeGuard[str]:
-    """A /c/<id> URL of a SERVER conversation. A fresh chat first shows a client-side
-    placeholder /c/local-chatgpt:<uuid> (seen 2026-10-05, batch grapes): it contains "/c/"
-    but the backend API 400s on it and a reload of it lands on the home page, so the
-    capture loop spun on it. Treat it as unresolved."""
-    return bool(url) and "/c/" in url and "/c/local-" not in url
-
-
-def conv_id_of(conv_url: str | None) -> str | None:
-    if conv_url and "/c/" in conv_url:
-        return conv_url.split("/c/")[1].split("?")[0].strip("/")
-    return None
-
-
-def api_new_image_url(page: Page, conv_url: str | None, after_ts: float) -> str | None:
-    """The signed download URL of the newest image the conversation holds that was created
-    AFTER `after_ts` (the send), read through the backend API. None if not there yet."""
-    conv_id = conv_id_of(conv_url)
-    if not conv_id:
-        return None
-    try:
-        r = page.evaluate(_CONV_IMAGES_JS, conv_id)
-    except Exception as e:
-        print(f"   api-capture: conversation read failed ({str(e).splitlines()[0][:80]})")
-        return None
-    if not isinstance(r, dict) or r.get("error"):
-        print(f"   api-capture: {(r or {}).get('error')}")
-        return None
-    fresh: list[ConvImage] = [im for im in r.get("images", []) if (im.get("t") or 0) >= after_ts - 5]
-    if not fresh:
-        return None
-    im = sorted(fresh, key=lambda x: x.get("t") or 0)[-1]
-    try:
-        u = page.evaluate(_FILE_URL_JS, im["id"])
-    except Exception as e:
-        print(f"   api-capture: download-url failed ({str(e).splitlines()[0][:80]})")
-        return None
-    if not isinstance(u, dict) or not u.get("url"):
-        print(f"   api-capture: no download url ({(u or {}).get('error')})")
-        return None
-    print(f"   api-capture: render {im['id']} ({im.get('w')}x{im.get('h')}, {im.get('size')} bytes) "
-          "found via the backend API")
-    return u["url"]
-
-
-def api_fresh_ids(page: Page, conv_url: str | None, after_ts: float) -> set[str] | None:
-    """file_ids of the images THIS conversation created after `after_ts`, per the
-    backend API; None if it cannot be read. The reload path accepts only these: a
-    reloaded page surfaces images the baseline never saw (older renders of a long pool
-    chat, other chats' images), and a hung send that never generated anything used to
-    capture one of those strays as the result (golden-kitty-dominance, 2026-09-25: a
-    carousel slide captured another chat's tweet image, then an old carousel's slide)."""
-    conv_id = conv_id_of(conv_url)
-    if not conv_id:
-        return None
-    try:
-        r = page.evaluate(_CONV_IMAGES_JS, conv_id)
-    except Exception:
-        return None
-    if not isinstance(r, dict) or r.get("error"):
-        return None
-    return {im["id"] for im in r.get("images", []) if (im.get("t") or 0) >= after_ts - 5}
-
-
-def resolve_conv_url(page: Page, conv_url: str | None) -> str | None:
-    """The /c/<id> URL of the conversation that is generating. A reload that lands
-    anywhere else abandons the render, so never guess: current URL, else the backend
-    API's newest just-created conversation, else None (caller must NOT navigate)."""
-    if is_real_conv(conv_url):
-        return conv_url
-    if is_real_conv(page.url):
-        return page.url
-    try:
-        r = page.evaluate(_NEWEST_CONV_JS)
-    except Exception as e:
-        r = {"error": str(e).splitlines()[0]}
-    if isinstance(r, dict) and r.get("id"):
-        url = "https://chatgpt.com/c/" + r["id"]
-        print(f"   conversation id resolved via backend API: {url}")
-        return url
-    print(f"   could not resolve the conversation URL ({(r or {}).get('error')}); staying on the page instead of reloading")
-    return None
-
-
-def goto_chat(page: Page, url: str) -> None:
-    page.goto(url)
-    page.wait_for_load_state("domcontentloaded")
-    composer_loaded(page, 30000)
-    page.wait_for_timeout(3000)
-    try:
-        page.evaluate("() => window.scrollTo(0, document.body.scrollHeight)")
-    except Exception:
-        pass
-    page.wait_for_timeout(500)
-
-
-def dismiss_dialog(page: Page) -> bool:
-    """ChatGPT occasionally throws a full-screen modal ("Compare responses" A/B eval)
-    that overlays the composer and hangs the next prompt."""
-    try:
-        def is_open() -> bool:
-            return page.locator('div[role="dialog"][data-state="open"], div[role="dialog"]').count() > 0
-        if not is_open():
-            return False
-        print("   modal dialog present -> dismissing")
-        for _ in range(3):
-            page.keyboard.press("Escape")
-            page.wait_for_timeout(700)
-            if not is_open():
-                return True
-        for pat in (r"skip", r"no thanks", r"close", r"dismiss", r"done", r"prefer"):
-            b = page.locator('div[role="dialog"] button', has_text=re.compile(pat, re.IGNORECASE)).first
-            if b.count():
-                try:
-                    b.click(timeout=4000)
-                except Exception:
-                    pass
-                page.wait_for_timeout(700)
-                if not is_open():
-                    return True
-        b0 = page.locator('div[role="dialog"] button').first
-        if b0.count():
-            try:
-                b0.click(timeout=4000)
-            except Exception:
-                pass
-            page.wait_for_timeout(700)
-        if is_open():
-            try:
-                page.reload()
-                page.wait_for_load_state("domcontentloaded")
-            except Exception:
-                pass
-            page.wait_for_timeout(3000)
-        return not is_open()
-    except Exception:
-        return False
-
-
-PROFILE_WAIT_S = 1800      # max wait for another process to let go of the chatgpt profile
-PROFILE_POLL_S = 30
-
-
-def _profile_busy(exc: Exception) -> bool:
-    """Chrome hands a second launch on a profile that is already open to the running
-    browser ("Opening in existing browser session") and Playwright reports the target as
-    closed. That is contention, not a broken profile."""
-    s = str(exc)
-    return "existing browser session" in s or "has been closed" in s
-
-
-def launch_profile_waiting(p: Playwright) -> BrowserContext:
-    """chat_pool.launch_profile, but WAIT (poll 30 s, up to 30 min) while another process
-    still holds the shared chatgpt profile. 2026-11-09: a shorts builder released the
-    `chatgpt` stage lock when its images were done, while its gen run was still sweeping
-    with the profile open; Lane 3 then got the lock and crashed on launch. The lock alone
-    does not cover a holder's tail, so the launch waits. Any other error raises at once.
-    (chat_pool.launch_profile itself stays fail-loud for its other callers.)"""
-    t0 = time.monotonic()
-    while True:
-        try:
-            return pool.launch_profile(p)
-        except Exception as e:
-            waited = time.monotonic() - t0
-            if not _profile_busy(e) or waited >= PROFILE_WAIT_S:
-                raise
-            print(f"   chatgpt profile is open in another process; waiting "
-                  f"{PROFILE_POLL_S}s (waited {int(waited)}s of {PROFILE_WAIT_S}s)")
-            time.sleep(PROFILE_POLL_S)
 
 
 def sweep_once(registry: pool.RegPath = None) -> dict[str, int] | dict[str, int | str]:
@@ -633,89 +314,22 @@ class Generator:
         page.wait_for_timeout(600)
         # Upload the ref FIRST, THEN snapshot: the ref must be part of the `before`
         # baseline or it looks like a brand-new file_id and gets captured as the result.
-        if item.get("ref"):
-            if not upload_ref(page, item["ref"]):
-                # never send a prompt whose references did not attach: ChatGPT either asks for them (no image)
-                # or invents the marks. False = the caller's one retry, then the row fails loudly.
-                print(f"FAIL (reference upload) {item['slug']}: prompt NOT sent")
-                return False
-            # let the editor finish re-rendering the attachment chip before typing: a
-            # re-render mid-typing swallows the rest of the keystrokes (seen live 2026-09-10)
-            page.wait_for_timeout(5000)
+        if item.get("ref") and not attach_refs(page, item["ref"]):
+            # never send a prompt whose references did not attach: ChatGPT either asks for them (no image)
+            # or invents the marks. False = the caller's one retry, then the row fails loudly.
+            print(f"FAIL (reference upload) {item['slug']}: prompt NOT sent")
+            return False
         before = {file_id(s) for s in get_gen_imgs(page)}
         asst_before = len(self._assistant_texts())    # only replies AFTER this send can be a cap reply
-        want = " ".join(item["prompt"].split())
-        typed_ok = False
-        for attempt in range(1, 4):
-            composer = page.locator(COMPOSER_SEL).first      # re-locate: the node can be replaced
-            composer.click()
-            page.wait_for_timeout(400)
-            # ChatGPT restores an unsent DRAFT (an interrupted run leaves a half-typed
-            # prompt behind) and a click lands mid-text; clear it first, every time.
-            page.keyboard.press("Control+A")
-            page.keyboard.press("Delete")
-            page.wait_for_timeout(400)
-            composer.click()
-            page.keyboard.press("End")
-            for ch in item["prompt"]:
-                page.keyboard.type(ch)
-                page.wait_for_timeout(random.randint(45, 69))
-            page.wait_for_timeout(1000)
-            try:
-                got = " ".join(page.locator(COMPOSER_SEL).first.inner_text().split())
-            except Exception:
-                got = ""
-            if got == want:
-                typed_ok = True
-                break
-            print(f"   composer text != prompt after typing (attempt {attempt}: got {len(got)} "
-                  f"chars, want {len(want)}); clearing and retyping")
-        if not typed_ok:
+        if not type_prompt(page, item["prompt"]):
             print(f"FAIL (composer never held the full prompt) {item['slug']}")
             return False
-        page.wait_for_timeout(random.randint(6000, 9999))
-        send_time = time.time()
-        page.keyboard.press("Enter")
-        # VERIFY THE SEND (2026-09-10 probe: in a fresh chat with an attachment, Enter no
-        # longer submits; the prompt just sits in the composer). If the composer still holds
-        # the prompt after 2 s, click the send button; if it still does, fail loudly.
-        def composer_has_prompt():
-            try:
-                return len(" ".join(page.locator(COMPOSER_SEL).first.inner_text().split())) > 40
-            except Exception:
-                return False
-        page.wait_for_timeout(2000)
-        if composer_has_prompt():
-            print("   Enter did not submit; clicking the send button")
-            btn = page.locator('button[data-testid="send-button"], button[aria-label*="Send"]').first
-            try:
-                btn.click(timeout=5000)
-            except Exception as e:
-                print(f"   send button click failed: {str(e).splitlines()[0][:80]}")
-            page.wait_for_timeout(2500)
-            if composer_has_prompt():
-                print(f"FAIL (message never submitted) {item['slug']}")
-                return False
-            send_time = time.time()
-        # A fresh chat navigates chatgpt.com/ -> /c/<id> shortly AFTER the first send;
-        # capture that url so a reload targets the generating chat.
-        conv_url = page.url
-        for _ in range(45):
-            if is_real_conv(conv_url):
-                break
-            page.wait_for_timeout(1000)
-            conv_url = page.url
-        if not is_real_conv(conv_url):
-            conv_url = None
-            print("   fresh chat has not published its /c/ URL yet; will resolve via the "
-                  "backend API before any reload")
-
-        # POST-SEND RE-BASELINE: the attachment is not in the DOM as an estuary <img>
-        # until the message is POSTED, so it re-appears as "unseen" right after send.
-        # Nothing real completes in ~3s; fold everything present now into `before`.
-        page.wait_for_timeout(3000)
-        for s in get_gen_imgs(page):
-            before.add(file_id(s))
+        send_time = send_prompt(page)
+        if send_time is None:
+            print(f"FAIL (message never submitted) {item['slug']}")
+            return False
+        conv_url = published_conv_url(page)
+        rebaseline(page, before)
 
         # BIRTH REGISTRATION (2026-09-17): the conversation exists server-side from this
         # send on, so register it NOW (API-confirmed id + gated rename), not after the
@@ -728,113 +342,15 @@ class Generator:
         if self.pending_fresh:
             self._register_born_chat()
 
-        def pick_new():
-            imgs = get_gen_imgs(page)
-            news = [s for s in imgs if file_id(s) not in before]
-            est = [s for s in news if "estuary/content" in s]
-            cand = est if est else news
-            return cand[-1] if cand else None       # newest unseen generated image
+        def capped() -> bool:  # ChatGPT answered this send with its image cap: note the wait, say so
+            found = cap_reply(self._assistant_texts()[asst_before:])
+            if found is not None:
+                reply, self.limit_wait_s = found
+                print(f"   IMAGE CAP reply: \"{' '.join(reply.split())[:140]}\"")
+            return found is not None
 
-        def finish(src: str) -> bool:
-            buf = None
-            # The render's download URL is intermittently not fetchable on the first try
-            # (2026-10-05, batch grapes: 3 renders "found via the backend API" then silently
-            # dropped, each costing a re-sent duplicate generation). Retry the fetch briefly.
-            for _attempt in range(4):
-                try:
-                    r = page.request.get(src)
-                    if r.ok:
-                        buf = r.body()
-                except Exception:
-                    pass
-                if buf and len(buf) >= 5000:
-                    break
-                print(f"   fetch of the render failed (attempt {_attempt + 1}/4) - retrying")
-                page.wait_for_timeout(4000)
-            if not buf or len(buf) < 5000:
-                return False
-            # Never accept our own uploaded reference as the output: identical bytes
-            # prove a mis-capture (a model cannot reproduce an input byte-for-byte).
-            # ...and not ANY reference this pipeline ever uploads: a sibling item's exemplar
-            # was captured as a "render" on kaspa (2026-09-10, md5 == version4/slide.png).
-            ref_paths = [Path(r) for r in ref_list(item.get("ref"))]
-            for d in project_folders.folders("reference_dirs"):    # subfolders included
-                if d.is_dir():
-                    ref_paths += [f for f in d.rglob("*") if f.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp")]
-            for rp in ref_paths:
-                if not rp.exists() or rp.stat().st_size != len(buf):
-                    continue
-                if rp.read_bytes() == buf:
-                    print(f"   REJECT: captured a reference file ({rp.name}), not a render "
-                          f"({item['slug']}) - still waiting")
-                    return False
-            for sib in self.outdir.glob("*.png"):
-                sb = sib.read_bytes()
-                if len(sb) == len(buf) and sb == buf:
-                    print(f"FAIL (dup of {sib.name}) {item['slug']}")
-                    return False
-            out_path.write_bytes(buf)
-            print(f"OK {item['slug']} ({len(buf) // 1024} KB)")
-            return True
-
-        # PHASE 1: poll the LIVE DOM up to 80s (fast path).
-        t0 = time.monotonic()
-        while time.monotonic() - t0 < 80:
-            page.wait_for_timeout(5000)
-            src = pick_new()
-            if src:
-                page.wait_for_timeout(3000)
-                src = pick_new() or src
-                if finish(src):
-                    page.wait_for_timeout(2000)
-                    return True
-            # The image cap answers in text within seconds; catch it here instead of spending
-            # phase 2's reload/API waits on a render that will never come.
-            for reply in self._assistant_texts()[asst_before:]:
-                wait = image_limit_wait_s(reply)
-                if wait is not None:
-                    self.limit_wait_s = wait
-                    print(f"   IMAGE CAP reply: \"{' '.join(reply.split())[:140]}\"")
-                    return "limited"
-        # PHASE 2: hung past 80s -> RELOAD to surface the server-side-finished image.
-        print(f"   >80s no new image in live DOM (hung) -> reloading to capture {item['slug']}")
-        reload_url = resolve_conv_url(page, conv_url)
-        if is_real_conv(reload_url):
-            conv_url = reload_url
-        # PHASE 2a (2026-09-10): the render exists server-side even when the DOM never
-        # shows it. Read it through the backend API first (up to ~3 min), no reload.
-        t_api = time.monotonic()
-        while time.monotonic() - t_api < 180:
-            url = api_new_image_url(page, conv_url, send_time)
-            if url:
-                if finish(url):
-                    page.wait_for_timeout(1000)
-                    return True
-                break          # found but rejected (ref/dup): fall through to the reload path
-            page.wait_for_timeout(15000)
-        t1 = time.monotonic()
-        while time.monotonic() - t1 < 240:
-            if reload_url:
-                goto_chat(page, reload_url)
-                if "/c/" not in page.url:
-                    print(f"   reload LEFT the conversation ({page.url}); going back to {reload_url}")
-                    goto_chat(page, reload_url)
-                dismiss_dialog(page)
-            else:
-                reload_url = resolve_conv_url(page, conv_url)   # keep trying to find it
-            src = pick_new()
-            if src:
-                fresh = api_fresh_ids(page, reload_url, send_time)
-                if fresh is None or file_id(src) not in fresh:
-                    print(f"   REJECT: reloaded-page image {file_id(src)[:24]} is not a render this "
-                          f"conversation made after the send ({item['slug']}) - still waiting")
-                    src = None
-            if src and finish(src):
-                page.wait_for_timeout(2000)
-                return True
-            page.wait_for_timeout(15000)
-        print(f"FAIL (timeout) {item['slug']}")
-        return False
+        # self.outdir is read each time a render is compared with its siblings, as it always was
+        return Capture(page, item, out_path, before, lambda: self.outdir).wait_for_render(conv_url, send_time, capped)
 
     # ── registry hygiene (2026-09-17) ─────────────────────────────────────────
     def _register_born_chat(self) -> None:
@@ -893,19 +409,8 @@ class Generator:
     # ── run a list ────────────────────────────────────────────────────────────
     def run(self, items: list[Item]) -> GenSummary:
         ok = skip = fail = 0
-        results = []
-        if self.fake:
-            print(f"gen_images: {len(items)} images | purpose=\"{self.purpose}\" | "
-                  "** FAKE SANDBOX MODE — no browser, placeholder renders **")
-            for i, item in enumerate(items):
-                r = self.gen_one_fake(item)
-                ok, skip = ok + (r is True), skip + (r == "skip")
-                results.append((item, r))
-                self._emit(item, r)
-                print(f"PROGRESS {int((i + 1) * 100 / len(items))}%")
-            print(f"GEN DONE ok={ok} skip={skip} fail={fail}")
-            return {"ok": ok, "skip": skip, "fail": fail}
-
+        if self.fake:  # gen_one_fake and _emit are looked up on self for each item, as they always were
+            return run_fake(items, self.purpose, lambda item: self.gen_one_fake(item), lambda item, r: self._emit(item, r))
         from playwright.sync_api import sync_playwright
         print(f"gen_images: {len(items)} images | purpose=\"{self.purpose}\" | "
               f"cap={pool.cap(self.reg)} | current count="
@@ -921,18 +426,8 @@ class Generator:
                         skip += 1
                         self._emit(item, "skip")
                         continue
-                    self.ensure_chat()
-                    r = self._after_limit(item, self.gen_one(item))
-                    if r is False:
-                        print("   retry once...")   # side-effect-safe for image gen
-                        r = self._after_limit(item, self.gen_one(item))
+                    r = self._make(item)
                     if r is True:
-                        if self.pending_fresh:
-                            reg = pool.confirm_and_register(self.page, self.purpose, self.batch, self.reg)
-                            if reg:
-                                self.navigated_url = reg["url"]
-                                self.pending_fresh = False
-                        pool.record_image(self.purpose, self.reg)
                         ok += 1
                     elif r == "skip":
                         skip += 1
@@ -949,6 +444,23 @@ class Generator:
                 browser.close()
         print(f"GEN DONE ok={ok} skip={skip} fail={fail}")
         return {"ok": ok, "skip": skip, "fail": fail}
+
+    def _make(self, item: Item) -> GenResult:
+        """One item's turn in run(): its chat, its image (a cap waited out), one retry; on success the chat's
+        registration if it is still pending, and its count. run() keeps the tally."""
+        self.ensure_chat()
+        r = self._after_limit(item, self.gen_one(item))
+        if r is False:
+            print("   retry once...")   # side-effect-safe for image gen
+            r = self._after_limit(item, self.gen_one(item))
+        if r is True:
+            if self.pending_fresh:
+                reg = pool.confirm_and_register(cast("Page", self.page), self.purpose, self.batch, self.reg)
+                if reg:
+                    self.navigated_url = reg["url"]
+                    self.pending_fresh = False
+            pool.record_image(self.purpose, self.reg)
+        return r
 
     def _emit(self, item: Item, r: GenResult) -> None:
         out = self.out_path(item)
