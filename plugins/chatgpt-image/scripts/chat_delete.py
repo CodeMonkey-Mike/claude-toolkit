@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING
 import chat_pool as pool
 
 if TYPE_CHECKING:  # types only: nothing here runs, so importing this module stays as it was
+    from collections.abc import Iterator
     from typing import NotRequired, TypedDict
 
     from playwright.sync_api import Page
@@ -36,6 +37,7 @@ if TYPE_CHECKING:  # types only: nothing here runs, so importing this module sta
     DeleteResult = TypedDict("DeleteResult", {"ok": bool, "how": NotRequired[str], "note": NotRequired[str],
                                               "gated": NotRequired[bool]})
     HealResult = TypedDict("HealResult", {"healed": int, "failed": int, "deferred": NotRequired[bool]})
+    RenameResult = TypedDict("RenameResult", {"ok": bool, "note": NotRequired[str]})  # what _RENAME_JS returns
 
 CHAT_ID_RE = re.compile(r"/c/([a-z0-9-]+)", re.IGNORECASE)
 
@@ -135,6 +137,22 @@ def delete_chat(page: Page, url: str) -> DeleteResult:
         pre = _api_get_chat(page, chat_id)
     except Exception as e:
         return {"ok": False, "note": "pre-check failed: " + str(e).splitlines()[0]}
+    verdict = _gate_verdict(pre)
+    if verdict:
+        return verdict
+
+    not_open = _open_chat(page, url)
+    if not_open:
+        return not_open
+    by_ui = _delete_in_ui(page, chat_id)
+    if by_ui:
+        return by_ui
+    return _delete_by_api(page, chat_id)
+
+
+def _gate_verdict(pre: ChatStatus) -> DeleteResult | None:
+    """What the pre-check's answer decides: the result to stop with (already gone, an HTTP error, or the title gate's
+    refusal, rule 1), or None: the chat may be deleted."""
     if pre.get("status") == 404:
         return {"ok": True, "how": "already-gone"}
     if pre.get("status") != 200:
@@ -144,50 +162,78 @@ def delete_chat(page: Page, url: str) -> DeleteResult:
         return {"ok": False, "gated": True,
                 "note": f"TITLE GATE: live title {(pre.get('title') or '')!r} does not "
                         "start with b-roll/social - refusing to delete"}
+    return None
 
+
+def _open_chat(page: Page, url: str) -> DeleteResult | None:
+    """Open the chat at its url as given, then give the page 3 s. None once it is open; the result to stop with if the
+    goto failed."""
     try:
         page.goto(url, wait_until="domcontentloaded", timeout=30000)
     except Exception as e:
         return {"ok": False, "note": "goto failed: " + str(e).splitlines()[0]}
     page.wait_for_timeout(3000)
+    return None
 
-    # UI path: conversation options menu -> Delete -> confirm dialog.
+
+def _delete_in_ui(page: Page, chat_id: str) -> DeleteResult | None:
+    """UI path: conversation options menu -> Delete -> confirm dialog. The result once a GET proves the chat gone;
+    else None, after two Escape presses if the menu was opened."""
     opened = _try_click(page, [
         '[data-testid="conversation-options-button"]',
         'button[aria-label="Open conversation options"]',
         'button[aria-label*="conversation options" i]',
     ])
-    if opened:
-        d = _try_click(page, [
-            '[data-testid="delete-chat-menu-item"]',
-            '[role="menuitem"]:has-text("Delete")',
-            'div[role="menu"] :text-is("Delete")',
-        ])
-        if d:
-            confirmed = _try_click(page, [
-                '[data-testid="delete-conversation-confirm-button"]',
-                'div[role="dialog"] button:has-text("Delete")',
-            ], timeout=5000)
-            if confirmed:
-                try:
-                    page.wait_for_url(lambda u: chat_id not in str(u), timeout=15000)
-                    # Redirect alone is NOT proof (rule 2) — verify it is really gone.
-                    try:
-                        post = _api_get_chat(page, chat_id)
-                    except Exception:
-                        post = None
-                    if post and post.get("status") == 404:
-                        return {"ok": True, "how": "ui"}
-                    # Still alive after the UI claimed success — fall to the API path.
-                except Exception:
-                    pass  # no redirect — fall through to the API path
-        for _ in range(2):
-            try:
-                page.keyboard.press("Escape")
-            except Exception:
-                pass
+    if not opened:
+        return None
+    d = _try_click(page, [
+        '[data-testid="delete-chat-menu-item"]',
+        '[role="menuitem"]:has-text("Delete")',
+        'div[role="menu"] :text-is("Delete")',
+    ])
+    if d:
+        confirmed = _try_click(page, [
+            '[data-testid="delete-conversation-confirm-button"]',
+            'div[role="dialog"] button:has-text("Delete")',
+        ], timeout=5000)
+        if confirmed:
+            gone = _verify_ui_delete(page, chat_id)
+            if gone:
+                return gone
+    _close_menu(page)
+    return None
 
-    # API fallback: the same PATCH the ChatGPT UI issues on delete.
+
+def _verify_ui_delete(page: Page, chat_id: str) -> DeleteResult | None:
+    """After the confirm click: wait for the page to leave the chat, then GET it. The result if the GET says 404; None
+    if there was no redirect, the chat is still alive, or anything raised."""
+    try:
+        page.wait_for_url(lambda u: chat_id not in str(u), timeout=15000)
+        # Redirect alone is NOT proof (rule 2) — verify it is really gone.
+        try:
+            post = _api_get_chat(page, chat_id)
+        except Exception:
+            post = None
+        if post and post.get("status") == 404:
+            return {"ok": True, "how": "ui"}
+        # Still alive after the UI claimed success — fall to the API path.
+    except Exception:
+        pass  # no redirect — fall through to the API path
+    return None
+
+
+def _close_menu(page: Page) -> None:
+    """Escape twice, each press on its own, to close what the UI path left open."""
+    for _ in range(2):
+        try:
+            page.keyboard.press("Escape")
+        except Exception:
+            pass
+
+
+def _delete_by_api(page: Page, chat_id: str) -> DeleteResult:
+    """API fallback: the same PATCH the ChatGPT UI issues on delete, asked again after each wait while it answers 429.
+    A 404 was already deleted; a 200 is a delete once a GET proves it."""
     try:
         res = page.evaluate(_HIDE_JS, chat_id)
     except Exception as e:
@@ -205,15 +251,25 @@ def delete_chat(page: Page, url: str) -> DeleteResult:
     if res and res.get("status") == 404:
         return {"ok": True, "how": "api", "note": "was already deleted"}
     if res and res.get("status") == 200:
-        try:
-            post = _api_get_chat(page, chat_id)
-        except Exception:
-            post = None
-        if post and post.get("status") == 404:
-            return {"ok": True, "how": "api"}
-        return {"ok": False,
-                "note": "api PATCH returned 200 but the chat is still alive "
-                        f"(post-check {post and post.get('status')})"}
+        return _verify_api_delete(page, chat_id)
+    return _patch_failed(res)
+
+
+def _verify_api_delete(page: Page, chat_id: str) -> DeleteResult:
+    """After a 200 on the PATCH: only a GET that says 404 makes it a delete (rule 2)."""
+    try:
+        post = _api_get_chat(page, chat_id)
+    except Exception:
+        post = None
+    if post and post.get("status") == 404:
+        return {"ok": True, "how": "api"}
+    return {"ok": False,
+            "note": "api PATCH returned 200 but the chat is still alive "
+                    f"(post-check {post and post.get('status')})"}
+
+
+def _patch_failed(res: ChatStatus | None) -> DeleteResult:
+    """The result when the PATCH's last answer was neither a 200 nor a 404."""
     note = f" {res.get('note')}" if res and res.get("note") else ""
     return {"ok": False,
             "note": f"delete failed (ui selectors missed; api status "
@@ -239,6 +295,32 @@ def heal_titles(page: Page, reg_path: pool.RegPath = None) -> HealResult:
         (reg.get("title_gate_skipped") or [], True, "gate-skipped"),
     ]
     healed = failed = 0
+    for c, m, requeue, tag in _with_provenance(groups):
+        try:
+            live = _api_get_chat(page, m.group(1), waits=())
+        except Exception:
+            continue
+        if live and live.get("status") == 429:
+            print("  [heal] backend API 429: healing deferred to the next sweep "
+                  f"(healed {healed} so far)")
+            return {"healed": healed, "failed": failed, "deferred": True}
+        if not _title_drifted(live):
+            continue
+        r = _rename_back(page, m, c)
+        if r and r.get("ok"):
+            healed += 1
+            _report_healed(c, live, tag, requeue, reg_path)
+        else:
+            failed += 1
+            _report_failed(c, r, tag)
+    return {"healed": healed, "failed": failed}
+
+
+def _with_provenance(groups: list[tuple[list[pool.Entry], bool, str]]
+                     ) -> Iterator[tuple[pool.Entry, re.Match[str], bool, str]]:
+    """The entries heal_titles may touch, in turn, each with the match of its /c/ id, whether a heal requeues it, and
+    its group's tag. Provenance is a recorded title that passes the gate; an entry without one, or without a /c/ url,
+    is never touched."""
     for lst, requeue, tag in groups:
         for c in lst:
             if not c.get("title") or not pool.TITLE_GATE_RE.match(c["title"]):
@@ -246,33 +328,36 @@ def heal_titles(page: Page, reg_path: pool.RegPath = None) -> HealResult:
             m = CHAT_ID_RE.search(str(c.get("url") or ""))
             if not m:
                 continue
-            try:
-                live = _api_get_chat(page, m.group(1), waits=())
-            except Exception:
-                continue
-            if live and live.get("status") == 429:
-                print("  [heal] backend API 429: healing deferred to the next sweep "
-                      f"(healed {healed} so far)")
-                return {"healed": healed, "failed": failed, "deferred": True}
-            if not live or live.get("status") != 200:
-                continue  # gone or unreachable — the sweep handles it
-            if pool.TITLE_GATE_RE.match(live.get("title") or ""):
-                continue  # compliant, nothing to heal
-            try:
-                r = page.evaluate(_RENAME_JS, {"cid": m.group(1), "title": c["title"]})
-            except Exception as e:
-                r = {"ok": False, "note": str(e).splitlines()[0]}
-            if r and r.get("ok"):
-                healed += 1
-                print(f"  [heal] {tag} {c.get('purpose', '?')}: live title "
-                      f"{(live.get('title') or '')!r} -> {c['title']!r}")
-                if requeue and pool.requeue_gate_skipped(c["url"], reg_path):
-                    print("         requeued for deletion (was title_gate_skipped)")
-            else:
-                failed += 1
-                print(f"  [heal] FAILED {tag} {c.get('purpose', '?')}: {c.get('url')} "
-                      f"- {r and r.get('note')}")
-    return {"healed": healed, "failed": failed}
+            yield c, m, requeue, tag
+
+
+def _title_drifted(live: ChatStatus) -> bool:
+    """The live GET found the chat (200) with a title the gate no longer matches: the one case to heal."""
+    if not live or live.get("status") != 200:
+        return False  # gone or unreachable — the sweep handles it
+    return not pool.TITLE_GATE_RE.match(live.get("title") or "")  # matched: compliant, nothing to heal
+
+
+def _rename_back(page: Page, m: re.Match[str], c: pool.Entry) -> RenameResult:
+    """Put the entry's recorded title back on the live chat (_RENAME_JS reads it back). An error is a failed rename,
+    its first line the note."""
+    try:
+        return page.evaluate(_RENAME_JS, {"cid": m.group(1), "title": c["title"]})
+    except Exception as e:
+        return {"ok": False, "note": str(e).splitlines()[0]}
+
+
+def _report_healed(c: pool.Entry, live: ChatStatus, tag: str, requeue: bool, reg_path: pool.RegPath) -> None:
+    """Say the entry was healed; a gate-skipped one is requeued for deletion, and that is said too."""
+    print(f"  [heal] {tag} {c.get('purpose', '?')}: live title "
+          f"{(live.get('title') or '')!r} -> {c['title']!r}")
+    if requeue and pool.requeue_gate_skipped(c["url"], reg_path):
+        print("         requeued for deletion (was title_gate_skipped)")
+
+
+def _report_failed(c: pool.Entry, r: RenameResult, tag: str) -> None:
+    print(f"  [heal] FAILED {tag} {c.get('purpose', '?')}: {c.get('url')} "
+          f"- {r and r.get('note')}")
 
 
 def sweep_retired(page: Page, reg_path: pool.RegPath = None) -> dict[str, int]:
