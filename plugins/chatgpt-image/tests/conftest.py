@@ -394,3 +394,90 @@ def world(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> World:
 @pytest.fixture
 def steps() -> type[Steps]:
     return Steps
+
+
+# chat_delete's own fake (order T16, ticket T8a). The names of its three scripts, and the chat_pool calls it logs.
+CHAT_SCRIPTS = {getattr(chat_delete, "_GET_CHAT_JS"): "get", chat_delete.HIDE_JS: "hide",
+                chat_delete.RENAME_JS: "rename"}
+POOL_PASSED = ("status", "requeue_gate_skipped", "get_retired", "remove_retired", "record_gate_skip")
+
+
+class ChatPage:
+    """The page chat_delete drives, and what it prints: each call is one event in `events`, such as ("evaluate",
+    "get", id), ("goto", url, kwargs), ("wait", ms), ("locator", selector), ("press", key) or ("print", line). A
+    call's answer is the next of `answers[(action, what)]` (as `take` gives it; unscripted: None). A call into
+    chat_pool is logged as ("pool", name, *args) and goes on to the real one. wait_for_url asks the function it is
+    given about each of `landings` in turn, logs what it said, and times out if it never said yes."""
+
+    def __init__(self) -> None:
+        self.events: list[Event] = []
+        self.answers: dict[tuple[object, object], list[object]] = {}
+        self.landings: list[object] = [HOME]
+        self.keyboard = self
+
+    def act(self, action: str, what: object, *more: object) -> object:
+        self.events.append((action, what, *more))
+        answers = self.answers.get((action, what))
+        return take(answers) if answers else None
+
+    def evaluate(self, script: str, arg: object) -> object:
+        return self.act("evaluate", CHAT_SCRIPTS.get(script, script), arg)
+
+    def goto(self, url: object, **kwargs: object) -> None:
+        self.act("goto", url, kwargs)
+
+    def wait_for_timeout(self, ms: int) -> None:
+        self.act("wait", ms)
+
+    def locator(self, selector: str) -> ChatLocator:
+        self.act("locator", selector)
+        return ChatLocator(self, selector)
+
+    def press(self, key: str) -> None:
+        self.act("press", key)
+
+    def wait_for_url(self, url: Callable[[object], bool], **kwargs: object) -> None:
+        said: list[bool] = []
+        for landing in self.landings:
+            said.append(url(landing))
+            if said[-1]:
+                break
+        self.act("wait_for_url", tuple(said), kwargs)
+        if not any(said):
+            raise TimeoutError(f"Timeout {kwargs.get('timeout')}ms exceeded.")
+
+    def print(self, *values: object, **kwargs: object) -> None:
+        self.events.append(("print", " ".join(map(str, values)), *([kwargs] if kwargs else [])))
+
+    def passing(self, name: str, real: Callable[..., object]) -> Callable[..., object]:
+        def call(*args: object) -> object:
+            self.events.append(("pool", name, *args))
+            return real(*args)
+        return call
+
+
+class ChatLocator:
+    def __init__(self, page: ChatPage, selector: str) -> None:
+        self.page, self.selector = page, selector
+
+    @property
+    def first(self) -> ChatLocator:
+        self.page.act("first", self.selector)
+        return self
+
+    def wait_for(self, **kwargs: object) -> None:
+        self.page.act("wait_for", self.selector, kwargs)
+
+    def click(self, **kwargs: object) -> None:
+        self.page.act("click", self.selector, kwargs)
+
+
+@pytest.fixture
+def chat(monkeypatch: pytest.MonkeyPatch) -> ChatPage:
+    """chat_delete's page, with print and chat_pool's registry calls logged in its events, and a fixed clock."""
+    made = ChatPage()
+    monkeypatch.setattr(builtins, "print", made.print)
+    monkeypatch.setattr(chat_pool, "now_iso_z", lambda: "<now>")
+    for name in POOL_PASSED:
+        monkeypatch.setattr(chat_pool, name, made.passing(name, getattr(chat_pool, name)))
+    return made
