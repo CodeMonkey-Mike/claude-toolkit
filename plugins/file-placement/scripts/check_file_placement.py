@@ -82,40 +82,20 @@ import sys
 import time
 from collections import defaultdict
 from pathlib import Path
-from typing import Iterable, Iterator, NamedTuple, TypedDict, cast
+from typing import Iterable, cast
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # finds its modules beside it, under python -I too
+from placement_args import parse_args  # noqa: E402
+from placement_constants import (BINARY_EXT, CODE_EXT, GIT_REPO_ENV, MODES, NEW_RULES, OLD_RULES,  # noqa: E402
+                                 PATH_BUG, PRUNE, RULES, RULES_FILE, SKIP_DIRS, TOKEN, UNSTAGED, URL, WIN_ABS)
+from placement_findings import FIX, Finding  # noqa: E402
+from placement_globs import matches  # noqa: E402
+from placement_mentions import mentioned, script_mentions  # noqa: E402
+from placement_report import report_only  # noqa: E402
+from placement_shape import NEEDS, SHAPE, Rules, RulesError  # noqa: E402
+from placement_skills import depth_of, in_skill_violation, skill_roots  # noqa: E402
+from placement_tree_rules import rule_area_top, rule_library, rule_log_place  # noqa: E402
 
-def default_root() -> Path:
-    """The repo the current folder is in (git's top level), else the current folder."""
-    try:
-        r = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True, encoding="utf-8")
-        if r.returncode == 0 and r.stdout.strip():
-            return Path(r.stdout.strip()).resolve()
-    except OSError:
-        pass
-    return Path.cwd().resolve()
-
-RULES_FILE = ".claude/file-placement.json"
-
-OLD_RULES = ("root", "moved-out", "path-bug", "skills")
-NEW_RULES = ("area-top", "log-place", "temp-folder", "library", "orphan-script", "dead-pointer")
-RULES = OLD_RULES + NEW_RULES
-MODES = ("enforce", "report", "off")
-# what git sets to point every git command at one repo (a commit hook sets the first and the third)
-GIT_REPO_ENV = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
-                "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR", "GIT_NAMESPACE", "GIT_PREFIX")
-
-PATH_BUG = re.compile(r"^Users.*AppData", re.I)
-PRUNE = {".git", "node_modules", "__pycache__", "media", "out", "cache"}  # what the root / path-bug / skills walks skip
-SKIP_DIRS = {".git", "node_modules", "__pycache__"}
-BINARY_EXT = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".ico", ".svgz", ".mp4", ".mov", ".webm", ".mkv",
-              ".m4v", ".mp3", ".wav", ".flac", ".m4a", ".aac", ".aif", ".aiff", ".pdf", ".zip", ".gz", ".7z", ".rar",
-              ".sqlite", ".db", ".ttf", ".otf", ".woff", ".woff2", ".psd", ".ai", ".aep", ".prproj", ".exe", ".dll",
-              ".pyc", ".npy", ".pkl", ".parquet", ".bin", ".onnx", ".pt"}
-TOKEN = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_-]*")
-URL = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://\S+")
-WIN_ABS = re.compile(r"^[A-Za-z]:/")
-CODE_EXT = {".py", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".html", ".htm", ".css", ".sh", ".ps1", ".bat", ".cmd"}
 
 footer = (  # under the first four rules' findings; a repo replaces it with its rules file's "fix_footer"
     "Move each into the folder it belongs to. A 'Users...AppData...' folder is a Windows path that lost its\n"
@@ -124,141 +104,8 @@ footer = (  # under the first four rules' findings; a repo replaces it with its 
     ".claude/file-placement.json."
 )
 
-FIX = {  # what to do about each rule's findings: every message names the fix. A repo replaces any of them with its
-    # rules file's "fix" section (social-media keeps its own wording there).
-    "root": "Only what root_allowed lists sits in the repo root: move it into the folder it belongs to.",
-    "moved-out": "Move it to the repo the folder moved to, and fix the script or doc that wrote it here.",
-    "path-bug": "A Windows path that lost its backslashes: fix the command that made it (quote the path), then "
-                "delete the copy.",
-    "skills": "A skills/ folder holds code and docs only: move it into the folder of the work it belongs to, or into "
-              "the area's temp folder if it's throwaway.",
-    "area-top": "The top of an area holds docs (*.md) and the config files its entry in .claude/file-placement.json "
-                "lists. Code goes in the area's scripts/ folder (or the folder it belongs to); a one-off for one "
-                "project goes in that project's folder, or is deleted.",
-    "log-place": "A log goes with the run it describes: its project's folder, a folder logs.allowed lists, or the "
-                 "area's temp folder (git ignores it). An old log nobody needs is deleted. A log git tracks: "
-                 "git rm --cached <path>.",
-    "temp-folder": "Throwaway output goes in the area's one temp folder (temp.folder, or temp.per_area for that area, "
-                   "in .claude/file-placement.json), which git ignores. A temp file that lives only while one command "
-                   "runs may use the system's temp folder.",
-    "library": "The shared library holds library content only. Working output (QA images, tests, A/B checks, "
-               "rejects) goes in the project's own folder and is deleted when the work is done. A folder that IS a "
-               "kind of library content: list it under library.own_folders in .claude/file-placement.json.",
-    "orphan-script": "No import, call, doc, agent or config names it. Delete it (git history keeps it). If it is a "
-                     "tool still in use, name it in the doc of the step it belongs to; if it is run from outside this "
-                     "repo, list it under scripts.entry_points in .claude/file-placement.json.",
-    "dead-pointer": "Fix the path to where the script is now, or remove the line if the script is gone on purpose.",
-}
-
-
-class Finding(NamedTuple):
-    path: str
-    why: str
-    mtime: float
-    rule: str
-
-
-class RulesError(Exception):
-    """The rules file is missing or broken: the check can't run, and says so instead of passing."""
-
-# ── globs ────────────────────────────────────────────────────────────────────────────────────────────────────────────
-
-_GLOBS: dict[str, re.Pattern[str]] = {}
-
-def _glob_re(pat: str) -> re.Pattern[str]:
-    """A path glob as a regex: ** spans folders (a trailing /** also matches the folder itself), * and ? stay inside
-    one folder, [...] as in fnmatch. Case-insensitive, like Windows."""
-    rx = _GLOBS.get(pat)
-    if rx is None:
-        out, i = [], 0
-        while i < len(pat):
-            if pat.startswith("**/", i):
-                out.append("(?:.*/)?")
-                i += 3
-            elif pat.startswith("/**", i) and i + 3 == len(pat):
-                out.append("(?:/.*)?")
-                i += 3
-            elif pat.startswith("**", i):
-                out.append(".*")
-                i += 2
-            elif pat[i] == "*":
-                out.append("[^/]*")
-                i += 1
-            elif pat[i] == "?":
-                out.append("[^/]")
-                i += 1
-            elif pat[i] == "[" and "]" in pat[i + 2:]:
-                j = pat.index("]", i + 2)
-                body = pat[i + 1:j]
-                out.append("[" + ("^" + body[1:] if body.startswith("!") else body) + "]")
-                i = j + 1
-            else:
-                out.append(re.escape(pat[i]))
-                i += 1
-        rx = _GLOBS[pat] = re.compile("".join(out) + r"\Z", re.I)
-    return rx
-
-_LISTS: dict[tuple[str, ...], tuple[re.Pattern[str] | None, re.Pattern[str] | None]] = {}
-
-def matches(path: str, globs: list[str]) -> bool:
-    """True when the repo-relative posix path matches a glob in the list and no "!glob" in the same list excludes it.
-    Each list is compiled once into one pattern for its globs and one for its "!globs": the Stop hook asks ~28,000
-    times a turn (Phase E, 2026-12-10)."""
-    key = tuple(globs)
-    rx = _LISTS.get(key)
-    if rx is None:
-        def one(gs: list[str]) -> re.Pattern[str] | None:
-            return re.compile("|".join(f"(?:{_glob_re(g).pattern})" for g in gs), re.I) if gs else None
-        rx = _LISTS[key] = (one([g for g in globs if not g.startswith("!")]),
-                            one([g[1:] for g in globs if g.startswith("!")]))
-    yes, no = rx
-    if no is not None and no.match(path):
-        return False
-    return yes is not None and yes.match(path) is not None
-
 # ── the rules file ───────────────────────────────────────────────────────────────────────────────────────────────────
 
-SHAPE = {  # every key the check reads, checked on load: a typo fails here, loudly, not halfway through a scan
-    ("modes",): dict, ("root_allowed",): list, ("moved_out",): dict, ("prune_paths",): list, ("fix",): dict,
-    ("fix_footer",): str,
-    ("skills", "allow"): list, ("skills", "artifact_ext"): list, ("skills", "work_dirs"): list,
-    ("areas", "docs_and_config"): list, ("areas", "list"): dict,
-    ("video_folders", "globs"): list, ("logs", "allowed"): list,
-    ("temp", "folder"): str, ("temp", "per_area"): dict, ("temp", "names"): list, ("temp", "also_allowed"): list,
-    ("library", "folders"): list, ("library", "own_folders"): list,
-    ("scripts", "ext"): list, ("scripts", "not_orphans"): list, ("scripts", "entry_points"): list,
-    ("scripts", "history"): list, ("scripts", "no_pointer_check"): list, ("scripts", "pointer_ignore"): list,
-    ("scripts", "max_text_bytes"): int, ("scripts", "sibling_repos"): list,
-}
-
-# the rules file as load_rules returns it, SHAPE checked (functional TypedDicts: a key of areas is named "list")
-Skills = TypedDict("Skills", {"allow": list[str], "artifact_ext": list[str], "work_dirs": list[str]})
-Areas = TypedDict("Areas", {"docs_and_config": list[str], "list": dict[str, list[str]]})
-Globs = TypedDict("Globs", {"globs": list[str]})
-Logs = TypedDict("Logs", {"allowed": list[str]})
-Temp = TypedDict("Temp", {"folder": str, "per_area": dict[str, str], "names": list[str], "also_allowed": list[str]})
-Library = TypedDict("Library", {"folders": list[str], "own_folders": list[str]})
-Scripts = TypedDict("Scripts", {"ext": list[str], "not_orphans": list[str], "entry_points": list[str],
-                                "history": list[str], "no_pointer_check": list[str], "pointer_ignore": list[str],
-                                "max_text_bytes": int, "sibling_repos": list[str]})
-Rules = TypedDict("Rules", {"modes": dict[str, str], "root_allowed": list[str], "moved_out": dict[str, str],
-                            "prune_paths": list[str], "fix": dict[str, str], "fix_footer": str, "skills": Skills,
-                            "areas": Areas, "video_folders": Globs, "logs": Logs, "temp": Temp, "library": Library,
-                            "scripts": Scripts})
-
-NEEDS = {  # the settings a rule can't work without: the file must give them while the rule is on (a typo fails
-    # loudly). Every other setting may be left out and gets its default: an empty list or dict, or DEFAULTS.
-    "root": [("root_allowed",)],
-    "moved-out": [("moved_out",)],
-    "path-bug": [],
-    "skills": [("skills", "artifact_ext"), ("skills", "work_dirs")],
-    "area-top": [("areas", "docs_and_config"), ("areas", "list"), ("scripts", "ext")],
-    "log-place": [("logs", "allowed")],
-    "temp-folder": [("temp", "names")],
-    "library": [("library", "folders"), ("library", "own_folders")],
-    "orphan-script": [("scripts", "ext")],
-    "dead-pointer": [("scripts", "ext")],
-}
 DEFAULTS = {("temp", "folder"): "tmp", ("scripts", "max_text_bytes"): 2_000_000, ("fix_footer",): footer}
 
 
@@ -431,34 +278,6 @@ class Ctx:
 
 # ── the first four rules (root, moved-out, path-bug, skills): unchanged logic, their lists now in the rules file ──────
 
-def depth_of(ctx: Ctx, dirpath: str) -> int:
-    here = ctx.rel(dirpath)
-    return here.count("/") + 1 if here else 0
-
-
-def skill_roots(ctx: Ctx) -> list[Path]:
-    roots = []
-    for dirpath, dirs, _ in os.walk(ctx.root):
-        dirs[:] = [d for d in dirs if d not in PRUNE and not matches(ctx.rel(os.path.join(dirpath, d)), ctx.skip)] \
-            if depth_of(ctx, dirpath) < 3 else []
-        roots += [Path(dirpath) / d for d in dirs if d == "skills"]
-    return roots
-
-
-def in_skill_violation(ctx: Ctx, relpath: str, skill_root_rels: list[str]) -> str | None:
-    """Why this path (inside a skills/ folder) is out of place, or None."""
-    sk = ctx.cfg["skills"]
-    owner = next((s for s in skill_root_rels if relpath.startswith(s + "/")), None)
-    if owner is None or matches(relpath, sk["allow"]):
-        return None
-    parts = relpath[len(owner) + 1:].split("/")
-    if any(p in sk["work_dirs"] for p in parts[:-1]):
-        return "working folder inside a skill folder"
-    if Path(relpath).suffix.lower() in sk["artifact_ext"]:
-        return "media / log file inside a skill folder"
-    return None
-
-
 def scan_old(ctx: Ctx, rules: set[str]) -> list[Finding]:
     root, cfg, found = ctx.root, ctx.cfg, []
     if "moved-out" in rules:
@@ -503,36 +322,6 @@ def scan_old(ctx: Ctx, rules: set[str]) -> list[Finding]:
 
 # ── the five new rules ───────────────────────────────────────────────────────────────────────────────────────────────
 
-def rule_area_top(ctx: Ctx) -> list[Finding]:
-    found = []
-    docs = ctx.cfg["areas"]["docs_and_config"]
-    exts = {e.lower() for e in ctx.cfg["scripts"]["ext"]}
-    for area, extra in ctx.areas.items():
-        d = ctx.root / area
-        if not d.is_dir():
-            continue
-        for entry in d.iterdir():
-            name = entry.name
-            if not entry.is_file() or name.lower().endswith(".log") or matches(name, docs + extra):
-                continue                     # a log at the top of an area is the log-place rule's
-            why = f"code at the top of {area}/" if entry.suffix.lower() in exts \
-                else f"not docs or a listed config file, at the top of {area}/"
-            found.append(Finding(f"{area}/{name}", why, entry.stat().st_mtime, "area-top"))
-    return found
-
-
-def rule_log_place(ctx: Ctx) -> list[Finding]:
-    reasons: dict[str, list[str]] = defaultdict(list)
-    logs = ctx.loose[0]
-    for p in logs:
-        parent = p.rsplit("/", 1)[0]
-        reasons[p].append(f"a log at the top of {parent}/" if parent in ctx.areas else "a log outside a log folder")
-    for p in ctx.tracked:
-        if p.lower().endswith(".log"):
-            reasons[p].append("git tracks it")
-    return [Finding(p, "; ".join(r), ctx.mtime(p), "log-place") for p, r in reasons.items()]
-
-
 def rule_temp_folder(ctx: Ctx) -> list[Finding]:
     reasons: dict[str, list[str]] = defaultdict(list)
     temps = ctx.loose[1]
@@ -557,10 +346,6 @@ def rule_temp_folder(ctx: Ctx) -> list[Finding]:
     for folder, n in tracked_in.items():
         reasons[folder].append(f"git tracks {n} file{'' if n == 1 else 's'} in it")
     return [Finding(p, "; ".join(r), ctx.mtime(p), "temp-folder") for p, r in reasons.items()]
-
-
-def rule_library(ctx: Ctx) -> list[Finding]:
-    return [Finding(d, "a working folder in the shared library", ctx.mtime(d), "library") for d in ctx.loose[2]]
 
 
 def rule_orphan_script(ctx: Ctx) -> list[Finding]:
@@ -668,23 +453,6 @@ class Known:
         return self._by_tail(self._there, parts)
 
 
-def script_mentions(text: str, ext_hit: re.Pattern[str], whole: re.Pattern[str]) -> Iterator[tuple[int, str]]:
-    """Each literal script name in the text, as (offset, name). Found from the extension backwards (a pattern tried at
-    every character costs seconds over the repo): the run of path characters before ".py" is the name with its
-    folders, and it counts only if the whole run is one (a drive, folders, then a name of two characters at least
-    that starts with a letter, digit or _; <name>.template.sh counts). Not inside a placeholder (<batch>_x.py,
-    {name}.py, *.py), and not the start of a longer name (.pyc, gen.cmd.txt)."""
-    for m in ext_hit.finditer(text):
-        i = m.start()
-        while i > 0 and (text[i - 1].isalnum() or text[i - 1] in "_.\\/:-"):
-            i -= 1
-        if i > 0 and text[i - 1] in "<>{}*$%~@":
-            continue
-        name = text[i:m.end()]
-        if whole.match(name):
-            yield i, name
-
-
 def dead_pointers(ctx: Ctx, sources: Iterable[str] | None = None, only: set[str] | None = None) -> list[Finding]:
     """The dead-pointer rule over these files (None: every tracked text file). only: report just the names whose file
     name, lower case, is in this set (a commit that removes scripts asks about those, in every file)."""
@@ -772,12 +540,6 @@ def head_texts(ctx: Ctx, paths: list[str]) -> dict[str, str]:
     return out
 
 
-def mentioned(text: str, stems: set[str]) -> set[str]:
-    """Which of these script names (stems, lower case) the text names: as a word, or, for a dotted name, anywhere."""
-    low = text.lower()
-    return (set(TOKEN.findall(low)) & stems) | {s for s in stems if "." in s and s in low}
-
-
 def staged_orphans(ctx: Ctx) -> tuple[list[Finding], list[Finding]]:
     """The orphan-script rule at commit time (Phase G, 2026-12-10). -> (orphans this commit makes: they block; orphans
     from before it: a warning, so an unrelated commit is never held up; the full scan lists them).
@@ -806,8 +568,6 @@ def staged_orphans(ctx: Ctx) -> tuple[list[Finding], list[Finding]]:
     found = sorted(rule_orphan_script(ctx))   # a set underneath: sorted, or the order changes run to run
     made = [f for f in found if rules_changed or f.path in added or Path(f.path).stem.lower() in lost]
     return made, [f for f in found if f not in made]
-
-UNSTAGED = ("log-place", "temp-folder", "library")   # what git ignores, so no commit ever stages it
 
 def unstaged_findings(ctx: Ctx, enforced: set[str]) -> list[Finding]:
     """Logs, temp folders and the library's working folders out of place anywhere on disk. Git ignores them, so the
@@ -884,39 +644,7 @@ def report(found: list[Finding], header: str, limit: int = 15) -> str:
     lines += [f"{r}: {FIX[r]}" for r in NEW_RULES if any(f.rule == r for f in found)]
     return "\n".join(lines)
 
-
-def report_only(found: list[Finding]) -> str:
-    lines = ["", f"Not enforced yet: {len(found)} item(s), listed only; they never change the exit code "
-                 f"(each rule's mode is in {RULES_FILE})."]
-    for rule in RULES:
-        items = [f for f in found if f.rule == rule]
-        if items:
-            lines += ["", f"[{rule}] {len(items)}. {FIX[rule]}"]
-            lines += [f"  - {f.path}  ({f.why})" for f in items]
-    return "\n".join(lines)
-
 # ── entry ────────────────────────────────────────────────────────────────────────────────────────────────────────────
-
-def parse_args(argv: list[str]) -> tuple[Path, Path, list[str]]:
-    args = [a.strip() for a in argv]  # a CRLF-checked-out hook passes a trailing CR on --staged
-    root, rules_file, rest = None, None, []
-    i = 0
-    while i < len(args):
-        if args[i] in ("--root", "--config"):
-            if i + 1 >= len(args):
-                raise ValueError(f"{args[i]} needs a value")
-            value = Path(args[i + 1]).resolve()
-            if args[i] == "--root":
-                root = value
-            else:
-                rules_file = value
-            i += 2
-        else:
-            rest.append(args[i])
-            i += 1
-    root = root or default_root()
-    return root, rules_file or root / RULES_FILE, rest
-
 
 def stop_hook(root: Path, rules_file: Path) -> int:
     try:
