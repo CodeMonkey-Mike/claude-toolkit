@@ -56,25 +56,39 @@ import argparse
 import io
 import json
 import random
-import re
 import sys
 import tempfile
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:  # types only: nothing here runs, so importing this module stays as it was
-    from datetime import datetime
-    from typing import Any, Literal, TypedDict, TypeGuard
+    from typing import Any, Literal, TypedDict
     from playwright.sync_api import BrowserContext, Page, Playwright
     Item = dict[str, Any]  # one image to make: an item of a --list file is parsed JSON (gen_batch adds "_out")
     GenResult = bool | Literal["skip", "limited"]  # what gen_one returns ("limited" = ChatGPT's image cap)
     GenSummary = TypedDict("GenSummary", {"ok": int, "skip": int, "fail": int})  # what run() returns
-    ConvImage = TypedDict("ConvImage", {"id": str, "size": int, "w": int | None, "h": int | None, "t": float})  # _CONV_IMAGES_JS
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import chat_pool as pool  # noqa: E402
 import chat_delete  # noqa: E402
 import project_folders  # noqa: E402
+# The helpers that sat here live in modules beside this file (roadmap D3, order T16): the image-cap
+# reply, the page and its composer, and the backend-API reads. Callers import them from gen_images,
+# so every name is imported back ("x as x" marks a re-export), the JS strings under their old names.
+from gen_image_cap import (  # noqa: E402
+    IMAGE_LIMIT_RE as IMAGE_LIMIT_RE, LIMIT_AFTER_RE as LIMIT_AFTER_RE, LIMIT_IN_RE as LIMIT_IN_RE,
+    LIMIT_DEFAULT_WAIT_S as LIMIT_DEFAULT_WAIT_S, LIMIT_MARGIN_S as LIMIT_MARGIN_S,
+    LIMIT_MAX_TOTAL_S as LIMIT_MAX_TOTAL_S, image_limit_wait_s as image_limit_wait_s)
+from gen_page import (  # noqa: E402
+    COMPOSER_SEL as COMPOSER_SEL, FILE_ID_RE as FILE_ID_RE, GET_GEN_IMGS_JS as GET_GEN_IMGS_JS,
+    composer_loaded as composer_loaded, dismiss_dialog as dismiss_dialog, file_id as file_id,
+    get_gen_imgs as get_gen_imgs, goto_chat as goto_chat, ref_list as ref_list, upload_ref as upload_ref)
+from gen_conv_api import (  # noqa: E402
+    CONV_IMAGES_JS as CONV_IMAGES_JS, FILE_URL_JS as FILE_URL_JS, NEWEST_CONV_JS as NEWEST_CONV_JS,
+    api_fresh_ids as api_fresh_ids, api_new_image_url as api_new_image_url, conv_id_of as conv_id_of,
+    is_real_conv as is_real_conv, resolve_conv_url as resolve_conv_url)
+_GET_GEN_IMGS_JS, _NEWEST_CONV_JS, _CONV_IMAGES_JS, _FILE_URL_JS = (
+    GET_GEN_IMGS_JS, NEWEST_CONV_JS, CONV_IMAGES_JS, FILE_URL_JS)
 
 if isinstance(sys.stdout, io.TextIOWrapper) and isinstance(sys.stderr, io.TextIOWrapper):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -86,75 +100,16 @@ PROFILE_DIR = pool.PROFILE_DIR           # one profile, defined once in chat_poo
 # claude-toolkit repo): "images_base" and "reference_dirs" in its .claude/chatgpt-image.json,
 # see project_folders.py. social-media's: schedule-tweets/images and its reference/ folder.
 IMAGE_URL_PATTERN = "estuary/content"
-# The 2026-09-27 ChatGPT UI (Chat/Work toggle) dropped #prompt-textarea: the composer is now a bare
-# ProseMirror div (role=textbox, aria-label "Ask ChatGPT", no id/data-id). Old selectors kept first.
-COMPOSER_SEL = ('#prompt-textarea, div[contenteditable="true"][data-id], '
-                'div.ProseMirror[contenteditable="true"][role="textbox"]')
-FILE_ID_RE = re.compile(r"id=(file_[A-Za-z0-9]+)")
 # Composer-click failure diagnostics live OUTSIDE the repo (it is public on GitHub and a
 # ChatGPT screenshot shows the account): %TEMP%\chatgpt-diag\.
 DIAG_DIR = Path(tempfile.gettempdir()) / "chatgpt-diag"
 COMPOSER_COOLDOWN_MS = 60000   # wait before the one reload + re-click (429 windows are short)
-
-# ChatGPT's IMAGE CAP replies (seen live 2026-11-23, batch evaa-pieverse): "You're out of image
-# creations for now. Try again in 15 minutes." and "... will be available after 10:59 AM. Do you
-# want to try ...". The capture loop used to read either as a hung render: ~8 min of reload/API
-# waits, the one retry, then IMG FAIL, so the cap ate the row's attempts (and a caller re-running
-# the list kept poking the cap). Now the reply is recognised, the run WAITS until the stated time
-# and re-sends the same item (no image was made, so a re-send cannot duplicate one).
-IMAGE_LIMIT_RE = re.compile(
-    r"out of image creations|image (?:generation|creation)s?\s+limit|"
-    r"(?:hit|reached)\s+(?:the|your)\s+(?:\w+\s+)?limit|\brate limit", re.I)
-LIMIT_AFTER_RE = re.compile(r"available\s+(?:again\s+)?after\s+(\d{1,2}):(\d{2})\s*([AaPp])?\.?\s*[Mm]?\.?", re.I)
-LIMIT_IN_RE = re.compile(
-    r"(?:try again|available(?: again)?)\s+in\s+(?:about\s+|around\s+|roughly\s+)?(\d+)\s*"
-    r"(seconds?|secs?|minutes?|mins?|hours?|hrs?)", re.I)
-LIMIT_DEFAULT_WAIT_S = 15 * 60       # a cap reply that names no time
-LIMIT_MARGIN_S = 60                  # wait a minute past the stated time
-LIMIT_MAX_TOTAL_S = 3 * 3600         # past this the row fails loudly instead of waiting on
 
 _ASSISTANT_TEXTS_JS = """
 () => Array.from(document.querySelectorAll('[data-message-author-role="assistant"]'))
   .map(m => m.innerText || '')
 """
 ASSISTANT_TEXTS_JS = _ASSISTANT_TEXTS_JS  # the public name diag_chatgpt.py reads
-
-
-def image_limit_wait_s(text: str | None, now: datetime | None = None) -> int | None:
-    """Seconds to wait when `text` is ChatGPT's image-cap reply, else None. `now` = a naive local
-    datetime (tests pass one; the clock times ChatGPT prints are the browser's local time)."""
-    import datetime as _dt
-    t = " ".join((text or "").split())
-    if not t or not (IMAGE_LIMIT_RE.search(t) or LIMIT_AFTER_RE.search(t)):
-        return None
-    now = now or _dt.datetime.now()
-    m = LIMIT_AFTER_RE.search(t)
-    if m:
-        hh, mm, ap = int(m.group(1)), int(m.group(2)), (m.group(3) or "").lower()
-        if ap == "p" and hh < 12:
-            hh += 12
-        elif ap == "a" and hh == 12:
-            hh = 0
-        if hh < 24 and mm < 60:
-            target = now.replace(hour=hh, minute=mm, second=0, microsecond=0)
-            if target < now - _dt.timedelta(minutes=5):
-                # an earlier clock time than now: no AM/PM given and it means the evening, or
-                # it is tomorrow's time. Take the next occurrence (12 h steps when no AM/PM).
-                step = _dt.timedelta(hours=12 if not ap else 24)
-                while target < now - _dt.timedelta(minutes=5):
-                    target += step
-            return max(0, int((target - now).total_seconds())) + LIMIT_MARGIN_S
-    m = LIMIT_IN_RE.search(t)
-    if m:
-        n, unit = int(m.group(1)), m.group(2).lower()
-        mult = 1 if unit.startswith("s") else 3600 if unit.startswith("h") else 60
-        return n * mult + LIMIT_MARGIN_S
-    return LIMIT_DEFAULT_WAIT_S
-
-_GET_GEN_IMGS_JS = """
-() => Array.from(document.querySelectorAll('img')).map(i => i.src)
-  .filter(s => s.includes('estuary/content') || s.includes('oaiusercontent'))
-"""
 
 
 def subdir_for(prefix: str) -> str:
@@ -165,256 +120,6 @@ def default_images_base() -> Path:
     """The calling project's post-image folder ("images_base"); stops the run when the
     project names none (pass --images-base instead)."""
     return project_folders.folder("images_base", flag="--images-base")
-
-
-def ref_list(ref: str | list[str] | tuple[str, ...] | None) -> list[str]:
-    """`ref` may be one path or a list (multi-coin lineups upload several)."""
-    if not ref:
-        return []
-    return list(ref) if isinstance(ref, (list, tuple)) else [ref]
-
-
-def file_id(src: str) -> str:
-    m = FILE_ID_RE.search(src)
-    return m.group(1) if m else src
-
-
-def get_gen_imgs(page: Page) -> list[str]:
-    return page.evaluate(_GET_GEN_IMGS_JS)
-
-
-def composer_loaded(page: Page, ms: int = 12000) -> bool:
-    try:
-        page.locator(COMPOSER_SEL).first.wait_for(timeout=ms)
-        return True
-    except Exception:
-        return False
-
-
-def upload_ref(page: Page, ref: str | list[str] | tuple[str, ...] | None) -> bool:
-    """Attach every reference before the prompt is typed. ChatGPT's first file input is NOT `multiple`
-    (2026-10-10, retire-early IMG-22: "Non-multiple file input can only accept single file" on a four-logo
-    row, and the prompt went out with no references): attach them ONE AT A TIME, re-finding the input each
-    time because the composer re-renders, unless a `multiple` input exists. True only if all attached."""
-    refs = ref_list(ref)
-    if not refs:
-        return False
-    try:
-        multi = page.locator('input[type="file"][multiple]')
-        if len(refs) > 1 and multi.count() > 0:
-            fi = multi.first
-            fi.wait_for(state="attached", timeout=8000)
-            fi.set_input_files(refs, timeout=8000)
-            page.wait_for_timeout(4000 * len(refs))
-            print(f"   attached {len(refs)} references (one multi-file input)")
-            return True
-        for i, r in enumerate(refs, 1):
-            fi = page.locator('input[type="file"]').first
-            fi.wait_for(state="attached", timeout=8000)
-            fi.set_input_files(r, timeout=8000)
-            page.wait_for_timeout(4000)
-            if len(refs) > 1:
-                print(f"   attached reference {i}/{len(refs)}: {Path(r).name}")
-        return True
-    except Exception as e:
-        print("   ref upload failed:", str(e).splitlines()[0])
-        return False
-
-
-_NEWEST_CONV_JS = r"""
-async () => {
-  const s = await fetch('/api/auth/session', { credentials: 'include' })
-    .then(x => (x.ok ? x.json() : null)).catch(() => null);
-  const tok = s && s.accessToken;
-  if (!tok) return { error: 'no access token' };
-  const H = { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' };
-  const l = await fetch('/backend-api/conversations?offset=0&limit=1&order=updated',
-    { credentials: 'include', headers: H });
-  if (!l.ok) return { error: 'conversations list HTTP ' + l.status };
-  const j = await l.json();
-  if (!j.items || !j.items.length) return { error: 'conversations list empty' };
-  const it = j.items[0];
-  const ageMin = (Date.now() - new Date(it.create_time).getTime()) / 60000;
-  if (!(ageMin >= -5 && ageMin <= 10)) return { error: 'newest conversation is ' + Math.round(ageMin) + 'm old, not this run' };
-  return { id: it.id };
-}
-"""
-
-
-_CONV_IMAGES_JS = r"""
-async (convId) => {
-  const s = await fetch('/api/auth/session', { credentials: 'include' }).then(x => x.ok ? x.json() : null).catch(() => null);
-  const tok = s && s.accessToken; if (!tok) return { error: 'no token' };
-  const H = { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' };
-  const g = await fetch('/backend-api/conversation/' + convId, { credentials: 'include', headers: H });
-  if (!g.ok) return { error: 'conversation HTTP ' + g.status };
-  const c = await g.json();
-  const msgs = Object.values(c.mapping || {}).map(n => n.message).filter(Boolean).sort((a, b) => (a.create_time || 0) - (b.create_time || 0));
-  const out = [];
-  for (const m of msgs) {
-    const role = m.author && m.author.role;
-    if (role !== 'tool' && role !== 'assistant') continue;
-    for (const part of ((m.content && m.content.parts) || [])) {
-      if (part && typeof part === 'object' && part.content_type === 'image_asset_pointer' && part.asset_pointer) {
-        const id = part.asset_pointer.split('://')[1] || part.asset_pointer;
-        out.push({ id, size: part.size_bytes || 0, w: part.width, h: part.height, t: m.create_time || 0 });
-      }
-    }
-  }
-  return { images: out };
-}
-"""
-
-_FILE_URL_JS = r"""
-async (fileId) => {
-  const s = await fetch('/api/auth/session', { credentials: 'include' }).then(x => x.ok ? x.json() : null).catch(() => null);
-  const tok = s && s.accessToken; if (!tok) return { error: 'no token' };
-  const H = { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' };
-  const d = await fetch('/backend-api/files/' + fileId + '/download', { credentials: 'include', headers: H });
-  if (!d.ok) return { error: 'download HTTP ' + d.status };
-  const j = await d.json();
-  return { url: j.download_url || j.url || null, name: j.file_name || null };
-}
-"""
-
-
-def is_real_conv(url: str | None) -> TypeGuard[str]:
-    """A /c/<id> URL of a SERVER conversation. A fresh chat first shows a client-side
-    placeholder /c/local-chatgpt:<uuid> (seen 2026-10-05, batch grapes): it contains "/c/"
-    but the backend API 400s on it and a reload of it lands on the home page, so the
-    capture loop spun on it. Treat it as unresolved."""
-    return bool(url) and "/c/" in url and "/c/local-" not in url
-
-
-def conv_id_of(conv_url: str | None) -> str | None:
-    if conv_url and "/c/" in conv_url:
-        return conv_url.split("/c/")[1].split("?")[0].strip("/")
-    return None
-
-
-def api_new_image_url(page: Page, conv_url: str | None, after_ts: float) -> str | None:
-    """The signed download URL of the newest image the conversation holds that was created
-    AFTER `after_ts` (the send), read through the backend API. None if not there yet."""
-    conv_id = conv_id_of(conv_url)
-    if not conv_id:
-        return None
-    try:
-        r = page.evaluate(_CONV_IMAGES_JS, conv_id)
-    except Exception as e:
-        print(f"   api-capture: conversation read failed ({str(e).splitlines()[0][:80]})")
-        return None
-    if not isinstance(r, dict) or r.get("error"):
-        print(f"   api-capture: {(r or {}).get('error')}")
-        return None
-    fresh: list[ConvImage] = [im for im in r.get("images", []) if (im.get("t") or 0) >= after_ts - 5]
-    if not fresh:
-        return None
-    im = sorted(fresh, key=lambda x: x.get("t") or 0)[-1]
-    try:
-        u = page.evaluate(_FILE_URL_JS, im["id"])
-    except Exception as e:
-        print(f"   api-capture: download-url failed ({str(e).splitlines()[0][:80]})")
-        return None
-    if not isinstance(u, dict) or not u.get("url"):
-        print(f"   api-capture: no download url ({(u or {}).get('error')})")
-        return None
-    print(f"   api-capture: render {im['id']} ({im.get('w')}x{im.get('h')}, {im.get('size')} bytes) "
-          "found via the backend API")
-    return u["url"]
-
-
-def api_fresh_ids(page: Page, conv_url: str | None, after_ts: float) -> set[str] | None:
-    """file_ids of the images THIS conversation created after `after_ts`, per the
-    backend API; None if it cannot be read. The reload path accepts only these: a
-    reloaded page surfaces images the baseline never saw (older renders of a long pool
-    chat, other chats' images), and a hung send that never generated anything used to
-    capture one of those strays as the result (golden-kitty-dominance, 2026-09-25: a
-    carousel slide captured another chat's tweet image, then an old carousel's slide)."""
-    conv_id = conv_id_of(conv_url)
-    if not conv_id:
-        return None
-    try:
-        r = page.evaluate(_CONV_IMAGES_JS, conv_id)
-    except Exception:
-        return None
-    if not isinstance(r, dict) or r.get("error"):
-        return None
-    return {im["id"] for im in r.get("images", []) if (im.get("t") or 0) >= after_ts - 5}
-
-
-def resolve_conv_url(page: Page, conv_url: str | None) -> str | None:
-    """The /c/<id> URL of the conversation that is generating. A reload that lands
-    anywhere else abandons the render, so never guess: current URL, else the backend
-    API's newest just-created conversation, else None (caller must NOT navigate)."""
-    if is_real_conv(conv_url):
-        return conv_url
-    if is_real_conv(page.url):
-        return page.url
-    try:
-        r = page.evaluate(_NEWEST_CONV_JS)
-    except Exception as e:
-        r = {"error": str(e).splitlines()[0]}
-    if isinstance(r, dict) and r.get("id"):
-        url = "https://chatgpt.com/c/" + r["id"]
-        print(f"   conversation id resolved via backend API: {url}")
-        return url
-    print(f"   could not resolve the conversation URL ({(r or {}).get('error')}); staying on the page instead of reloading")
-    return None
-
-
-def goto_chat(page: Page, url: str) -> None:
-    page.goto(url)
-    page.wait_for_load_state("domcontentloaded")
-    composer_loaded(page, 30000)
-    page.wait_for_timeout(3000)
-    try:
-        page.evaluate("() => window.scrollTo(0, document.body.scrollHeight)")
-    except Exception:
-        pass
-    page.wait_for_timeout(500)
-
-
-def dismiss_dialog(page: Page) -> bool:
-    """ChatGPT occasionally throws a full-screen modal ("Compare responses" A/B eval)
-    that overlays the composer and hangs the next prompt."""
-    try:
-        def is_open() -> bool:
-            return page.locator('div[role="dialog"][data-state="open"], div[role="dialog"]').count() > 0
-        if not is_open():
-            return False
-        print("   modal dialog present -> dismissing")
-        for _ in range(3):
-            page.keyboard.press("Escape")
-            page.wait_for_timeout(700)
-            if not is_open():
-                return True
-        for pat in (r"skip", r"no thanks", r"close", r"dismiss", r"done", r"prefer"):
-            b = page.locator('div[role="dialog"] button', has_text=re.compile(pat, re.IGNORECASE)).first
-            if b.count():
-                try:
-                    b.click(timeout=4000)
-                except Exception:
-                    pass
-                page.wait_for_timeout(700)
-                if not is_open():
-                    return True
-        b0 = page.locator('div[role="dialog"] button').first
-        if b0.count():
-            try:
-                b0.click(timeout=4000)
-            except Exception:
-                pass
-            page.wait_for_timeout(700)
-        if is_open():
-            try:
-                page.reload()
-                page.wait_for_load_state("domcontentloaded")
-            except Exception:
-                pass
-            page.wait_for_timeout(3000)
-        return not is_open()
-    except Exception:
-        return False
 
 
 PROFILE_WAIT_S = 1800      # max wait for another process to let go of the chatgpt profile

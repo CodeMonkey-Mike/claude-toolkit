@@ -1,7 +1,7 @@
 {
  "_about": "Written by claude-toolkit's code-limits plugin, never by hand: what was over a limit when the check started, at that size. It may only shrink.",
  "file_lines": {
-  "plugins/chatgpt-image/scripts/gen_images.py": 987,
+  "plugins/chatgpt-image/scripts/gen_images.py": 692,
   "plugins/file-placement/scripts/check_file_placement.py": 1015,
   "plugins/file-placement/tests/test_check_file_placement.py": 628
  },
@@ -18,12 +18,8 @@
   "plugins/chatgpt-image/scripts/delete_chats.py::approved_deletes": 25,
   "plugins/chatgpt-image/scripts/delete_chats.py::build_plan": 18,
   "plugins/chatgpt-image/scripts/delete_chats.py::main": 17,
-  "plugins/chatgpt-image/scripts/gen_batch.py::main": 18,
   "plugins/chatgpt-image/scripts/gen_images.py::Generator.gen_one": 37,
   "plugins/chatgpt-image/scripts/gen_images.py::Generator.gen_one.finish": 20,
-  "plugins/chatgpt-image/scripts/gen_images.py::api_new_image_url": 15,
-  "plugins/chatgpt-image/scripts/gen_images.py::dismiss_dialog": 13,
-  "plugins/chatgpt-image/scripts/gen_images.py::image_limit_wait_s": 20,
   "plugins/chatgpt-image/scripts/list_chats_api.py::main": 13,
   "plugins/chatgpt-image/scripts/reconcile_chats.py::run_reconcile": 58,
   "plugins/chatgpt-image/scripts/test_chat_lifecycle.py::main": 44,
