@@ -25,7 +25,12 @@ from typing import TYPE_CHECKING
 from _cdp import IS_VIS, OPEN_MODEL_SELECTOR_JS, click_generate, connect, run
 
 if TYPE_CHECKING:  # types only: nothing here runs, so importing this module stays as it was
+    from collections.abc import Callable, Container, Mapping
     from typing import Any
+
+    from playwright.sync_api import Page
+
+    Row = dict[str, object]  # one entry of _manifest.json
 
 TTS_RE = re.compile(r"speech|audio|tts|voice", re.IGNORECASE)  # TTS V2, Seed Audio 1.0, ElevenLabs vN
 MODEL_SHOWN_JS = """([m, v]) => { const isVis = eval(v);
@@ -59,76 +64,105 @@ def download(url: str, dest: str | Path) -> None:
         Path(dest).write_bytes(res.read())
 
 
-def main() -> None:
+def read_args() -> tuple[str, str, Path, str | None]:
+    """The command line: (the model's name, chunks.json, the output folder, the voice details or None). Too few
+    arguments: the usage line, exit 1."""
     if len(sys.argv) < 4:
         print('usage: python _gen_model.py "<model name>" <chunks.json> <outDir> ["voice details"]', file=sys.stderr)
         sys.exit(1)
-    model, chunks_file, out_dir = sys.argv[1], sys.argv[2], Path(sys.argv[3])
-    details = sys.argv[4] if len(sys.argv) > 4 else None
+    return sys.argv[1], sys.argv[2], Path(sys.argv[3]), (sys.argv[4] if len(sys.argv) > 4 else None)
+
+
+def pick_model(page: Page, model: str) -> None:
+    """Pick `model` in the composer, unless its left panel shows it already. Not in the selector: exit 2."""
+    if page.evaluate(MODEL_SHOWN_JS, [model, IS_VIS]):
+        return
+    page.evaluate(OPEN_MODEL_SELECTOR_JS, IS_VIS)
+    page.wait_for_timeout(2000)
+    box = page.evaluate(MODEL_BOX_JS, [model, IS_VIS])
+    if not box:
+        print("MODEL NOT FOUND", model, file=sys.stderr)
+        sys.exit(2)
+    page.mouse.click(box["x"], box["y"])
+    page.wait_for_timeout(2500)
+
+
+def type_prompt(page: Page, chunk: Mapping[str, str], details: str | None) -> None:
+    """Type the chunk's "text" into the script box (the contenteditable; none: exit 3), and the voice details into the
+    "Voice details" box (Seed Audio 1.0's only textarea) when both are there. Prints what the page then holds. The
+    "text" is read once the script box is cleared, as it always was: a chunk with no "text" fails there."""
+    ce = page.query_selector('[contenteditable="true"]')
+    if not ce:
+        print("no script box", file=sys.stderr)
+        sys.exit(3)
+    ce.click()
+    page.keyboard.press("Control+A")
+    page.keyboard.press("Delete")
+    page.keyboard.type(chunk["text"], delay=6)
+    page.wait_for_timeout(300)
+    ta = page.query_selector("textarea")
+    if details and ta:
+        ta.click()
+        page.keyboard.press("Control+A")
+        page.keyboard.press("Delete")
+        page.keyboard.type(details, delay=4)
+        page.wait_for_timeout(300)
+    typed = page.evaluate(TYPED_JS)
+    print("typed:", json.dumps(typed, ensure_ascii=False, separators=(",", ":"))[:160])
+
+
+def finished_job(jobs: list[dict[str, Any]] | None, before: Container[object]) -> dict[str, Any] | None:
+    """The first job not in `before` whose status says completed and that has its mp3 URL. None: no jobs."""
+    return next((x for x in (jobs or [])
+                 if x.get("id") not in before and re.search("completed", x.get("status") or "", re.I)
+                 and x.get("result_url")), None)
+
+
+def wait_for_job(page: Page, before: Container[object]) -> dict[str, Any] | None:
+    """Ask the CLI every 2 s, up to 90 times, for the new take's finished job. None when it never came."""
+    for _ in range(90):
+        page.wait_for_timeout(2000)
+        job = finished_job(list_tts(), before)
+        if job:
+            return job
+    return None
+
+
+def generate_chunk(page: Page, out_dir: Path, chunk: Mapping[str, str], record: Callable[[Row], None]) -> None:
+    """Click GENERATE for the typed chunk, wait for its job, download the take into `out_dir`, and record the
+    chunk's row. The chunk's "file" is read only once the wait is over, as it always was: a chunk with no "file"
+    fails after GENERATE."""
+    before = [x.get("id") for x in (list_tts() or [])]
+    if not click_generate(page, min_height=0):
+        record({"file": chunk["file"], "ok": False, "err": "no-generate-btn"})
+        return
+    job = wait_for_job(page, before)
+    if not job:
+        record({"file": chunk["file"], "ok": False, "err": "timeout"})
+        print("FAIL", chunk["file"])
+        return
+    download(job["result_url"], out_dir / chunk["file"])
+    print("OK  ", chunk["file"], job["result_url"])
+    record({"file": chunk["file"], "ok": True, "url": job["result_url"], "id": job.get("id")})
+    page.wait_for_timeout(800)
+
+
+def main() -> None:
+    model, chunks_file, out_dir, details = read_args()
     chunks = json.loads(Path(chunks_file).read_text(encoding="utf-8"))
     out_dir.mkdir(parents=True, exist_ok=True)
-    manifest = []
+    manifest: list[Row] = []
 
-    def save() -> None:
+    def record(row: Row) -> None:
+        manifest.append(row)
         (out_dir / "_manifest.json").write_text(json.dumps(manifest, indent=1, ensure_ascii=False), encoding="utf-8")
 
     with connect() as (_browser, _ctx, page):
-        # 1. pick the model if not already shown in the left panel
-        if not page.evaluate(MODEL_SHOWN_JS, [model, IS_VIS]):
-            page.evaluate(OPEN_MODEL_SELECTOR_JS, IS_VIS)
-            page.wait_for_timeout(2000)
-            box = page.evaluate(MODEL_BOX_JS, [model, IS_VIS])
-            if not box:
-                print("MODEL NOT FOUND", model, file=sys.stderr)
-                sys.exit(2)
-            page.mouse.click(box["x"], box["y"])
-            page.wait_for_timeout(2500)
+        pick_model(page, model)
         print("model:", model)
-
         for c in chunks:
-            # Script box = the contenteditable; "Voice details" (Seed Audio 1.0) = the only textarea.
-            ce = page.query_selector('[contenteditable="true"]')
-            if not ce:
-                print("no script box", file=sys.stderr)
-                sys.exit(3)
-            ce.click()
-            page.keyboard.press("Control+A")
-            page.keyboard.press("Delete")
-            page.keyboard.type(c["text"], delay=6)
-            page.wait_for_timeout(300)
-            ta = page.query_selector("textarea")
-            if details and ta:
-                ta.click()
-                page.keyboard.press("Control+A")
-                page.keyboard.press("Delete")
-                page.keyboard.type(details, delay=4)
-                page.wait_for_timeout(300)
-            typed = page.evaluate(TYPED_JS)
-            print("typed:", json.dumps(typed, ensure_ascii=False, separators=(",", ":"))[:160])
-
-            before = [x.get("id") for x in (list_tts() or [])]
-            if not click_generate(page, min_height=0):
-                manifest.append({"file": c["file"], "ok": False, "err": "no-generate-btn"})
-                save()
-                continue
-            job = None
-            for _ in range(90):
-                page.wait_for_timeout(2000)
-                job = next((x for x in (list_tts() or [])
-                            if x.get("id") not in before and re.search("completed", x.get("status") or "", re.I)
-                            and x.get("result_url")), None)
-                if job:
-                    break
-            if not job:
-                manifest.append({"file": c["file"], "ok": False, "err": "timeout"})
-                save()
-                print("FAIL", c["file"])
-                continue
-            download(job["result_url"], out_dir / c["file"])
-            manifest.append({"file": c["file"], "ok": True, "url": job["result_url"], "id": job.get("id")})
-            print("OK  ", c["file"], job["result_url"])
-            save()
-            page.wait_for_timeout(800)
+            type_prompt(page, c, details)
+            generate_chunk(page, out_dir, c, record)
 
     print("DONE", str(sum(1 for m in manifest if m["ok"])) + "/" + str(len(chunks)))
 
