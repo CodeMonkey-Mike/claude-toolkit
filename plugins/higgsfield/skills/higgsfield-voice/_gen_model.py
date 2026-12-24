@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING
 from _cdp import IS_VIS, OPEN_MODEL_SELECTOR_JS, click_generate, connect, run
 
 if TYPE_CHECKING:  # types only: nothing here runs, so importing this module stays as it was
-    from collections.abc import Callable, Container, Mapping
+    from collections.abc import Callable, Container
     from typing import Any
 
     from playwright.sync_api import Page
@@ -87,10 +87,9 @@ def pick_model(page: Page, model: str) -> None:
     page.wait_for_timeout(2500)
 
 
-def type_prompt(page: Page, chunk: Mapping[str, str], details: str | None) -> None:
-    """Type the chunk's "text" into the script box (the contenteditable; none: exit 3), and the voice details into the
-    "Voice details" box (Seed Audio 1.0's only textarea) when both are there. Prints what the page then holds. The
-    "text" is read once the script box is cleared, as it always was: a chunk with no "text" fails there."""
+def type_prompt(page: Page, text: str, details: str | None) -> None:
+    """Type `text` into the script box (the contenteditable; none: exit 3), and the voice details into the "Voice
+    details" box (Seed Audio 1.0's only textarea) when both are there. Prints what the page then holds."""
     ce = page.query_selector('[contenteditable="true"]')
     if not ce:
         print("no script box", file=sys.stderr)
@@ -98,7 +97,7 @@ def type_prompt(page: Page, chunk: Mapping[str, str], details: str | None) -> No
     ce.click()
     page.keyboard.press("Control+A")
     page.keyboard.press("Delete")
-    page.keyboard.type(chunk["text"], delay=6)
+    page.keyboard.type(text, delay=6)
     page.wait_for_timeout(300)
     ta = page.query_selector("textarea")
     if details and ta:
@@ -128,22 +127,21 @@ def wait_for_job(page: Page, before: Container[object]) -> dict[str, Any] | None
     return None
 
 
-def generate_chunk(page: Page, out_dir: Path, chunk: Mapping[str, str], record: Callable[[Row], None]) -> None:
-    """Click GENERATE for the typed chunk, wait for its job, download the take into `out_dir`, and record the
-    chunk's row. The chunk's "file" is read only once the wait is over, as it always was: a chunk with no "file"
-    fails after GENERATE."""
+def generate_chunk(page: Page, out_dir: Path, file: str, record: Callable[[Row], None]) -> None:
+    """Click GENERATE for the typed prompt, wait for its job, download the take into `out_dir` as `file`, and record
+    its row."""
     before = [x.get("id") for x in (list_tts() or [])]
     if not click_generate(page, min_height=0):
-        record({"file": chunk["file"], "ok": False, "err": "no-generate-btn"})
+        record({"file": file, "ok": False, "err": "no-generate-btn"})
         return
     job = wait_for_job(page, before)
     if not job:
-        record({"file": chunk["file"], "ok": False, "err": "timeout"})
-        print("FAIL", chunk["file"])
+        record({"file": file, "ok": False, "err": "timeout"})
+        print("FAIL", file)
         return
-    download(job["result_url"], out_dir / chunk["file"])
-    print("OK  ", chunk["file"], job["result_url"])
-    record({"file": chunk["file"], "ok": True, "url": job["result_url"], "id": job.get("id")})
+    download(job["result_url"], out_dir / file)
+    print("OK  ", file, job["result_url"])
+    record({"file": file, "ok": True, "url": job["result_url"], "id": job.get("id")})
     page.wait_for_timeout(800)
 
 
@@ -161,8 +159,8 @@ def main() -> None:
         pick_model(page, model)
         print("model:", model)
         for c in chunks:
-            type_prompt(page, c, details)
-            generate_chunk(page, out_dir, c, record)
+            type_prompt(page, c["text"], details)
+            generate_chunk(page, out_dir, c["file"], record)  # no "file": fails here, before GENERATE spends credits
 
     print("DONE", str(sum(1 for m in manifest if m["ok"])) + "/" + str(len(chunks)))
 
