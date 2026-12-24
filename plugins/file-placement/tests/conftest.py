@@ -45,6 +45,16 @@ def repo(tmp_path: Path, rules: Path) -> Path:
 
 
 @pytest.fixture
+def stand_in() -> tuple[str, ...]:
+    """What the stand-in repo tracks, in git's order (added 2026-12-21, roadmap D3: the traces of the orphan and pointer
+    rules list the files they read)."""
+    return (".gitignore", "CLAUDE.md", "persona/persona.json", "playbooks/repurpose.md", "repurpose/README.md",
+            "repurpose/scripts/zz_writer.py", "schedule-tweets/index.html", "scripts/zz_helper.py",
+            "scripts/zz_tool.py", "video-creation/.gitignore", "video-creation/SKILL.md",
+            "video-creation/cache/README.md", "x-reply-guy/requirements.txt")
+
+
+@pytest.fixture
 def check() -> Iterator[ModuleType]:
     """The check as a module (added 2026-12-20, roadmap D3). Its load_rules writes a rules file's fix messages into the
     one FIX every load shares, so they are put back after each test."""

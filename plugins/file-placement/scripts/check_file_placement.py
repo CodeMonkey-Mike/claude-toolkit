@@ -71,29 +71,27 @@ Tests: python -m pytest -p no:cacheprovider plugins/file-placement/tests (from t
 
 from __future__ import annotations
 
-import bisect
 import contextlib
 import io
 import json
 import os
-import re
 import subprocess
 import sys
 import time
-from collections import defaultdict
 from pathlib import Path
 from typing import Iterable, cast
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # finds its modules beside it, under python -I too
 from placement_args import parse_args  # noqa: E402
-from placement_constants import (BINARY_EXT, CODE_EXT, GIT_REPO_ENV, NEW_RULES, OLD_RULES, RULES,  # noqa: E402
-                                 RULES_FILE, TOKEN, UNSTAGED, URL, WIN_ABS)
+from placement_constants import (BINARY_EXT, GIT_REPO_ENV, NEW_RULES, OLD_RULES, RULES, RULES_FILE,  # noqa: E402
+                                 UNSTAGED)
 from placement_findings import FIX, Finding  # noqa: E402
 from placement_globs import matches  # noqa: E402
 from placement_loose import walk_loose  # noqa: E402
-from placement_mentions import mentioned, script_mentions  # noqa: E402
 from placement_old_rules import scan_old  # noqa: E402
+from placement_orphans import rule_orphan_script, staged_orphans  # noqa: E402
 from placement_path_rules import path_reason  # noqa: E402
+from placement_pointers import rule_dead_pointer, staged_dead_pointers  # noqa: E402
 from placement_report import report_only  # noqa: E402
 from placement_rules_file import (check_fix, checked_modes, fill_and_check_settings, needed_settings,  # noqa: E402
                                   read_rules)
@@ -239,227 +237,6 @@ class Ctx:
         return self._loose
 
 # ── the five new rules ───────────────────────────────────────────────────────────────────────────────────────────────
-
-def rule_orphan_script(ctx: Ctx) -> list[Finding]:
-    sc = ctx.cfg["scripts"]
-    exts = {e.lower() for e in sc["ext"]}
-    scripts = [p for p in ctx.tracked if os.path.splitext(p)[1].lower() in exts]
-    judged = {p for p in scripts if not matches(p, ctx.video) and not matches(p, sc["not_orphans"])}
-    by_stem: dict[str, set[str]] = defaultdict(set)
-    for p in scripts:
-        by_stem[Path(p).stem.lower()].add(p)
-    dotted = [s for s in by_stem if "." in s]   # <name>.template.sh: a name a word token can't hold, so a text search
-    texts = ctx.texts
-
-    def named_by(src: str) -> set[str]:
-        text = texts[src].lower()
-        hits: set[str] = set()
-        for tok in set(TOKEN.findall(text)) & by_stem.keys():
-            hits |= by_stem[tok]
-        for stem in dotted:
-            if stem in text:
-                hits |= by_stem[stem]
-        hits.discard(src)
-        return hits
-
-    # Used = named by anything that isn't itself being judged (a doc, an agent, a config, a test, a video folder's
-    # one-off script) or by a script already found used; an entry point is used by definition. What's left is the
-    # orphans, including scripts that only other orphans name. Inside a video folder only code counts: its notes and
-    # QA reports are a record of what happened ("followed the pattern in <name>.py"), not a use. (Examples in this
-    # file are placeholders on purpose: a real script name here would count as a use and hide a real orphan.)
-    used = {p for p in judged if matches(p, sc["entry_points"])}
-    todo = [s for s in texts if s not in judged
-            and not (matches(s, ctx.video) and os.path.splitext(s)[1].lower() not in CODE_EXT)] + sorted(used)
-    seen: set[str] = set()
-    while todo:
-        src = todo.pop()
-        if src in seen or src not in texts:
-            continue
-        seen.add(src)
-        for s in named_by(src):
-            if s in judged and s not in used:
-                used.add(s)
-                todo.append(s)
-    return [Finding(p, "nothing uses it", ctx.mtime(p), "orphan-script") for p in judged - used]
-
-
-class Known:
-    """Which script files exist: on disk (beside the naming file, from the repo root, or from the folder that holds
-    the sibling repos), or by path tail among this repo's and the sibling repos' tracked files. The commit check runs
-    this at every commit (Phase E), so the sibling repos' file lists are read only when a name is not found in this
-    repo, and what doesn't depend on the naming file is worked out once per name."""
-
-    def __init__(self, ctx: Ctx):
-        self.root, self.ctx = ctx.root, ctx
-        self.sibs = ctx.siblings()
-        self.bases = sorted({s.parent for s in self.sibs})
-        self.here = self._index([ctx.tracked])
-        self._there: dict[str, list[str]] | None = None
-        self._names: dict[str, bool] = {}
-
-    @staticmethod
-    def _index(lists: list[list[str]]) -> dict[str, list[str]]:
-        by_name: dict[str, list[str]] = defaultdict(list)
-        for paths in lists:
-            for p in paths:
-                low = p.lower()
-                by_name[low.rsplit("/", 1)[-1]].append(low)
-        return by_name
-
-    @staticmethod
-    def _by_tail(index: dict[str, list[str]], parts: list[str]) -> bool:
-        here = index.get(parts[-1], [])
-        tail = "/".join(parts)
-        return bool(here) if len(parts) == 1 else any(p == tail or p.endswith("/" + tail) for p in here)
-
-    def exists(self, name: str, src: str) -> bool:
-        try:
-            if WIN_ABS.match(name):
-                return Path(name).exists()
-            if (self.root / Path(src).parent / name).exists():
-                return True
-        except (OSError, ValueError):
-            return False
-        if name not in self._names:
-            self._names[name] = self._known(name)
-        return self._names[name]
-
-    def _known(self, name: str) -> bool:
-        """The part that doesn't depend on the naming file: on disk from the root or the sibling repos' folder, else
-        by tail among the tracked files, this repo's first."""
-        try:
-            if any((base / name).exists() for base in (self.root, *self.bases)):
-                return True
-        except (OSError, ValueError):
-            return False
-        parts = [s for s in name.lower().split("/") if s]
-        while parts and set(parts[0]) <= {"."}:   # ./x.py, ../x.py, and the ".../x.py" shorthand: match by the tail
-            parts.pop(0)
-        if not parts:
-            return False
-        if self._by_tail(self.here, parts):
-            return True
-        if self._there is None:
-            self._there = self._index([[p for p in self.ctx.git("ls-files", "-z", cwd=s).stdout.split("\0") if p]
-                                       for s in self.sibs])
-        return self._by_tail(self._there, parts)
-
-
-def dead_pointers(ctx: Ctx, sources: Iterable[str] | None = None, only: set[str] | None = None) -> list[Finding]:
-    """The dead-pointer rule over these files (None: every tracked text file). only: report just the names whose file
-    name, lower case, is in this set (a commit that removes scripts asks about those, in every file)."""
-    sc = ctx.cfg["scripts"]
-    texts = ctx.texts if sources is None else ctx.texts_of(sources)
-    texts = {s: t for s, t in texts.items() if not matches(s, ctx.video) and not matches(s, sc["no_pointer_check"])}
-    if not texts:
-        return []
-    alt = "|".join(re.escape(e.lstrip(".")) for e in sc["ext"])
-    ext_hit = re.compile(r"\.(?:" + alt + r")(?![\w-]|\.\w)", re.I)
-    whole = re.compile(r"(?:[A-Za-z]:[\\/])?(?:[\w.-]+[\\/])*\w[\w.-]*[\w-]\.(?:" + alt + r")\Z", re.I)
-    known = Known(ctx)
-    found = []
-    for src, text in texts.items():
-        code = os.path.splitext(src)[1].lower() in CODE_EXT   # in code, a bare name is a temp file or an attribute
-        text = URL.sub(lambda m: " " * len(m.group()), text)   # blanked, not removed: line numbers stay right
-        checked: dict[str, bool] = {}
-        missing: dict[str, list[int]] = {}
-        newlines: list[int] | None = None
-        for start, raw in script_mentions(text, ext_hit, whole):
-            name = raw.replace("\\", "/")
-            if code and "/" not in name:
-                continue
-            if only is not None and name.lower().rsplit("/", 1)[-1] not in only:
-                continue
-            if name not in checked:
-                checked[name] = matches(name, sc["pointer_ignore"]) or known.exists(name, src)
-            if checked[name]:
-                continue
-            if newlines is None:
-                newlines = [i.start() for i in re.finditer("\n", text)]
-            missing.setdefault(name, []).append(bisect.bisect_left(newlines, start) + 1)
-        for name, lines in missing.items():
-            at = ", ".join(map(str, lines[:3])) + (", ..." if len(lines) > 3 else "")
-            found.append(Finding(f"{src}:{lines[0]}", f"names {name} (line {at}), which doesn't exist",
-                                 ctx.mtime(src), "dead-pointer"))
-    return found
-
-
-def rule_dead_pointer(ctx: Ctx) -> list[Finding]:
-    return dead_pointers(ctx)
-
-
-def staged_dead_pointers(ctx: Ctx, staged: list[str]) -> list[Finding]:
-    """The dead-pointer rule at commit time, in two parts. The files being committed must not name a script that
-    doesn't exist. And a commit that deletes or renames a script must not leave any tracked file naming its old path:
-    after a move, the files that still name the old path are ones the commit never touched (Phase D, 2026-12-10)."""
-    found = dead_pointers(ctx, staged)
-    out = ctx.git("diff", "--cached", "--name-status", "-z", "--diff-filter=DR").stdout.split("\0")
-    gone, i = [], 0
-    while i + 1 < len(out) and out[i]:
-        gone.append(out[i + 1])                        # D: the path. R: the old path, then the new one.
-        i += 3 if out[i].startswith("R") else 2
-    exts = {e.lower() for e in ctx.cfg["scripts"]["ext"]}
-    names = {p.lower().rsplit("/", 1)[-1] for p in gone if os.path.splitext(p)[1].lower() in exts}
-    if names:
-        seen = {f.path for f in found}
-        found += [f for f in dead_pointers(ctx, only=names) if f.path not in seen]
-    return found
-
-
-def head_texts(ctx: Ctx, paths: list[str]) -> dict[str, str]:
-    """HEAD's version of each of these files that the text rules read (the same test as Ctx.texts_of), in one git
-    call."""
-    sc = ctx.cfg["scripts"]
-    want = [p for p in paths if os.path.splitext(p)[1].lower() not in BINARY_EXT and not matches(p, sc["history"])]
-    if not want:
-        return {}
-    r = subprocess.run(["git", "cat-file", "--batch"], cwd=ctx.root, capture_output=True,
-                       input="".join(f"HEAD:{p}\n" for p in want).encode("utf-8"))
-    out, data, i = {}, r.stdout, 0
-    for p in want:
-        nl = data.find(b"\n", i)
-        if nl < 0:
-            break
-        head = data[i:nl].split()
-        i = nl + 1
-        if len(head) == 3 and head[2].isdigit():   # "<sha> <type> <size>", then the content and a newline
-            size = int(head[2])
-            blob = data[i:i + size]
-            i += size + 1
-            if head[1] == b"blob" and size <= sc["max_text_bytes"] and b"\0" not in blob[:8192]:
-                out[p] = blob.decode("utf-8", errors="replace")
-        # else "<name> missing": nothing follows
-    return out
-
-
-def staged_orphans(ctx: Ctx) -> tuple[list[Finding], list[Finding]]:
-    """The orphan-script rule at commit time (Phase G, 2026-12-10). -> (orphans this commit makes: they block; orphans
-    from before it: a warning, so an unrelated commit is never held up; the full scan lists them).
-
-    A commit can only make an orphan by adding a script, by taking away a file's mention of one (an edit, or deleting
-    the file), or by changing the rules (an entry point or a video folder dropped). Any other commit skips the scan,
-    which reads every file (~3 s). A commit that changes the rules must leave no orphan at all."""
-    exts = {e.lower() for e in ctx.cfg["scripts"]["ext"]}
-    changed = [p for p in ctx.git("diff", "--cached", "--name-only", "-z", "--no-renames").stdout.split("\0") if p]
-    if not changed:
-        return [], []
-    in_head = {p for p in ctx.git("ls-tree", "-r", "-z", "--name-only", "HEAD").stdout.split("\0") if p}
-    tracked = set(ctx.tracked)
-    added = {p for p in changed if p in tracked and p not in in_head and os.path.splitext(p)[1].lower() in exts}
-    rules_changed = RULES_FILE in changed
-    stems = {Path(p).stem.lower() for p in tracked if os.path.splitext(p)[1].lower() in exts}
-    before = head_texts(ctx, [p for p in changed if p in in_head])
-    after = ctx.texts_of([p for p in changed if p in tracked])
-    lost: set[str] = set()
-    for p, text in before.items():
-        if matches(p, ctx.video) and os.path.splitext(p)[1].lower() not in CODE_EXT:
-            continue                                   # a video folder's notes never counted as a use (see the rule)
-        lost |= mentioned(text, stems) - mentioned(after.get(p, ""), stems)
-    if not (added or lost or rules_changed):
-        return [], []
-    found = sorted(rule_orphan_script(ctx))   # a set underneath: sorted, or the order changes run to run
-    made = [f for f in found if rules_changed or f.path in added or Path(f.path).stem.lower() in lost]
-    return made, [f for f in found if f not in made]
 
 def unstaged_findings(ctx: Ctx, enforced: set[str]) -> list[Finding]:
     """Logs, temp folders and the library's working folders out of place anywhere on disk. Git ignores them, so the
