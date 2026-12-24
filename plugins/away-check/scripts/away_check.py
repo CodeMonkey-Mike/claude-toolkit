@@ -269,7 +269,7 @@ def load_rules(rules: Path) -> dict[str, Any]:
     data = json.loads(rules.read_text(encoding="utf-8"))
     if not isinstance(data, dict) or not isinstance(data.get("checks"), list):
         raise ValueError("it needs a `checks` list")
-    return data  # type: ignore[return-value]
+    return data
 
 
 def run_all(rules: Path) -> list[Result]:
