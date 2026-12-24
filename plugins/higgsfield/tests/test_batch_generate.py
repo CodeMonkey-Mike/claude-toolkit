@@ -293,42 +293,37 @@ def test_chunks_json_is_read_as_utf8(fakes: Any, monkeypatch: pytest.MonkeyPatch
     assert fakes.page.calls == [("wait", 500), VOICE, DOM, ("query_selector", "textarea"), *typed("textarea", "Grüße")]
 
 
-# ---- a chunk with no "file" or no "text": each key is looked up where it always was (order T16, 2026-12-20)
+# ---- a chunk with no "file" or no "text" fails before the step that needs it: no "file" before GENERATE, so no credits
+# are spent on it, and no "text" before the prompt field is touched (order T17, 2026-12-24)
 
 
-@pytest.mark.parametrize(("clicked", "take", "after_typing"), [
-    (True, TAKE, [("click_generate",), ("wait_for_new_mp3",)]),
-    (False, None, [("click_generate",)]),
-    (True, None, [("click_generate",), ("wait_for_new_mp3",)]),
-])
-def test_a_chunk_with_no_file_is_typed_and_generated_before_its_key_error(
-        fakes: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str], logged: Any,
-        clicked: bool, take: str | None, after_typing: list[tuple[str]]) -> None:
+def test_a_chunk_with_no_file_is_typed_but_never_generated(
+        fakes: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str],
+        logged: Any) -> None:
     audio = start(monkeypatch, tmp_path, [{"text": "one"}])
-    fakes.click.answers = [clicked]
     fakes.click.effect = logged("click_generate")
-    fakes.wait.answers = [take]
     fakes.wait.effect = logged("wait_for_new_mp3")
     with pytest.raises(KeyError) as raised:
         bg.main()
     assert raised.value.args == ("file",)
-    assert fakes.page.calls == [("wait", 500), VOICE, DOM, ("query_selector", "textarea"), *typed("textarea", "one"),
-                                *after_typing]
+    assert fakes.click.calls == []
+    assert fakes.page.calls == [("wait", 500), VOICE, DOM, ("query_selector", "textarea"), *typed("textarea", "one")]
     assert capsys.readouterr() == (WARNING + "VOICE: MIKE-CLONE\n", "")
     assert not (audio / "_manifest.json").exists()
     assert fakes.connection.events == ["enter", "exit"]
 
 
-def test_a_chunk_with_no_text_clears_the_prompt_field_before_its_key_error(
+def test_a_chunk_with_no_text_fails_before_the_prompt_field_is_looked_for(
         fakes: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str],
         logged: Any) -> None:
     audio = start(monkeypatch, tmp_path, [{"file": "chunk-01.mp3"}])
     fakes.click.effect = logged("click_generate")
+    fakes.wait.effect = logged("wait_for_new_mp3")
     with pytest.raises(KeyError) as raised:
         bg.main()
     assert raised.value.args == ("text",)
-    assert fakes.page.calls == [("wait", 500), VOICE, DOM, ("query_selector", "textarea"), ("click", "textarea"),
-                                ("wait", 150), ("press", "Control+A"), ("press", "Delete"), ("wait", 120)]
+    assert fakes.click.calls == []
+    assert fakes.page.calls == [("wait", 500), VOICE, DOM]
     assert capsys.readouterr() == (WARNING + "VOICE: MIKE-CLONE\n", "")
     assert not (audio / "_manifest.json").exists()
     assert fakes.connection.events == ["enter", "exit"]
