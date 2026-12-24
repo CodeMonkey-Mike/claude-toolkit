@@ -69,13 +69,8 @@ def inventory(live: list[reconcile_chats.LiveChat], reg: pool.Registry) -> tuple
     return chats, known
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser(description="List every ChatGPT conversation on the account (read-only).")
-    ap.add_argument("--json", default=None, help="write the full list to this file")
-    ap.add_argument("--registry", default=None, help="alternate registry path (tests)")
-    args = ap.parse_args()
-    reg = pool.load(Path(args.registry) if args.registry else None)
-
+def _read_account() -> tuple[list[reconcile_chats.LiveChat], list[str]]:
+    """One browser session: every conversation on the account, and what went wrong while listing them."""
     from playwright.sync_api import sync_playwright
     with sync_playwright() as p:
         ctx = pool.launch_profile(p)
@@ -86,6 +81,27 @@ def main() -> None:
             live, errors = reconcile_chats.list_live(page)
         finally:
             ctx.close()
+    return live, errors
+
+
+def _print_rows(chats: list[Row]) -> None:
+    """The first SHOWN chats, one line each, then how many more there are."""
+    for c in chats[:SHOWN]:
+        tag = f"[{c['registered']}: {c['purpose']}]" if c["registered"] else ""
+        title = (c["title"] or "(untitled)")[:45]
+        print(f"  {title:<46} {c['bucket']:<9} {str(c['update_time'])[:10]}  {tag}")
+    if len(chats) > SHOWN:
+        print(f"  ... {len(chats) - SHOWN} more (see --json)")
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description="List every ChatGPT conversation on the account (read-only).")
+    ap.add_argument("--json", default=None, help="write the full list to this file")
+    ap.add_argument("--registry", default=None, help="alternate registry path (tests)")
+    args = ap.parse_args()
+    reg = pool.load(Path(args.registry) if args.registry else None)
+
+    live, errors = _read_account()
     for e in errors:
         print("WARNING:", e, file=sys.stderr)
 
@@ -93,12 +109,7 @@ def main() -> None:
     vis = sum(1 for c in chats if c["bucket"] == "visible")
     print(f"\nConversations: {len(chats)}  (visible: {vis}, archived: {len(chats) - vis})")
     print(f"Registry matches: {sum(1 for c in chats if c['registered'])} of {len(known)}\n")
-    for c in chats[:SHOWN]:
-        tag = f"[{c['registered']}: {c['purpose']}]" if c["registered"] else ""
-        title = (c["title"] or "(untitled)")[:45]
-        print(f"  {title:<46} {c['bucket']:<9} {str(c['update_time'])[:10]}  {tag}")
-    if len(chats) > SHOWN:
-        print(f"  ... {len(chats) - SHOWN} more (see --json)")
+    _print_rows(chats)
 
     if args.json:
         report = {"scanned_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"), "chats": chats}
