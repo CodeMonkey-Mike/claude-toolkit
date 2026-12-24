@@ -43,7 +43,7 @@ here 2026-12-11, kitchen rollout Phase 1). Each agent reads this file before it 
 ## Git and pull requests
 
 - **Push:** `git -c http.version=HTTP/1.1 push -u origin <branch>`.
-- **Commit trailer:** `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`
+- **Commit trailer:** `Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>`
 - **gh:** `"C:\Program Files\GitHub CLI\gh.exe"`. An agent's shell often has no `gh` on its PATH.
 - **Open a PR:** `gh pr create --repo CodeMonkey-Mike/claude-toolkit --base master --title "..." --body-file -`.
   - The body goes on stdin (a heredoc), so no file is written: the chef has no Write tool.
