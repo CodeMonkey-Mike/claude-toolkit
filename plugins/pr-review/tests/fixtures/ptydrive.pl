@@ -21,13 +21,14 @@ die "token length" unless length($T) == 108;
 my ($l1, $l2) = (substr($T, 0, 79), "  " . substr($T, 79));   # wrapped at 80 columns, second line indented
 
 # name => [repos, [[wait for, seconds to wait first, bytes to send], ...]]; wait for: 0 nothing, 1 the prompt,
-# 2 the fake gh's first call (the script is running and has hidden input, but hasn't asked for the token yet)
+# 2 the fake gh's first call (the script is running and has hidden input, but hasn't asked for the token yet),
+# 3 the script's end (a fixed wait was too short on a busy PC, 2026-12-24: the script's own clean-up took the Enter)
 my %steps = (
   normal        => ["me/one", [[1, 0.3, "$l1\r$l2"], [0, 0.8, "\r"], [0, 2.5, "\r"]]],
   label_first   => ["me/one", [[1, 0.3, "Your OAuth token (valid for 1 year):\r$l1\r$l2"], [0, 1.5, "\r"]]],
   label_noenter => ["me/one", [[1, 0.3, "Your OAuth token (valid for 1 year):\r$l1\r$l2"], [0, 3.0, ""]]],
   repaste       => ["me/one", [[1, 0.3, "$l1\r$l2"], [0, 1.0, "$l1\r$l2"], [0, 1.5, "\r"]]],
-  early_fail    => ["me/one me/missing", [[2, 0.3, $T], [0, 5.0, "\r"]]],   # during 2 s checks; Enter after the end
+  early_fail    => ["me/one me/missing", [[2, 0.3, $T], [3, 0.5, "\r"]]],   # during 2 s checks; Enter after the end
   ctrlc_twice   => ["me/one", [[1, 0.3, "\x03"], [0, 0.15, "\x03"], [0, 1.5, "typed-after\r"]]],
 );
 my $s = $steps{$scenario} or die "unknown scenario $scenario";
@@ -69,6 +70,7 @@ for my $step (@$plan) {
   my $end = time + 20;
   pump(0.1) while ($wait_for == 1 && $out !~ /Paste the token now/ && time < $end);
   pump(0.1) while ($wait_for == 2 && !-e "$scratch/gh-started" && time < $end);
+  pump(0.1) while ($wait_for == 3 && $out !~ /\[script exit/ && time < $end);
   pump($delay);
   syswrite($m, $bytes) if length $bytes;
 }
