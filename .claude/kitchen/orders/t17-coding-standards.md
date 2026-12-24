@@ -10,7 +10,8 @@ beside this one, and Mike is using the PC.
 
 **Memory:** the CryptoRich kitchens ran this PC out of memory twice on 2026-12-24, and every kitchen stopped.
 - `python scripts/check.py`, any pytest run over more than one file, and any install are heavy runs: one at a time in
-  this order, and only with more than 9 GB free:
+  this order, and only with more than 5.5 GB free (corrected the same day: the session's 9 GB came from CryptoRich's
+  Node runs; the full check here and social-media's quick check, both at once, took 1.6 GB with Mike's browser open):
   `powershell -NoProfile -Command "'{0:N1}' -f ((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB)"`.
 - If memory stays under that for 15 minutes, say so in the ledger and keep waiting.
 - Every agent stops what it started before it reports.
