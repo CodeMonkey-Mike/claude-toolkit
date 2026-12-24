@@ -441,14 +441,12 @@ def probe_session(name: str, reg_path: RegPath = None) -> Generator[Page]:
             yield page
         finally:
             try:
-                if "/c/" in page.url:
-                    reg = confirm_and_register(page, purpose, "_probe", reg_path)
-                    if reg:
-                        retire_url(reg["url"], "probe session ended", reg_path)
-                else:
+                if "/c/" not in page.url:
                     print(f"  [probe] not on a /c/ conversation at exit ({page.url}); "
                           "nothing to register — if the probe created chats elsewhere, "
                           "reconcile_chats will list them for review")
+                elif reg := confirm_and_register(page, purpose, "_probe", reg_path):
+                    retire_url(reg["url"], "probe session ended", reg_path)
                 chat_delete.sweep_retired(page, reg_path)
             except Exception as e:
                 print("  [probe] exit cleanup error: " + str(e).splitlines()[0])

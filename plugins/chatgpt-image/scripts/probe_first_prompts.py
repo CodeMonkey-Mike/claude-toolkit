@@ -45,14 +45,14 @@ async (cid) => {
 """
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser(description="Print the first user prompts of each chat id (read-only).")
-    ap.add_argument("--ids", required=True, help="text file, one chat id per line")
-    ap.add_argument("--json", default=None, help="also write the results to this file")
-    args = ap.parse_args()
+def _print_prompts(prompts: list[str]) -> None:
+    """A chat's first prompts, one line each, numbered from 1."""
+    for i, text in enumerate(prompts, 1):
+        print(f"  [{i}] {text or '(image/file-only message)'}")
 
-    ids = [s.strip() for s in Path(args.ids).read_text(encoding="utf-8-sig").splitlines() if s.strip()]
 
+def _ask_each(ids: list[str]) -> list[dict[str, object]]:
+    """One browser session: each chat's answer to _FIRST_PROMPTS_JS, said as it comes in."""
     from playwright.sync_api import sync_playwright
     results = []
     with sync_playwright() as p:
@@ -68,11 +68,22 @@ def main() -> None:
                     print(f"\n### {cid}\n  ERROR {r['error']}")
                 else:
                     print(f"\n### {r.get('title')}  ({cid[:8]}…, {r['user_messages']} user msgs)")
-                    for i, text in enumerate(r["prompts"], 1):
-                        print(f"  [{i}] {text or '(image/file-only message)'}")
+                    _print_prompts(r["prompts"])
                 page.wait_for_timeout(400)   # gentle pacing
         finally:
             ctx.close()
+    return results
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description="Print the first user prompts of each chat id (read-only).")
+    ap.add_argument("--ids", required=True, help="text file, one chat id per line")
+    ap.add_argument("--json", default=None, help="also write the results to this file")
+    args = ap.parse_args()
+
+    ids = [s.strip() for s in Path(args.ids).read_text(encoding="utf-8-sig").splitlines() if s.strip()]
+
+    results = _ask_each(ids)
     if args.json:
         Path(args.json).write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")
         print(f"\nWrote {args.json}")

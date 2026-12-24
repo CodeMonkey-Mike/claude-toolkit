@@ -47,6 +47,37 @@ OPEN_RE = re.compile(
 PROFILE_RE = re.compile(r"chatgpt-profile|chatgpt\.com")
 
 
+def _exempt(f: Path, rel: str, allow: set[str]) -> bool:
+    """A file the lint leaves alone: in a skipped folder, allowed on the command line, or the pool's own."""
+    if any(part in SKIP_DIRS for part in f.parts):
+        return True
+    return rel in allow or (f.parent.resolve() == HERE and f.name in ALLOW)
+
+
+def _openers(text: str) -> list[tuple[int, str]]:
+    """The lines of one script that open the profile: (line number, the line cut to 110 characters)."""
+    if not PROFILE_RE.search(text):
+        return []  # a Playwright script on some OTHER profile is not our business
+    return [(n, line.strip()[:110]) for n, line in enumerate(text.splitlines(), 1) if OPEN_RE.search(line)]
+
+
+def _scan(root: Path, allow: set[str]) -> list[tuple[str, int, str]]:
+    """Every opener below `root`: (file, line number, the line). A file that can't be read is skipped."""
+    hits: list[tuple[str, int, str]] = []
+    for f in root.rglob("*"):
+        if f.suffix not in EXTS or not f.is_file():
+            continue
+        rel = f.relative_to(root).as_posix()
+        if _exempt(f, rel, allow):
+            continue
+        try:
+            text = f.read_text(encoding="utf-8", errors="replace")
+        except Exception:
+            continue
+        hits.extend((rel, n, line) for n, line in _openers(text))
+    return hits
+
+
 def main():
     ap = argparse.ArgumentParser(description="Flag chatgpt.com / chatgpt-profile openers "
                                              "outside the chat pool.")
@@ -57,24 +88,7 @@ def main():
     args = ap.parse_args()
     root = Path(args.root).resolve()
     allow = {a.replace("\\", "/") for a in args.allow}
-    hits = []
-    for f in root.rglob("*"):
-        if f.suffix not in EXTS or not f.is_file():
-            continue
-        rel = f.relative_to(root).as_posix()
-        if any(part in SKIP_DIRS for part in f.parts):
-            continue
-        if rel in allow or (f.parent.resolve() == HERE and f.name in ALLOW):
-            continue
-        try:
-            text = f.read_text(encoding="utf-8", errors="replace")
-        except Exception:
-            continue
-        if not PROFILE_RE.search(text):
-            continue  # a Playwright script on some OTHER profile is not our business
-        for n, line in enumerate(text.splitlines(), 1):
-            if OPEN_RE.search(line):
-                hits.append((rel, n, line.strip()[:110]))
+    hits = _scan(root, allow)
     if not hits:
         print("  ok — no chatgpt.com / chatgpt-profile opener outside the pool")
         return 0
