@@ -24,6 +24,7 @@ import platform
 import shutil
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from typing import TypedDict
 
@@ -280,33 +281,54 @@ def cmd_json() -> int:
     return 0
 
 
+def _get_deps_macos(missing: list[str]) -> bool:
+    """Install through brew, then look again."""
+    ok, msg = _install_macos(missing)
+    print(f"[setup] {msg}", file=sys.stderr)
+    if not ok:
+        return False
+    still_missing = _check_binaries()
+    if still_missing:
+        print(f"[setup] still missing after install: {', '.join(still_missing)}", file=sys.stderr)
+        return False
+    return True
+
+
+def _get_deps_linux(missing: list[str]) -> bool:
+    print("[setup] dependencies missing on Linux — please install:", file=sys.stderr)
+    print("  " + _install_hint_linux(missing), file=sys.stderr)
+    return False
+
+
+def _get_deps_windows(missing: list[str]) -> bool:
+    print("[setup] dependencies missing on Windows — please install:", file=sys.stderr)
+    print("  " + _install_hint_windows(missing), file=sys.stderr)
+    return False
+
+
+# What to do about missing binaries, by platform.system(). True means they are all there now.
+GET_DEPS: dict[str, Callable[[list[str]], bool]] = {
+    "Darwin": _get_deps_macos,
+    "Linux": _get_deps_linux,
+    "Windows": _get_deps_windows,
+}
+
+
+def _get_deps(missing: list[str]) -> bool:
+    """Install the missing binaries, or say how to; True when they are all there now."""
+    system = platform.system()
+    if system in GET_DEPS:
+        return GET_DEPS[system](missing)
+    print(f"[setup] unsupported platform ({system}) for auto-install. Install manually:", file=sys.stderr)
+    print(f"  missing: {', '.join(missing)}", file=sys.stderr)
+    return False
+
+
 def cmd_install() -> int:
     missing = _check_binaries()
-    installed_deps = False
-    if missing:
-        system = platform.system()
-        if system == "Darwin":
-            ok, msg = _install_macos(missing)
-            print(f"[setup] {msg}", file=sys.stderr)
-            if not ok:
-                return 2
-            still_missing = _check_binaries()
-            if still_missing:
-                print(f"[setup] still missing after install: {', '.join(still_missing)}", file=sys.stderr)
-                return 2
-            installed_deps = True
-        elif system == "Linux":
-            print("[setup] dependencies missing on Linux — please install:", file=sys.stderr)
-            print("  " + _install_hint_linux(missing), file=sys.stderr)
-            return 2
-        elif system == "Windows":
-            print("[setup] dependencies missing on Windows — please install:", file=sys.stderr)
-            print("  " + _install_hint_windows(missing), file=sys.stderr)
-            return 2
-        else:
-            print(f"[setup] unsupported platform ({system}) for auto-install. Install manually:", file=sys.stderr)
-            print(f"  missing: {', '.join(missing)}", file=sys.stderr)
-            return 2
+    if missing and not _get_deps(missing):
+        return 2
+    installed_deps = bool(missing)
 
     created = _scaffold_env()
     if created:

@@ -12,8 +12,9 @@ import json
 import shutil
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
-from typing import TypedDict
+from typing import Any, NamedTuple, TypedDict
 
 
 class VideoMetadata(TypedDict):
@@ -205,6 +206,41 @@ def extract(
     ]
 
 
+class Options(NamedTuple):
+    """The command line's options, with the values they have when not given."""
+
+    fps: float | None = None
+    resolution: int = 512
+    max_frames: int = 100
+    start: str | None = None
+    end: str | None = None
+
+
+# Each option's field in Options, and what reads its value.
+OPTIONS: dict[str, tuple[str, Callable[[str], Any]]] = {
+    "--fps": ("fps", float),
+    "--resolution": ("resolution", int),
+    "--max-frames": ("max_frames", int),
+    "--start": ("start", str),
+    "--end": ("end", str),
+}
+
+
+def parse_options(args: list[str]) -> Options:
+    """The options in these arguments; of a repeated one, the last. An unknown argument is skipped alone, so the one
+    after it is read as an option itself."""
+    given: dict[str, Any] = {}
+    i = 0
+    while i < len(args):
+        if args[i] not in OPTIONS:
+            i += 1
+            continue
+        field, read = OPTIONS[args[i]]
+        given[field] = read(args[i + 1])
+        i += 2
+    return Options(**given)
+
+
 if __name__ == "__main__":
     if len(sys.argv) < 3:
         print(
@@ -216,36 +252,11 @@ if __name__ == "__main__":
 
     video = sys.argv[1]
     out = Path(sys.argv[2])
-    args = sys.argv[3:]
-
-    fps_override = None
-    resolution = 512
-    max_frames = 100
-    start_arg = None
-    end_arg = None
-    i = 0
-    while i < len(args):
-        if args[i] == "--fps":
-            fps_override = float(args[i + 1])
-            i += 2
-        elif args[i] == "--resolution":
-            resolution = int(args[i + 1])
-            i += 2
-        elif args[i] == "--max-frames":
-            max_frames = int(args[i + 1])
-            i += 2
-        elif args[i] == "--start":
-            start_arg = args[i + 1]
-            i += 2
-        elif args[i] == "--end":
-            end_arg = args[i + 1]
-            i += 2
-        else:
-            i += 1
+    options = parse_options(sys.argv[3:])
 
     meta = get_metadata(video)
-    start_sec = parse_time(start_arg)
-    end_sec = parse_time(end_arg)
+    start_sec = parse_time(options.start)
+    end_sec = parse_time(options.end)
     full_duration = meta["duration_seconds"]
 
     effective_start = start_sec if start_sec is not None else 0.0
@@ -254,18 +265,18 @@ if __name__ == "__main__":
 
     focused = start_sec is not None or end_sec is not None
     if focused:
-        fps, target = auto_fps_focus(effective_duration, max_frames=max_frames)
+        fps, target = auto_fps_focus(effective_duration, max_frames=options.max_frames)
     else:
-        fps, target = auto_fps(effective_duration, max_frames=max_frames)
-    if fps_override is not None:
-        fps = fps_override
+        fps, target = auto_fps(effective_duration, max_frames=options.max_frames)
+    if options.fps is not None:
+        fps = options.fps
         target = max(1, int(round(fps * effective_duration)))
 
     frames = extract(
         video, out,
         fps=fps,
-        resolution=resolution,
-        max_frames=max_frames,
+        resolution=options.resolution,
+        max_frames=options.max_frames,
         start_seconds=start_sec,
         end_seconds=end_sec,
     )

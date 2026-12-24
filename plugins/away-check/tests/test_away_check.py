@@ -283,6 +283,31 @@ def test_run_exits_2_without_a_rules_file(tmp_path: Path) -> None:
     assert run_script(["run", "--repo", str(tmp_path)]).returncode == 2
 
 
+# ---- reading the rules file
+
+def write_rules(tmp_path: Path, text: str) -> Path:
+    rules = tmp_path / "away-check.json"
+    rules.write_text(text, encoding="utf-8")
+    return rules
+
+
+@pytest.mark.parametrize("text", [
+    '["checks"]', '"checks"', "12", "null",  # not a JSON object
+    "{}", '{"timeout": 5}', '{"checks": null}', '{"checks": {"name": "x"}}',  # an object with no `checks` list
+])
+def test_a_rules_file_without_a_checks_list_is_refused(tmp_path: Path, text: str) -> None:
+    with pytest.raises(ValueError) as refused:
+        ac.load_rules(write_rules(tmp_path, text))
+    assert str(refused.value) == "it needs a `checks` list"
+
+
+def test_a_valid_rules_file_comes_back_whole(tmp_path: Path) -> None:
+    """Every key, also one away_check.py doesn't know, and `checks` as written: run_all drops what isn't a check."""
+    text = '{"checks": [{"name": "Caf\u00e9"}, "stray"], "phrases": ["\\\\bciao\\\\b"], "timeout": 5, "note": {"by": null}}'
+    assert ac.load_rules(write_rules(tmp_path, text)) == {
+        "checks": [{"name": "Caf\u00e9"}, "stray"], "phrases": [r"\bciao\b"], "timeout": 5, "note": {"by": None}}
+
+
 def test_the_template_is_a_valid_rules_file() -> None:
     data = ac.load_rules(PLUGIN / "templates" / "away-check.json")
     for check in data["checks"]:
