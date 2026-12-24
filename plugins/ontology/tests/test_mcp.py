@@ -150,6 +150,19 @@ def test_two_terms_with_one_name_are_both_shown(repo: Path) -> None:
                                "- price-feed: the pricing notes, 2026-12; draft, not certified"]
 
 
+def test_two_terms_with_one_name_are_laid_out_one_after_the_other(repo: Path) -> None:
+    wallet = term("wallet")
+    edit(repo, "    meaning: The latest price of each coin.\n",
+         "    meaning: The latest price of each coin.\n    names: [price-feed, purse]\n")
+    assert term(" purse ") == [
+        "'purse' names 2 terms: wallet, price-feed. Each is below.",
+        "", *wallet[:wallet.index("")],
+        "", "price-feed (data): draft, not certified", "meaning: The latest price of each coin.",
+        "names: price-feed, purse", "lives in:", "- files: src/lib/prices.ts", "- graphql: PricesQuery",
+        "", "Sources:", f"- wallet: {SPEC}; {ROBIN}", f"- account: {SPEC}; {ROBIN}",
+        "- price-feed: the pricing notes, 2026-12; draft, not certified"]
+
+
 @pytest.mark.parametrize("asked", ["wallet", " wallet ", "Wallet", "WALLET"])
 def test_impact_answers_an_id_that_another_term_has_as_a_name(repo: Path, capsys: pytest.CaptureFixture[str],
                                                                asked: str) -> None:
@@ -163,6 +176,15 @@ def test_impact_answers_an_id_that_another_term_has_as_a_name(repo: Path, capsys
                              f"- checkout: {SPEC}; draft, not certified",
                              f"- payment: {SPEC}; draft, not certified",
                              f"- dashboard: {SPEC}; draft, not certified"]
+
+
+def test_impact_takes_an_id_in_any_letter_case_before_a_name(repo: Path) -> None:
+    """payment has no names, so only dashboard has "Payment" as a name: the id still wins."""
+    edit(repo, "    meaning: The member's first page after sign-in.\n",
+         "    meaning: The member's first page after sign-in.\n    names: [Payment]\n")
+    for asked in ("payment", "PAYMENT"):
+        assert impact(asked)[:4] == ["impact of payment", "depends on it, directly or through a chain: (none)",
+                                     "used by: (none)", f"'{asked}' is also a name of dashboard."]
 
 
 def test_ids_that_differ_only_in_letter_case_are_each_answered(repo: Path) -> None:
@@ -199,6 +221,28 @@ def test_at_most_three_suggestions(repo: Path) -> None:
 
 def test_an_unknown_name_with_nothing_close(repo: Path) -> None:
     assert term("zzzz") == ["'zzzz' is not in the ontology: no term has that id or name, nor one close to it."]
+
+
+def test_a_near_miss_of_an_id_that_is_also_a_name_is_suggested_once(repo: Path) -> None:
+    """Asked in capitals and with outer spaces: the answer drops the spaces and still finds the id."""
+    assert term("          WALET ") == [
+        "'WALET' is not in the ontology: no term has that id or name. The closest:", "- wallet",
+        "", "Sources:", f"- wallet: {SPEC}; {ROBIN}"]
+
+
+def test_an_id_and_a_name_in_capitals_are_found_and_shown_as_the_file_writes_them(repo: Path) -> None:
+    edit(repo, "  - id: payment\n", "  - id: VAT\n    names: [GST RATE, Gst rate]\n")
+    assert term("vat")[0] == "VAT (feature): draft, not certified"
+    assert term("vatt")[1:3] == ["- VAT", ""]
+    assert term("gst ratee")[1:3] == ["- GST RATE (a name of VAT)", ""]
+
+
+def test_a_close_name_that_two_terms_have_gives_both(repo: Path) -> None:
+    edit(repo, "    meaning: The latest price of each coin.\n",
+         "    meaning: The latest price of each coin.\n    names: [purse]\n")
+    assert term("purs")[1:] == ["- purse (a name of wallet, price-feed)",
+                                "", "Sources:", f"- wallet: {SPEC}; {ROBIN}",
+                                "- price-feed: the pricing notes, 2026-12; draft, not certified"]
 
 
 def test_impact_holds_the_lines_of_the_command(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
