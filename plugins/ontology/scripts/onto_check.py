@@ -31,7 +31,7 @@ from rdflib.term import Identifier, Node
 
 from onto_glossary import glossary_problems
 from onto_graph import ONTO, SH, local_id, relation_problems
-from onto_load import Ontology
+from onto_load import Ontology, Term
 from onto_places import file_problem, page_problem, routes
 from onto_yaml import OntologyError
 
@@ -116,10 +116,10 @@ def relation_findings(graph: Graph, base: str) -> list[Finding]:
     return [Finding(FAIL, "relations", problem) for problem in relation_problems(graph, base)]
 
 
-def place_findings(root: Path, onto: Ontology) -> list[Finding]:
+def place_findings(root: Path, terms: list[Term]) -> list[Finding]:
     known = routes(root)
     found: list[Finding] = []
-    for term in onto.terms:
+    for term in terms:
         problems = [file_problem(root, f) for f in term.files] + [page_problem(known, p) for p in term.pages]
         found += [Finding(FAIL, f"term '{term.id}'", p) for p in problems if p is not None]
     return found
@@ -140,7 +140,7 @@ def certified_count(graph: Graph) -> tuple[int, int, int]:
 
 def check(root: Path, onto: Ontology, graph: Graph) -> tuple[list[Finding], str]:
     """Every finding, worst first, and the certified line."""
-    found = (shacl_findings(graph, onto.base) + relation_findings(graph, onto.base) + place_findings(root, onto)
+    found = (shacl_findings(graph, onto.base) + relation_findings(graph, onto.base) + place_findings(root, onto.terms)
              + glossary_findings(root, onto))
     certified, live, retired = certified_count(graph)
     line = f"certified: {certified} of {live} live terms"
