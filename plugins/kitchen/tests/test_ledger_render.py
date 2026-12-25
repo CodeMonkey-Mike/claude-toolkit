@@ -8,6 +8,8 @@ import importlib.util
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 _spec = importlib.util.spec_from_file_location("ledger", Path(__file__).resolve().parent.parent / "scripts" / "ledger.py")
 assert _spec is not None and _spec.loader is not None
 ledger: Any = importlib.util.module_from_spec(_spec)
@@ -201,3 +203,62 @@ def test_a_finished_order_with_nothing_found_shows_its_decisions_and_summary() -
         timeline=["2026-12-04 08:00:00Z ledger started for .kitchen/orders/s2.md"],
     )
     assert ledger.render(led) == FINISHED_WITH_A_DROP
+
+
+# A ledger with a field missing or of another type: what render does today, pinned before the ledger got its types
+# (order T19). A crash here is what the script does, not what it should do.
+def test_the_fields_a_page_can_do_without() -> None:
+    led = a_ledger()
+    for key in ("finished", "found", "summary"):
+        del led[key]
+    assert ledger.render(led) == JUST_STARTED
+
+
+@pytest.mark.parametrize("key", ["title", "order", "started", "updated", "waiting", "tickets", "decisions", "timeline"])
+def test_a_page_needs_every_other_field(key: str) -> None:
+    led = a_ledger()
+    del led[key]
+    with pytest.raises(KeyError, match=key):
+        ledger.render(led)
+
+
+@pytest.mark.parametrize("key", ["id", "title", "state", "branch", "pr", "note", "counts"])
+def test_a_row_needs_every_field_it_shows(key: str) -> None:
+    t = a_ticket("T1", "x", "planned")
+    del t[key]
+    with pytest.raises(KeyError, match=key):
+        ledger.render(a_ledger(tickets=[t]))
+
+
+def test_a_row_needs_no_history_and_no_dependencies_but_every_counter() -> None:
+    t = a_ticket("T1", "x", "planned")
+    del t["history"], t["after"]
+    assert "| T1 | x | planned |  |  | 0 | 0 | 0 |  |\n" in ledger.render(a_ledger(tickets=[t]))
+    del t["counts"]["bot_round"]
+    with pytest.raises(KeyError, match="bot_round"):
+        ledger.render(a_ledger(tickets=[t]))
+
+
+def test_values_of_another_type_are_printed_where_the_page_only_prints_them() -> None:
+    t = a_ticket("T1", "x", "cooked", branch=5, pr=14, counts={"cook_round": "2", "taster_fail": None, "bot_round": 1.5})
+    page = ledger.render(a_ledger(title=7, order=None, waiting=None, tickets=[t], decisions=[3], timeline="ab"))
+    assert "# Kitchen ledger: 7\n" in page and "Order: `None` · started" in page
+    assert "**Waiting on Mike:** nothing" in page
+    assert "**0 of 1 merged**\n" in page  # a state the script doesn't know counts as a ticket, and nowhere else
+    assert "| T1 | x | cooked | `5` | #14 | 2 | None | 1.5 |  |\n" in page
+    assert "## Decisions\n\n- 3\n" in page and page.endswith("## Timeline\n\n- a\n- b\n")
+
+
+@pytest.mark.parametrize(("changes", "error"), [
+    ({"tickets": None}, TypeError),
+    ({"tickets": ["T1"]}, TypeError),
+    ({"tickets": [a_ticket("T1", "x", "planned", note=None)]}, AttributeError),
+    ({"tickets": [a_ticket("T1", "x", "planned", id=1)]}, AttributeError),
+    ({"tickets": [a_ticket("T1", "x", "planned", counts=None)]}, TypeError),
+    ({"summary": ["a list"]}, TypeError),
+    ({"decisions": 3}, TypeError),
+    ({"timeline": None}, TypeError),
+])
+def test_a_value_the_page_cannot_use_stops_it(changes: dict[str, object], error: type[Exception]) -> None:
+    with pytest.raises(error):
+        ledger.render(a_ledger(**changes))

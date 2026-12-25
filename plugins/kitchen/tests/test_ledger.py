@@ -1,6 +1,8 @@
 """Tests for the kitchen ledger (scripts/ledger.py), each in its own temp folder."""
 import importlib.util
 import json
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -149,3 +151,251 @@ def test_found_works_on_a_ledger_written_before_it_existed(d: Path) -> None:
     (d / "ledger.json").write_text(json.dumps(led), encoding="utf-8")
     assert run("found", d, "a note") == 0
     assert state(d)["found"] == ["a note"]
+
+
+# What the file holds, and what the script does when it is old or broken. Written before the ledger got its types
+# (order T19), against the untouched script: a crash pinned here is what the script does today, not what it should do.
+AT = "2026-12-25 10:00:00Z"
+
+WHOLE_FILE = """\
+{
+ "title": "S1: the café order",
+ "order": ".kitchen/orders/s1.md",
+ "started": "2026-12-25 10:00:00Z",
+ "updated": "2026-12-25 10:00:00Z",
+ "finished": "2026-12-25 10:00:00Z",
+ "waiting": "Mike: may T2 go?",
+ "tickets": [
+  {
+   "id": "T1",
+   "title": "first",
+   "state": "merged",
+   "branch": "kitchen/s1-T1",
+   "pr": "14",
+   "after": [],
+   "note": "clean",
+   "counts": {
+    "cook_round": 1,
+    "taster_fail": 0,
+    "bot_round": 0
+   },
+   "history": [
+    "2026-12-25 10:00:00Z planned",
+    "2026-12-25 10:00:00Z cooking",
+    "2026-12-25 10:00:00Z merged: clean"
+   ]
+  },
+  {
+   "id": "T2",
+   "title": "second",
+   "state": "dropped",
+   "branch": "",
+   "pr": "",
+   "after": [
+    "T1"
+   ],
+   "note": "",
+   "counts": {
+    "cook_round": 0,
+    "taster_fail": 1,
+    "bot_round": 0
+   },
+   "history": [
+    "2026-12-25 10:00:00Z planned",
+    "2026-12-25 10:00:00Z dropped"
+   ]
+  }
+ ],
+ "decisions": [
+  "2026-12-25 10:00:00Z kept it"
+ ],
+ "found": [
+  "utils.py:40"
+ ],
+ "timeline": [
+  "2026-12-25 10:00:00Z ledger started for .kitchen/orders/s1.md",
+  "2026-12-25 10:00:00Z T1 planned: first",
+  "2026-12-25 10:00:00Z T2 planned: second (after T1)",
+  "2026-12-25 10:00:00Z T1 cooking",
+  "2026-12-25 10:00:00Z T1 merged (PR #14): clean",
+  "2026-12-25 10:00:00Z T2 taster_fail -> 1",
+  "2026-12-25 10:00:00Z waiting on Mike: Mike: may T2 go?",
+  "2026-12-25 10:00:00Z decision: kept it",
+  "2026-12-25 10:00:00Z found: utils.py:40",
+  "2026-12-25 10:00:00Z T2 dropped",
+  "2026-12-25 10:00:00Z order finished"
+ ],
+ "summary": "1 of 2 merged"
+}
+"""
+
+
+def test_the_whole_file_keeps_its_keys_and_layout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(ledger, "now", lambda: AT)
+    k = tmp_path / "k"
+    for name, *rest in [
+        ["init", "--order", ".kitchen/orders/s1.md", "--title", "S1: the café order"],
+        ["add", "T1", "first"],
+        ["add", "T2", "second", "--after", "T1"],
+        ["set", "T1", "cooking", "--branch", "kitchen/s1-T1"],
+        ["set", "T1", "merged", "--pr", "#14", "--note", "clean"],
+        ["bump", "T2", "taster_fail"],
+        ["waiting", "Mike: may T2 go?"],
+        ["decision", "kept it"],
+        ["found", "utils.py:40"],
+        ["set", "T2", "dropped"],
+        ["done", "--summary", "1 of 2 merged"],
+    ]:
+        assert run(name, k, *rest) == 0
+    assert (k / "ledger.json").read_text(encoding="utf-8") == WHOLE_FILE
+
+
+# A ledger as the script's first version (0.1.0) wrote it: no `found`.
+OLD_KEYS = ["title", "order", "started", "updated", "finished", "waiting", "tickets", "decisions", "timeline", "summary"]
+OLD_FILE = """\
+{"title": "S0", "order": "orders/s0.md", "started": "2026-12-10 09:00:00Z", "updated": "2026-12-10 09:30:00Z",
+ "finished": "", "waiting": "", "tickets": [{"id": "T1", "title": "first", "state": "merged", "branch": "", "pr": "3",
+ "after": [], "note": "", "counts": {"cook_round": 1, "taster_fail": 0, "bot_round": 0},
+ "history": ["2026-12-10 09:00:00Z planned"]}], "decisions": [], "timeline": ["2026-12-10 09:00:00Z ledger started"],
+ "summary": ""}
+"""
+
+
+@pytest.fixture
+def old(tmp_path: Path) -> Path:
+    k = tmp_path / "old"
+    k.mkdir()
+    (k / "ledger.json").write_text(OLD_FILE, encoding="utf-8")
+    return k
+
+
+def test_a_ledger_from_before_found_is_shown(old: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert run("show", old) == 0
+    page = capsys.readouterr().out
+    assert "**1 of 1 merged**" in page and "| T1 | first | merged |  | #3 | 1 | 0 | 0 |  |" in page
+    assert "Found along the way" not in page
+    assert (old / "ledger.json").read_text(encoding="utf-8") == OLD_FILE
+
+
+@pytest.mark.parametrize(("command", "last_event"), [
+    (["add", "T2", "second"], "T2 planned: second"),
+    (["set", "T1", "tasting"], "T1 tasting"),
+    (["bump", "T1", "bot_round"], "T1 bot_round -> 1"),
+    (["waiting", "Mike: go?"], "waiting on Mike: Mike: go?"),
+    (["decision", "kept it"], "decision: kept it"),
+    (["done", "--summary", "all in"], "order finished"),
+])
+def test_a_ledger_from_before_found_still_takes_every_command(old: Path, command: list[str], last_event: str) -> None:
+    assert run(command[0], old, *command[1:]) == 0
+    led = state(old)
+    assert led["timeline"][-1].split(" ", 2)[2] == last_event
+    assert list(led) == OLD_KEYS  # the field it lacks isn't made up for it
+
+
+COMMANDS = [["show"], ["add", "T9", "x"], ["set", "T1", "tasting"], ["bump", "T1", "bot_round"], ["waiting", "x"],
+            ["decision", "x"], ["done", "--summary", "x"]]
+
+
+@pytest.mark.parametrize("command", COMMANDS, ids=lambda c: c[0])
+@pytest.mark.parametrize(("text", "error"), [
+    ("", json.JSONDecodeError), ("{not json", json.JSONDecodeError),
+    ("[]", TypeError), ("null", TypeError), ('"text"', TypeError), ("5", TypeError), ("{}", KeyError),
+])
+def test_a_broken_ledger_stops_the_command_and_stays_as_it_was(
+    d: Path, text: str, error: type[Exception], command: list[str], capsys: pytest.CaptureFixture[str],
+) -> None:
+    page = md(d)
+    capsys.readouterr()
+    (d / "ledger.json").write_text(text, encoding="utf-8")
+    with pytest.raises(error):
+        run(command[0], d, *command[1:])
+    assert (d / "ledger.json").read_text(encoding="utf-8") == text and md(d) == page
+    assert capsys.readouterr().out == ""
+
+
+@pytest.mark.parametrize(("text", "error"), [
+    ("", json.JSONDecodeError), ("{not json", json.JSONDecodeError), ("[]", AttributeError), ("null", AttributeError),
+    ("{}", KeyError), ('{"found": "text"}', AttributeError),
+])
+def test_found_on_a_broken_ledger_stops_too(d: Path, text: str, error: type[Exception]) -> None:
+    (d / "ledger.json").write_text(text, encoding="utf-8")
+    with pytest.raises(error):
+        run("found", d, "x")
+    assert (d / "ledger.json").read_text(encoding="utf-8") == text
+
+
+@pytest.mark.parametrize(("text", "last_line"), [
+    ("{not json", "json.decoder.JSONDecodeError: Expecting property name enclosed in double quotes: line 1 column 2 (char 1)"),
+    ("[]", "TypeError: list indices must be integers or slices, not str"),
+])
+def test_a_broken_ledger_ends_the_process_with_1_and_prints_nothing(tmp_path: Path, text: str, last_line: str) -> None:
+    (tmp_path / "ledger.json").write_text(text, encoding="utf-8")
+    p = subprocess.run([sys.executable, ledger.__file__, "show", str(tmp_path)], capture_output=True, text=True, check=False)
+    assert (p.returncode, p.stdout, p.stderr.splitlines()[-1]) == (1, "", last_line)
+
+
+def test_no_ledger_yet_is_said_not_crashed(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert run("show", tmp_path) == 1
+    assert capsys.readouterr().err == f"LEDGER: no ledger in {tmp_path}: start one with `init`\n"
+
+
+def test_an_unknown_ticket_is_refused_with_the_ones_there_are(d: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert run("set", d, "T9", "cooking") == 1
+    assert capsys.readouterr().err == "LEDGER: no ticket T9 in this ledger (it has: none)\n"
+    run("add", d, "T1", "x")
+    run("add", d, "T2", "y")
+    assert run("bump", d, "T9", "bot_round") == 1
+    assert capsys.readouterr().err == "LEDGER: no ticket T9 in this ledger (it has: T1, T2)\n"
+
+
+def test_a_ledger_whose_page_cannot_be_built_is_saved_without_it(d: Path) -> None:
+    page = md(d)
+    led = state(d)
+    del led["decisions"]
+    (d / "ledger.json").write_text(json.dumps(led), encoding="utf-8")
+    with pytest.raises(KeyError):
+        run("waiting", d, "Mike: go?")
+    assert state(d)["waiting"] == "Mike: go?" and md(d) == page  # ledger.json is written first, then the page
+
+
+@pytest.mark.parametrize("fresh", [[], ["--fresh"]], ids=["plain", "fresh"])
+@pytest.mark.parametrize(("text", "error"), [
+    ("", json.JSONDecodeError), ("{not json", json.JSONDecodeError), ("[]", AttributeError), ("null", AttributeError),
+    ('{"started": 5}', AttributeError),
+])
+def test_init_over_a_broken_ledger_stops_and_moves_nothing(
+    d: Path, text: str, error: type[Exception], fresh: list[str],
+) -> None:
+    (d / "ledger.json").write_text(text, encoding="utf-8")
+    with pytest.raises(error):
+        run("init", d, "--order", "o2.md", "--title", "second", *fresh)
+    assert (d / "ledger.json").read_text(encoding="utf-8") == text and not list(d.glob("ledger-*"))
+
+
+@pytest.mark.parametrize("text", [
+    "{}", '{"order": null, "finished": null}', '{"order": 5, "tickets": "text"}', '{"title": "“S1”"}',
+])
+def test_init_over_a_ledger_without_order_or_start_moves_it_aside_as_old(
+    d: Path, text: str, capsys: pytest.CaptureFixture[str],
+) -> None:
+    (d / "ledger.json").write_text(text, encoding="utf-8")
+    capsys.readouterr()
+    assert run("init", d, "--order", "o2.md", "--title", "second") == 0
+    assert capsys.readouterr().out == f"ledger: ledger started in {d} (the earlier ledger is now ledger-old.*)\n"
+    assert (d / "ledger-old.json").read_text(encoding="utf-8") == text and (d / "ledger-old.md").is_file()
+    assert state(d)["title"] == "second"
+
+
+def test_a_ledger_that_does_not_say_finished_is_unfinished(old: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    led = json.loads(OLD_FILE)
+    del led["finished"]
+    (old / "ledger.json").write_text(json.dumps(led), encoding="utf-8")
+    assert run("init", old, "--order", "orders/s0.md", "--title", "again") == 1
+    assert capsys.readouterr().err == (
+        "LEDGER: this order's ledger is unfinished (1 of 1 merged). Pick it up: `show`, then carry on from each open "
+        "ticket. To start the order over: `init --fresh`.\n")
+    del led["tickets"]
+    (old / "ledger.json").write_text(json.dumps(led), encoding="utf-8")
+    with pytest.raises(KeyError):
+        run("init", old, "--order", "orders/s0.md", "--title", "again")
+    assert not list(old.glob("ledger-*"))
