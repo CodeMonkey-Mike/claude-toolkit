@@ -7,6 +7,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 from typing import TYPE_CHECKING
+from error_line import first_line
 if TYPE_CHECKING:  # types only: nothing here runs, so importing this module needs no Playwright
     from playwright.sync_api import Locator, Page
 
@@ -78,7 +79,7 @@ def upload_ref(page: Page, ref: str | list[str] | tuple[str, ...] | None) -> boo
                 print(f"   attached reference {i}/{len(refs)}: {Path(r).name}")
         return True
     except Exception as e:
-        print("   ref upload failed:", str(e).splitlines()[0])
+        print("   ref upload failed:", first_line(e))
         return False
 
 

@@ -311,4 +311,134 @@ def test_a_valid_rules_file_comes_back_whole(tmp_path: Path) -> None:
 def test_the_template_is_a_valid_rules_file() -> None:
     data = ac.load_rules(PLUGIN / "templates" / "away-check.json")
     for check in data["checks"]:
+        assert isinstance(check, dict)
         assert check["name"] and check["fix"] and ("run" in check or "cookie" in check)
+
+
+# ---- input and rules that aren't of the documented shape: what the program answers, word for word
+
+PRINTS = [PY, "-c", "print('signed in')"]
+WRONG = "the check is written wrong in .claude/away-check.json "
+
+
+def rules_text(tmp_path: Path, text: str) -> Path:
+    root = make_repo(tmp_path, [])
+    (root / ".claude" / "away-check.json").write_text(text, encoding="utf-8")
+    return root
+
+
+@pytest.mark.parametrize("stdin, stderr", [
+    ("", ""),  # no input: no message, so nobody is leaving
+    ("{}", ""),
+    ('{"prompt": null, "cwd": null}', ""),
+    ('{"prompt": 5}', ""),
+    (" ", "away-check: JSONDecodeError: Expecting value: line 1 column 2 (char 1)\n"),
+    ("[]", "away-check: AttributeError: 'list' object has no attribute 'get'\n"),
+    ("null", "away-check: AttributeError: 'NoneType' object has no attribute 'get'\n"),
+    ('"good night"', "away-check: AttributeError: 'str' object has no attribute 'get'\n"),
+])
+def test_hook_input_of_the_wrong_shape_prints_no_report(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stdin: str,
+                                                        stderr: str) -> None:
+    monkeypatch.chdir(make_repo(tmp_path, [OUT]))
+    done = run_script(["hook"], stdin)
+    assert (done.returncode, done.stdout, done.stderr) == (0, "", stderr)
+
+
+def test_hook_reads_a_prompt_that_is_not_text_and_falls_back_to_its_own_folder(tmp_path: Path,
+                                                                               monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(make_repo(tmp_path, [OK]))
+    assert "all 1 sign-ins pass" in run_script(["hook"], '{"prompt": ["good night"]}').stdout
+
+
+NO_FLOAT = "TypeError: float() argument must be a string or a real number, not "
+
+
+@pytest.mark.parametrize("text, hook_says, run_exit, run_says", [
+    ("", "JSONDecodeError: Expecting value: line 1 column 1 (char 0)", 2, "Expecting value: line 1 column 1 (char 0)"),
+    ("[]", "ValueError: it needs a `checks` list", 2, "it needs a `checks` list"),
+    ('{"checks": {}}', "ValueError: it needs a `checks` list", 2, "it needs a `checks` list"),
+    ('{"checks": [], "timeout": "soon"}', "ValueError: could not convert string to float: 'soon'", 2,
+     "could not convert string to float: 'soon'"),
+    ('{"checks": [], "timeout": null}', NO_FLOAT + "'NoneType'", 1, NO_FLOAT + "'NoneType'"),  # run: a traceback
+    ('{"checks": [], "timeout": [5]}', NO_FLOAT + "'list'", 1, NO_FLOAT + "'list'"),
+    ('{"checks": [{"run": []}, {"name": "never told"}]}', "IndexError: list index out of range", 1,
+     "IndexError: list index out of range"),  # one empty command, and no check is reported
+])
+def test_rules_that_end_the_program(tmp_path: Path, text: str, hook_says: str, run_exit: int, run_says: str) -> None:
+    root = rules_text(tmp_path, text)
+    hooked = run_hook("good night", root)
+    assert (hooked.returncode, hooked.stdout, hooked.stderr) == (0, "", f"away-check: {hook_says}\n")
+    by_hand = run_script(["run", "--repo", str(root)])
+    assert (by_hand.returncode, by_hand.stdout) == (run_exit, "") and by_hand.stderr.endswith(run_says + "\n")
+    assert ("Traceback" in by_hand.stderr) is (run_exit == 1)
+
+
+@pytest.mark.parametrize("phrases, prompt, stdout, stderr", [
+    (5, "good night", "", "away-check: TypeError: 'int' object is not iterable\n"),
+    (True, "what is up?", "", "away-check: TypeError: 'bool' object is not iterable\n"),
+    (None, "ciao", "", ""),
+    ("qz", "a quiz", "lists no checks", ""),  # a text is read as one phrase per letter
+    ({"ciao": 1}, "ciao", "lists no checks", ""),  # an object as its keys
+    ([5], "at 5", "lists no checks", ""),
+])
+def test_phrases_of_the_wrong_type(tmp_path: Path, phrases: object, prompt: str, stdout: str, stderr: str) -> None:
+    done = run_hook(prompt, rules_text(tmp_path, json.dumps({"checks": ["stray", None, 7], "phrases": phrases})))
+    assert (done.returncode, done.stderr) == (0, stderr)
+    assert stdout in done.stdout and bool(stdout) is bool(done.stdout)
+
+
+BAD_FIELDS: list[tuple[dict[str, object], str]] = [  # a check, and its line in the report
+    ({}, "FAIL  unnamed: the check has neither `run` nor `cookie`"),
+    ({"name": 5, "fix": ["a"]}, "FAIL  5: the check has neither `run` nor `cookie` | fix: ['a']"),
+    ({"name": "run number", "run": 5}, f"FAIL  run number: {WRONG}(TypeError: 'int' object is not iterable)"),
+    ({"name": "run null", "run": None}, f"FAIL  run null: {WRONG}(TypeError: 'NoneType' object is not iterable)"),
+    ({"name": "timeout null", "run": ["no-such-program-away-check"], "timeout": None},
+     f"FAIL  timeout null: {WRONG}({NO_FLOAT}'NoneType')"),
+    ({"name": "timeout word", "run": PRINTS, "timeout": "soon"},
+     f"FAIL  timeout word: {WRONG}(ValueError: could not convert string to float: 'soon')"),
+    ({"name": "timeout text", "run": PRINTS, "timeout": "60"}, "PASS  timeout text"),
+    ({"name": "fail_if number", "run": PRINTS, "fail_if": 5},
+     f"FAIL  fail_if number: {WRONG}(TypeError: first argument must be string or compiled pattern)"),
+    ({"name": "fail_if list", "run": PRINTS, "fail_if": ["a"]},
+     f"FAIL  fail_if list: {WRONG}(TypeError: unhashable type: 'list')"),
+    ({"name": "pass_if object", "run": PRINTS, "pass_if": {"a": 1}},
+     f"FAIL  pass_if object: {WRONG}(TypeError: unhashable type: 'dict')"),
+    ({"name": "not looked at", "run": PRINTS, "fail_if": 0, "pass_if": None, "min_hours": "soon"},
+     "PASS  not looked at"),
+    ({"name": "expires number", "run": [PY, "-c", "print('{}')"], "expires_field": 5},
+     "FAIL  expires number: no readable `5` in the output"),
+    ({"name": "expires list", "run": [PY, "-c", "print('{}')"], "expires_field": ["a"]},
+     f"FAIL  expires list: {WRONG}(TypeError: unhashable type: 'list')"),
+    ({"name": "output list", "run": [PY, "-c", "print('[]')"], "expires_field": "at"},
+     "FAIL  output list: the output is not JSON, so `at` can't be read"),
+    ({"name": "output number", "run": [PY, "-c", "print('{\"at\": 5}')"], "expires_field": "at"},
+     "FAIL  output number: no readable `at` in the output"),
+    ({**expiry_check(100), "name": "hours null", "min_hours": None}, f"FAIL  hours null: {WRONG}({NO_FLOAT}'NoneType')"),
+    ({**expiry_check(100), "name": "hours text", "min_hours": "99"}, "PASS  hours text"),
+    ({"name": "cookie number", "cookie": 5}, f"FAIL  cookie number: {WRONG}(TypeError: 'int' object is not subscriptable)"),
+    ({"name": "cookie text", "cookie": "x"},
+     f"FAIL  cookie text: {WRONG}(TypeError: string indices must be integers, not 'str')"),
+    ({"name": "cookie list", "cookie": []},
+     f"FAIL  cookie list: {WRONG}(TypeError: list indices must be integers or slices, not str)"),
+    ({"name": "cookie empty", "cookie": {}}, f"FAIL  cookie empty: {WRONG}(KeyError: 'chrome_profile')"),
+    ({"name": "cookie hours", "cookie": {**COOKIE, "min_hours": [1]}}, f"FAIL  cookie hours: {WRONG}({NO_FLOAT}'list')"),
+    ({"name": "cookie hours text", "cookie": {**COOKIE, "min_hours": "1"}}, "PASS  cookie hours text"),
+]
+
+
+def test_a_check_with_a_field_of_the_wrong_type_is_told_in_its_own_line(tmp_path: Path) -> None:
+    make_cookies(tmp_path / "chrome", "site-profile", [("site.com", "session-token", 24 * 30)])
+    root = make_repo(tmp_path, [check for check, _ in BAD_FIELDS])
+    done = run_hook("good night", root, {"AWAY_CHECK_CHROME_ROOT": str(tmp_path / "chrome")})
+    assert (done.returncode, done.stderr) == (0, "")
+    assert done.stdout.splitlines()[1:-1] == [f"  {line}" for _, line in BAD_FIELDS]
+
+
+def test_a_command_or_a_profile_that_is_not_the_documented_type_is_read_as_text(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(ac, "chrome_command_lines", lambda: ["chrome.exe --user-data-dir=C:/x/profile-5"])
+    assert check_one(tmp_path / "a", {"run": [], "busy_if_chrome_profile": 5}) == ac.Result(
+        "unnamed", "BUSY", "not checked: a Chrome is running on `5`", "")  # BUSY comes before the command is read
+    letters = check_one(tmp_path / "b", {"run": "\u00a7z"})
+    assert letters.status == "FAIL" and letters.detail.startswith("`\u00a7` could not start (")
+    assert check_one(tmp_path / "c", {"run": [*PRINTS, 7]}).status == "PASS"

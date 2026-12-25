@@ -26,6 +26,7 @@ if TYPE_CHECKING:  # types only: nothing here runs
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import chat_pool as pool  # noqa: E402
 import gen_images  # noqa: E402
+from error_line import first_line
 
 if isinstance(sys.stdout, io.TextIOWrapper) and isinstance(sys.stderr, io.TextIOWrapper):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -69,14 +70,14 @@ def main() -> None:
             texts = page.evaluate(gen_images.ASSISTANT_TEXTS_JS)
             last_msg = texts[-1][:400] if texts else "(no assistant message)"
         except Exception as e:
-            last_msg = "eval err: " + str(e).splitlines()[0]
+            last_msg = "eval err: " + first_line(e)
 
         gen_images.DIAG_DIR.mkdir(parents=True, exist_ok=True)
         shot = gen_images.DIAG_DIR / f"{time.strftime('%Y%m%d-%H%M%S')}-diag.png"
         try:
             page.screenshot(path=str(shot), full_page=False)
         except Exception as e:
-            shot = "screenshot failed: " + str(e).splitlines()[0]
+            shot = "screenshot failed: " + first_line(e)
 
         unique = list(dict.fromkeys(hits))
         print("\n=== assistant last message ===\n" + last_msg)

@@ -50,6 +50,7 @@ import chat_pool as pool          # noqa: E402
 import chat_delete                # noqa: E402
 import reconcile_chats            # noqa: E402
 import project_folders            # noqa: E402
+from error_line import first_line
 
 if TYPE_CHECKING:  # types only: nothing here runs, so importing this module stays as it was
     from playwright.sync_api import Page
@@ -213,7 +214,7 @@ def _pre_check(page: Page, cid: str) -> chat_delete.ChatStatus:
     try:
         return chat_delete.api_get_chat(page, cid)
     except Exception as e:
-        return {"status": 0, "note": str(e).splitlines()[0]}
+        return {"status": 0, "note": first_line(e)}
 
 
 def _rename_to_gated(page: Page, cid: str, gated: str) -> chat_delete.RenameResult | None:
@@ -224,7 +225,7 @@ def _rename_to_gated(page: Page, cid: str, gated: str) -> chat_delete.RenameResu
     try:
         r = page.evaluate(chat_delete.RENAME_JS, {"cid": cid, "title": gated})
     except Exception as e:
-        r = {"ok": False, "note": str(e).splitlines()[0]}
+        r = {"ok": False, "note": first_line(e)}
     if not (r and r.get("ok")):
         # The PATCH usually landed; the single read-back lags (2026-09-17: five
         # "did not stick" under a 429 storm were all renamed). Re-read with backoff.
@@ -319,7 +320,7 @@ def _open_profile(p: Playwright) -> BrowserContext:
     except Exception as e:
         print("  ERROR: could not open the chatgpt-profile browser (in use by an "
               "image-gen run?).")
-        print("  " + str(e).splitlines()[0])
+        print("  " + first_line(e))
         print(f"  Retired chats stay queued; re-run later: python \"{Path(__file__).resolve()}\"")
         sys.exit(1)
 
