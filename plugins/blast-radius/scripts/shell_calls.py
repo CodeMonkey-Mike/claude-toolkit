@@ -41,8 +41,12 @@ FISH_SHORT = "c:C:d:D:f:o:p:hilnNPv"
 FISH_LONG = ["command=", "init-command=", "debug=", "debug-stack-frames=", "features=", "debug-output=", "profile=",
              "profile-startup=", "help", "interactive", "login", "no-execute", "no-config", "private",
              "print-rusage-self", "print-debug-categories", "version"]
-# cmd's switch in front of the command it runs: does cmd then go on and read its stdin? Git Bash hands it `//c` as `/c`
-CMD_SWITCHES = {"/c": False, "/r": False, "/k": True, "//c": False, "//r": False, "//k": True}
+# cmd's switch in front of the command it runs, as typed: is its stdin (a heredoc or here-string, so only in bash) run
+# too? One slash and two differ, because Git Bash rewrites the word on its way to cmd:
+# - `//c` arrives as `/c`: cmd runs the command and exits. `//k` arrives as `/k`: it runs the command, then its stdin
+# - `/c` arrives as the path `C:\`: cmd sees no switch and runs its stdin. The command is read all the same, because the
+#   `/c` arrives as typed from PowerShell, and from Git Bash with MSYS_NO_PATHCONV set
+CMD_SWITCHES = {"/c": True, "/r": True, "/k": True, "//c": False, "//r": False, "//k": True}
 PS_VALUE_PARAMS = frozenset({"-executionpolicy", "-ex", "-ep", "-windowstyle", "-w", "-inputformat", "-if",
                              "-outputformat", "-of", "-workingdirectory", "-wd", "-configurationname", "-config",
                              "-version", "-v", "-settingsfile", "-custompipename"})

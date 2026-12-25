@@ -105,8 +105,12 @@ The way a shell runs it, not as text (`scripts/shell_words.py`, `scripts/shell_c
   -Command` / `pwsh -c`, `cmd /c`, `eval` and `Invoke-Expression` are read too, and so are `$(...)` and backticks
   (and the substitutions in an unquoted heredoc, which bash runs).
   - **`cmd`**: `/c`, `/k` and `/r`, also with the two slashes Git Bash needs (`cmd //c "..."`), in any case. `cmd`
-    without one of them runs its heredoc or here-string. After `/k` it runs the command and then its stdin, so both
-    are read; after `/c` or `/r` it exits, so its stdin is not.
+    without one of them runs its heredoc or here-string. With one, the slashes decide whether that stdin is read too:
+    - **One slash** (`cmd /c dir <<'EOF'`): the command and the stdin are both read. Git Bash turns the `/c` into
+      `C:\`, so `cmd` sees no switch and runs the stdin (seen 2026-12-25); with `MSYS_NO_PATHCONV` set it runs the
+      command instead.
+    - **Two slashes:** after `//c` or `//r` `cmd` runs the command and exits, so its stdin is not read. After `//k` it
+      runs the command and then the stdin, so both are read.
   - **`fish`**: `-c` and `--command`, `-C` and `--init-command` (joined and repeated ones too), and a heredoc or
     here-string when it is given no `-c` and no script file.
 - **git's own options** before the subcommand are read: `-C <dir>`, `-c x=y`, `--git-dir`, `--work-tree`,
@@ -278,13 +282,16 @@ mistakes, not against an agent set on getting around it.
 - **A `<<\EOF` heredoc.** The reader keeps the backslash in the delimiter, so the heredoc never ends and the rest of
   the command is read as its body: a later command isn't seen. With `cat <<\EOF`, a line, `EOF`, and then
   `git push -f` on the next line, the push isn't read (`<<'EOF'` and `<<"EOF"` are read).
-- **`cmd /c` with one slash and a heredoc, in Git Bash.** Git Bash turns the `/c` into `C:\`, so `cmd` sees no switch
-  and runs the heredoc instead (seen 2026-12-25). The hook reads the command after `/c`, not that heredoc.
+- **A heredoc after `cmd //c` or `cmd //r`**, by choice: `cmd` exits without reading it, so a `git push -f` in there
+  isn't refused. It does run when the command is itself a shell that reads it: `cmd //c cmd <<'EOF'`, and
+  `bash -c bash <<'EOF'` likewise.
 - **`cmd` with its switch and command in one word**: `cmd //cgit push -f` runs the push and isn't seen.
 - **What `cmd` and `fish` write their own way.** Their text is read by bash's rules. So `@git push -f` and a line after
   `echo it's` (to bash, an open quote) in a heredoc for `cmd` aren't seen, nor is the push in
-  `fish -c "git status; and git push -f"` (`or` and `not` too). It also refuses too much: `cmd` only prints
-  `echo see (git push -f)`, but bash's rules read a command in those brackets.
+  `fish -c "git status; and git push -f"` (`or` and `not` too). A command for `cmd` that ends in `\` hides the
+  first line of the heredoc after it (`cmd /c dir 'C:\' <<'EOF'`), and one with an open quote hides the lines up to the
+  next quote. It also refuses too much: `cmd` only prints `echo see (git push -f)`, but bash's rules read a command in
+  those brackets.
 - **A main checkout made with `git init --separate-git-dir`** and its worktrees don't find each other: its `.git` is
   a file that names no `worktrees` folder, and its git folder isn't named `.git`. So the main checkout's relative
   rules don't reach its worktrees, nor theirs the main checkout (the worktrees still find one another).

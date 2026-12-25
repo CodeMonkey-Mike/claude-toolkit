@@ -100,10 +100,53 @@ def test_harmless_lines_and_another_programs_heredoc_pass(command: str) -> None:
     assert decision(command) == ""
 
 
-@pytest.mark.parametrize("switch", ["/c", "//c", "/r", "//r"])
+@pytest.mark.parametrize("switch", ["//c", "//r", "//C"])
 def test_after_c_cmd_exits_without_reading_its_stdin(switch: str) -> None:
     assert decision(heredoc(f'cmd {switch} "git status"', PUSH)) == ""
+    assert decision(heredoc(f"cmd {switch} dir", PUSH)) == ""
     assert decision(heredoc(f'cmd {switch} "{PUSH}"', "git status")) == "deny"
+
+
+@pytest.mark.parametrize("command", [
+    heredoc("cmd /c dir", PUSH),
+    heredoc("cmd /C dir", PUSH),
+    heredoc("cmd /r dir", PUSH),
+    heredoc("cmd /R dir", PUSH),
+    heredoc("cmd.exe /c dir", PUSH),
+    heredoc("cmd /d /s /c dir", PUSH),
+    heredoc('cmd "/c" "git status"', PUSH),
+    heredoc("cmd /c", PUSH),
+    heredoc("cmd /c echo", PUSH),  # a line of its own, not more words for echo
+    f"cmd /c dir <<EOF\n{PUSH}\nEOF",
+    f"cmd /c dir <<< '{PUSH}'",
+    f"cmd /r dir <<< '{PUSH}'",
+])
+def test_git_bash_hides_a_single_slash_switch_so_cmd_runs_its_stdin(command: str) -> None:
+    """Git Bash turns the word `/c` into `C:\\`: cmd sees no switch (seen with echo, 2026-12-25)."""
+    assert decision(command) == "deny"
+
+
+@pytest.mark.parametrize("switch", ["/c", "/C", "/r"])
+def test_a_command_after_a_single_slash_is_read_whatever_the_stdin_holds(switch: str) -> None:
+    """With MSYS_NO_PATHCONV set, Git Bash leaves the `/c` alone, and cmd runs the command."""
+    assert decision(heredoc(f'cmd {switch} "{PUSH}"', "dir\ngit status")) == "deny"
+    assert decision(f'cmd {switch} "{PUSH}" <<< dir') == "deny"
+    assert decision(f'cmd {switch} "{PUSH}"', tool="PowerShell") == "deny"
+
+
+@pytest.mark.parametrize("command", [
+    heredoc("cmd /c dir", "cd sub\ngit status\ngit push -u origin kitchen/x"),
+    heredoc("cmd /c dir", f"rem never {PUSH}\necho {PUSH}"),
+    heredoc('cmd /c "git push origin kitchen/x"', "-f"),
+    "cmd /c dir <<< 'git status'",
+    heredoc("cat", "cmd /c git push -f"),
+    heredoc("cat", heredoc("cmd /c dir", PUSH).replace("EOF", "END")),
+    f"{heredoc('cat', PUSH)}\ncmd /c dir",
+    f"cmd /c dir\n{heredoc('cat', PUSH)}",
+    f"cmd /c dir | {heredoc('cat', PUSH)}",
+])
+def test_a_harmless_cmd_with_one_slash_passes(command: str) -> None:
+    assert decision(command) == ""
 
 
 @pytest.mark.parametrize("switch", ["/k", "//k", "//K"])
