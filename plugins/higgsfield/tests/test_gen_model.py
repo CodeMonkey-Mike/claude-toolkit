@@ -416,7 +416,7 @@ def test_the_tts_jobs_are_taken_from_a_list_or_from_items_or_jobs(
 
 
 @pytest.mark.parametrize("out", [
-    b"", b"not json", b"null", b"true", b"5", b'"speech"',
+    b"", b"not json", b"null", b"true", b"5", b'"speech"', b'""',  # an empty text is no empty listing
     b"[null]", b"[1]", b'["speech"]', b"[[]]", b'[{"model": "tts"}, "tts"]',  # one entry that is no object fails it all
     b'{"items": {"model": "tts"}}', b'{"items": 5}', b'{"items": "tts"}', b'{"items": [null]}',
     b'{"items": 5, "jobs": [{"model": "tts"}]}', b'{"jobs": true}', b'{"jobs": [{"model": "tts"}, 1]}',
@@ -427,7 +427,7 @@ def test_an_answer_that_is_no_list_of_jobs_is_a_failed_call(
     assert gm.list_tts() is None
 
 
-@pytest.mark.parametrize("answer", [None, "tts", [None], [{}, "tts"], {"items": 5}, {"jobs": [1]}])
+@pytest.mark.parametrize("answer", [None, "tts", "", [None], [{}, "tts"], {"items": 5}, {"jobs": [1]}])
 def test_only_a_list_of_objects_is_taken_as_jobs(answer: object) -> None:
     with pytest.raises(TypeError):
         gm.jobs_listed(answer)
@@ -462,10 +462,12 @@ def test_the_finished_job_is_the_first_new_one_completed_with_a_url(jobs: Any, b
     assert gm.finished_job(jobs, before) is (None if found is None else jobs[found])
 
 
+@pytest.mark.parametrize("job", [NOT_TEXT, {"id": "a", "status": 5}])  # no URL either: the status is looked at first
 def test_a_new_job_whose_status_is_no_text_stops_the_run_after_generate(  # known, not fixed in T19
-        fakes: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+        fakes: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str],
+        job: dict[str, object]) -> None:
     out = start(monkeypatch, tmp_path, ONE_CHUNK)
-    fakes.list_tts.answers = [[], [NOT_TEXT]]
+    fakes.list_tts.answers = [[], [job]]
     assert exit_code(lambda: run(gm.main)) == 1
     assert capsys.readouterr() == ("model: Seed Audio 1.0\n" + TYPED_LINE,
                                    "ERR expected string or bytes-like object, got 'int'\n")
