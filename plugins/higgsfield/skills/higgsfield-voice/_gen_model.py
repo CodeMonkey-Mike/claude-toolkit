@@ -23,14 +23,29 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from _cdp import IS_VIS, OPEN_MODEL_SELECTOR_JS, click_generate, connect, run
+from verify_tts import need_text
 
 if TYPE_CHECKING:  # types only: nothing here runs, so importing this module stays as it was
     from collections.abc import Callable, Container
-    from typing import Any
+    from typing import NotRequired, TypedDict, TypeGuard
 
     from playwright.sync_api import Page
 
     Row = dict[str, object]  # one entry of _manifest.json
+
+    class Job(TypedDict, total=False):
+        """What is read here of one job in the CLI's listing. Any field may be missing."""
+        id: object  # only compared and copied
+        job_type: object  # this one and the next two: only searched for TTS_RE's words, as JSON
+        display_name: object
+        model: object
+        status: str | None
+        result_url: str | None
+
+    class Take(TypedDict):
+        """What is read here of a finished job: its mp3's URL, and its id when it has one."""
+        result_url: str
+        id: NotRequired[object]
 
 TTS_RE = re.compile(r"speech|audio|tts|voice", re.IGNORECASE)  # TTS V2, Seed Audio 1.0, ElevenLabs vN
 MODEL_SHOWN_JS = """([m, v]) => { const isVis = eval(v);
@@ -45,13 +60,26 @@ TYPED_JS = """() => ({ script: (document.querySelector('[contenteditable="true"]
   details: (document.querySelector('textarea')||{}).value })"""
 
 
-def list_tts() -> list[dict[str, Any]] | None:
+def is_job_list(value: object) -> TypeGuard[list[Job]]:
+    """Whether `value` is a list of JSON objects. That is all it looks at: a job whose status or result_url is no text
+    passes, and fails where that is used."""
+    return isinstance(value, list) and all(isinstance(x, dict) for x in value)
+
+
+def jobs_listed(answer: object) -> list[Job]:
+    """The jobs in the CLI's JSON answer: the answer itself, or its "items", or else its "jobs"; an object with neither
+    lists none. A TypeError when what is found there is no list of jobs."""
+    found: object = (answer.get("items") or answer.get("jobs") or []) if isinstance(answer, dict) else answer
+    if not is_job_list(found):
+        raise TypeError("the CLI's answer holds no list of jobs")
+    return found
+
+
+def list_tts() -> list[Job] | None:
     """The account's TTS jobs, newest first, from the higgsfield CLI. None when the CLI call fails."""
     try:
         out = subprocess.run("higgsfield generate list --json", shell=True, capture_output=True, check=True).stdout
-        j = json.loads(out.decode("utf-8", errors="replace"))
-        arr = j if isinstance(j, list) else (j.get("items") or j.get("jobs") or [])
-        return [x for x in arr
+        return [x for x in jobs_listed(json.loads(out.decode("utf-8", errors="replace")))
                 if TTS_RE.search(json.dumps([x.get("job_type"), x.get("display_name"), x.get("model")]))]
     except Exception:
         return None
@@ -110,14 +138,19 @@ def type_prompt(page: Page, text: str, details: str | None) -> None:
     print("typed:", json.dumps(typed, ensure_ascii=False, separators=(",", ":"))[:160])
 
 
-def finished_job(jobs: list[dict[str, Any]] | None, before: Container[object]) -> dict[str, Any] | None:
+def has_mp3(job: Job) -> TypeGuard[Take]:
+    """Whether the job has its mp3 URL."""
+    return bool(job.get("result_url"))
+
+
+def finished_job(jobs: list[Job] | None, before: Container[object]) -> Take | None:
     """The first job not in `before` whose status says completed and that has its mp3 URL. None: no jobs."""
     return next((x for x in (jobs or [])
                  if x.get("id") not in before and re.search("completed", x.get("status") or "", re.I)
-                 and x.get("result_url")), None)
+                 and has_mp3(x)), None)
 
 
-def wait_for_job(page: Page, before: Container[object]) -> dict[str, Any] | None:
+def wait_for_job(page: Page, before: Container[object]) -> Take | None:
     """Ask the CLI every 2 s, up to 90 times, for the new take's finished job. None when it never came."""
     for _ in range(90):
         page.wait_for_timeout(2000)
@@ -127,10 +160,23 @@ def wait_for_job(page: Page, before: Container[object]) -> dict[str, Any] | None
     return None
 
 
+def ids_before(page: Page, file: str) -> list[object]:
+    """The ids of the jobs the CLI lists before GENERATE is clicked for `file`, none of which is its take. A failed call
+    is tried once more, 2 s later. Failed again: a RuntimeError, as an old take could then pass for the new one."""
+    jobs = list_tts()
+    if jobs is None:
+        page.wait_for_timeout(2000)
+        jobs = list_tts()
+    if jobs is None:
+        raise RuntimeError("stopped before GENERATE, because `higgsfield generate list` failed twice, and without it "
+                           f"an old take can pass for the new one: {file}")
+    return [x.get("id") for x in jobs]
+
+
 def generate_chunk(page: Page, out_dir: Path, file: str, record: Callable[[Row], None]) -> None:
     """Click GENERATE for the typed prompt, wait for its job, download the take into `out_dir` as `file`, and record
     its row."""
-    before = [x.get("id") for x in (list_tts() or [])]
+    before = ids_before(page, file)
     if not click_generate(page, min_height=0):
         record({"file": file, "ok": False, "err": "no-generate-btn"})
         return
@@ -158,9 +204,10 @@ def main() -> None:
     with connect() as (_browser, _ctx, page):
         pick_model(page, model)
         print("model:", model)
-        for c in chunks:
-            type_prompt(page, c["text"], details)
-            generate_chunk(page, out_dir, c["file"], record)  # no "file": fails here, before GENERATE spends credits
+        for n, c in enumerate(chunks, 1):
+            type_prompt(page, need_text(c["text"], "text", n, c.get("file")), details)
+            # no "file", or one that is not a text: fails here, before GENERATE spends credits
+            generate_chunk(page, out_dir, need_text(c["file"], "file", n), record)
 
     print("DONE", str(sum(1 for m in manifest if m["ok"])) + "/" + str(len(chunks)))
 

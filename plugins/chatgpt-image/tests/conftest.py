@@ -1,6 +1,6 @@
 """chatgpt-image's tests. They import the scripts by name, as the scripts' callers do, so the scripts folder goes
 first on sys.path. Nothing here may reach the live ChatGPT account: Playwright is missing in every test (a fake page
-is passed in instead), and the chat registry points into the test's own temp folder.
+is passed in instead), and the chat registry and the screenshots go into the test's own temp folder.
 
 The `world` fixture (roadmap D3, order T16) is everything gen_images' Generator touches outside itself, faked: the
 page, the clock, the random draws, chat_pool, chat_delete, project_folders and what is printed. Each call is one event
@@ -11,6 +11,7 @@ from __future__ import annotations
 import builtins
 import random
 import sys
+import tempfile
 import time
 import types
 from collections.abc import Callable
@@ -50,12 +51,18 @@ def nothing_live(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setitem(sys.modules, "playwright", None)
     monkeypatch.setitem(sys.modules, "playwright.sync_api", None)
     monkeypatch.setattr(chat_pool, "REG", tmp_path / "chatgpt-image-chats.json")
+    # The temp folder is the test's own, and DIAG_DIR lies in it where it lies in the real one.
+    diag_dir = tmp_path / gen_images.DIAG_DIR.relative_to(tempfile.gettempdir())
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    monkeypatch.setattr(gen_images, "DIAG_DIR", diag_dir)
 
 
-def take(answers: list[object]) -> object:
+def take(answers: dict[Any, Any], call: object) -> object:
     """The next answer of a scripted call: one per call, and the last one repeats. An exception is raised, and a
-    function is called (an answer that depends on the clock)."""
-    answer = answers.pop(0) if len(answers) > 1 else answers[0]
+    function is called (an answer that depends on the clock). What is left goes back as a new list: the scripted one
+    stays whole, for it may be a @parametrize row that the same test reads again."""
+    answer, *left = answers[call]
+    answers[call] = left or [answer]
     if isinstance(answer, BaseException):
         raise answer
     return answer() if callable(answer) else answer
@@ -83,7 +90,7 @@ class World:
         """A stand-in for chat_pool.<name> and the like: logs (name, its arguments) and gives the scripted answer."""
         def call(*args: object, **kwargs: object) -> object:
             self.log(name, *args, *([kwargs] if kwargs else []))
-            return take(self.answers[name])
+            return take(self.answers, name)
         return call
 
     def install(self) -> None:
@@ -171,12 +178,11 @@ class Page:
 
     def act(self, action: str, what: str, *args: object) -> object:
         self.world.log(action, what, *args)
-        answers = self.script.get((action, what))
-        return take(answers) if answers else None
+        return take(self.script, (action, what)) if self.script.get((action, what)) else None
 
     @property
     def url(self) -> object:
-        value = take(self.urls)
+        value = take(vars(self), "urls")
         self.world.log("url", value)
         return value
 
@@ -188,8 +194,7 @@ class Page:
     def evaluate(self, script: str, *args: object) -> object:
         name = SCRIPTS.get(script, script)
         self.world.log("evaluate", name, *args)
-        answers = self.evals.get(name)
-        return take(answers) if answers else None
+        return take(self.evals, name) if self.evals.get(name) else None
 
     def wait_for_timeout(self, ms: int) -> None:
         self.world.log("wait", ms)
@@ -263,8 +268,9 @@ class Request:
 
     def get(self, src: str) -> object:
         self.page.world.log("get", src)
-        answers = self.page.renders.get(src) or [Response(self.page.world, src, True, RENDER)]
-        return take(answers)
+        if not self.page.renders.get(src):
+            return Response(self.page.world, src, True, RENDER)
+        return take(self.page.renders, src)
 
 
 class Response:
@@ -417,8 +423,7 @@ class ChatPage:
 
     def act(self, action: str, what: object, *more: object) -> object:
         self.events.append((action, what, *more))
-        answers = self.answers.get((action, what))
-        return take(answers) if answers else None
+        return take(self.answers, (action, what)) if self.answers.get((action, what)) else None
 
     def evaluate(self, script: str, arg: object) -> object:
         return self.act("evaluate", CHAT_SCRIPTS.get(script, script), arg)

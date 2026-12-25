@@ -191,6 +191,8 @@ class Reader:
 
     def heredoc(self, cmd: Simple, strip_tabs: bool) -> None:
         self.skip_blanks()
+        if self.i >= len(self.s):
+            return  # an unfinished `<<` ends the text: bash has run the lines before it
         delim = self.word()
         self.pending.append((cmd, delim, strip_tabs, self.quoted))
 

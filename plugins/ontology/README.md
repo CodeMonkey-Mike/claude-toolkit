@@ -448,7 +448,7 @@ Sources:
 What a term doesn't have is left out. The first line says when a term is a draft (`order (feature): draft, not
 certified`) and when it was retired (`wishlist (feature): retired on 2026-12-01, no longer in use; certified by Sam on
 2026-06-01`). When two terms share a name, both are shown, and the first line says so. A name that isn't there gets up
-to three close ids or names:
+to three close ids or names (ids that differ only in letter case count as one, and each is shown):
 
 ```
 ontology_term("baskit")

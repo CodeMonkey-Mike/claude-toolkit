@@ -141,6 +141,7 @@ def test_each_form_of_chat_id(page: Any, tmp_path: Path, reg: Path) -> None:
     ({"status": 500}, "500 "), ({"status": 0, "note": "no access token"}, "0 no access token"), ({}, "None "),
     ({"status": "200", "title": "b-roll: x"}, "200 "), ({"status": 403, "note": ""}, "403 "),
     (RuntimeError("Target closed\nCall log"), "0 Target closed"), ({"status": "404"}, "404 "),
+    (RuntimeError(""), "0 RuntimeError"),
 ])
 def test_a_pre_check_that_is_not_200_fails_with_no_wait(page: Any, tmp_path: Path, reg: Path, answer: object,
                                                         shown: str) -> None:
@@ -151,7 +152,7 @@ def test_a_pre_check_that_is_not_200_fails_with_no_wait(page: Any, tmp_path: Pat
 
 
 @pytest.mark.parametrize(("answer", "error"), [
-    (None, AttributeError), ([], AttributeError), (RuntimeError(""), IndexError),
+    (None, AttributeError), ([], AttributeError),
     (KeyboardInterrupt(), KeyboardInterrupt), ({"status": 200, "title": 5}, TypeError),
 ])
 def test_what_raises_out_of_the_pre_check(page: Any, tmp_path: Path, reg: Path, answer: object,
@@ -203,7 +204,7 @@ def test_a_rename_that_did_not_stick_is_read_back_until_it_shows(page: Any, tmp_
 @pytest.mark.parametrize(("answer", "note"), [
     ({"ok": False, "note": "PATCH HTTP 500"}, "PATCH HTTP 500"), ({"ok": False}, "None"), (None, "None"),
     ({}, "{}"), ([], "[]"), ("", ""), (0, "0"), ({"ok": 0, "note": "n"}, "n"),
-    (RuntimeError("Target closed\nmore"), "Target closed"),
+    (RuntimeError("Target closed\nmore"), "Target closed"), (RuntimeError(""), "RuntimeError"),
 ])
 def test_a_rename_that_never_showed_leaves_the_chat_alive(page: Any, tmp_path: Path, reg: Path, answer: object,
                                                           note: str) -> None:
@@ -218,7 +219,6 @@ def test_a_rename_that_never_showed_leaves_the_chat_alive(page: Any, tmp_path: P
 
 @pytest.mark.parametrize(("key", "answers", "error", "rereads"), [
     (("evaluate", "rename"), [[1]], AttributeError, 0),
-    (("evaluate", "rename"), [RuntimeError("")], IndexError, 0),
     (("evaluate", "rename"), [KeyboardInterrupt()], KeyboardInterrupt, 0),
     (("evaluate", "get"), [LIVE, None], AttributeError, 2),
     (("evaluate", "get"), [LIVE, []], AttributeError, 2),

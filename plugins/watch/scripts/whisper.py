@@ -21,8 +21,9 @@ import sys
 import time
 import urllib.error
 import uuid
+from collections.abc import Iterable
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 from urllib.request import Request, urlopen
 
 if TYPE_CHECKING:
@@ -155,7 +156,7 @@ MAX_429_RETRIES = 2
 RETRY_BASE_DELAY = 2.0
 
 
-def _post_whisper(endpoint: str, api_key: str, model: str, audio_path: Path) -> dict[str, Any]:
+def _post_whisper(endpoint: str, api_key: str, model: str, audio_path: Path) -> object:
     fields = {
         "model": model,
         "response_format": "verbose_json",
@@ -250,21 +251,55 @@ def _retry_after(exc: urllib.error.HTTPError) -> float | None:
         return None
 
 
-def _segments_from_response(data: dict[str, Any]) -> list[Segment]:
+# Whisper's answer is any JSON until these four have looked at the part they read. A part that is missing, null or
+# empty is an empty one; a part of the wrong type raises the error that Python itself raises for that use.
+
+
+def _field(part: object, name: str) -> object:
+    if isinstance(part, dict):
+        return part.get(name)
+    raise AttributeError(f"'{type(part).__name__}' object has no attribute 'get'")
+
+
+def _items(value: object) -> Iterable[object]:
+    if not value:
+        return []
+    if isinstance(value, Iterable):
+        return value
+    raise TypeError(f"'{type(value).__name__}' object is not iterable")
+
+
+def _text(value: object) -> str:
+    if not value:
+        return ""
+    if isinstance(value, str):
+        return value.strip()
+    raise AttributeError(f"'{type(value).__name__}' object has no attribute 'strip'")
+
+
+def _seconds(value: object) -> float:
+    if not value:
+        return 0.0
+    if isinstance(value, (str, int, float)):
+        return round(float(value), 2)  # a number written as text counts
+    raise TypeError(f"float() argument must be a string or a real number, not '{type(value).__name__}'")
+
+
+def _segments_from_response(data: object) -> list[Segment]:
     """Convert Whisper verbose_json into our {start, end, text} segment format."""
     out: list[Segment] = []
-    for seg in data.get("segments") or []:
-        text = (seg.get("text") or "").strip()
+    for seg in _items(_field(data, "segments")):
+        text = _text(_field(seg, "text"))
         if not text:
             continue
         out.append({
-            "start": round(float(seg.get("start") or 0.0), 2),
-            "end": round(float(seg.get("end") or 0.0), 2),
+            "start": _seconds(_field(seg, "start")),
+            "end": _seconds(_field(seg, "end")),
             "text": text,
         })
 
     if not out:
-        full = (data.get("text") or "").strip()
+        full = _text(_field(data, "text"))
         if full:
             out.append({"start": 0.0, "end": 0.0, "text": full})
 

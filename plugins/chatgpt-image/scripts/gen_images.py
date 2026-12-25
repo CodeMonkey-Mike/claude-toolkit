@@ -72,6 +72,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import chat_pool as pool  # noqa: E402
 import chat_delete  # noqa: E402
 import project_folders  # noqa: E402
+from error_line import first_line
 # The helpers that sat here live in modules beside this file (roadmap D3, order T16): the image-cap
 # reply, the page and its composer, and the backend-API reads. Callers import them from gen_images,
 # so every name is imported back ("x as x" marks a re-export), the JS strings under their old names.
@@ -150,8 +151,8 @@ def sweep_once(registry: pool.RegPath = None) -> dict[str, int] | dict[str, int 
             finally:
                 browser.close()
     except Exception as e:
-        print("  [chat-delete] end-of-batch sweep error: " + str(e).splitlines()[0])
-        return {"deleted": 0, "failed": 0, "gated": 0, "error": str(e).splitlines()[0]}
+        print("  [chat-delete] end-of-batch sweep error: " + first_line(e))
+        return {"deleted": 0, "failed": 0, "gated": 0, "error": first_line(e)}
 
 
 class Generator:
@@ -220,13 +221,13 @@ class Generator:
         self.navigated_url, self.pending_fresh = active, False
         print(f"  reusing pool chat ({pool.count_for(self.purpose, self.reg)}/{pool.cap(self.reg)}): {active}")
 
-    def _diag_shot(self, item: Item, tag: str) -> None:
+    def _diag_shot(self, slug: str, tag: str) -> None:
         """Screenshot + the first visible text, so a covered composer can be SEEN next
         time instead of guessed at. Written to %TEMP% (the repo is public). Never raises."""
         try:
             DIAG_DIR.mkdir(parents=True, exist_ok=True)
             stamp = time.strftime("%Y%m%d-%H%M%S")
-            shot = DIAG_DIR / f"{stamp}-{self.prefix}-{item['slug']}-{tag}.png"
+            shot = DIAG_DIR / f"{stamp}-{self.prefix}-{slug}-{tag}.png"
             assert self.page is not None, "no browser page"
             self.page.screenshot(path=str(shot))
             try:
@@ -236,7 +237,7 @@ class Generator:
             print(f"   diag screenshot: {shot}")
             print(f"   diag page text: {txt}")
         except Exception as e:
-            print("   diag screenshot failed: " + str(e).splitlines()[0][:80])
+            print("   diag screenshot failed: " + first_line(e)[:80])
 
     def _click_composer(self, item: Item) -> bool:
         """Click the composer. On a timeout (2026-11-09: a 429-throttled page whose composer
@@ -250,8 +251,8 @@ class Generator:
             page.locator(COMPOSER_SEL).first.click(timeout=30000)
             return True
         except Exception as e:
-            print(f"   composer click timed out ({str(e).splitlines()[0][:70]})")
-        self._diag_shot(item, "composer-1")
+            print(f"   composer click timed out ({first_line(e)[:70]})")
+        self._diag_shot(item["slug"], "composer-1")
         print(f"   cooling down {COMPOSER_COOLDOWN_MS // 1000}s, then reloading the chat once")
         page.wait_for_timeout(COMPOSER_COOLDOWN_MS)
         try:
@@ -262,8 +263,8 @@ class Generator:
             print("   composer click OK after the cool-down")
             return True
         except Exception as e:
-            print(f"   composer still not clickable ({str(e).splitlines()[0][:70]})")
-            self._diag_shot(item, "composer-2")
+            print(f"   composer still not clickable ({first_line(e)[:70]})")
+            self._diag_shot(item["slug"], "composer-2")
             print(f"FAIL (composer not clickable) {item['slug']}: prompt NOT sent")
             return False
 
@@ -379,17 +380,17 @@ class Generator:
             if self.born_url and pool.count_for_url(self.born_url, self.reg) == 0:
                 pool.retire_url(self.born_url, "zero images: born this run, produced nothing", self.reg)
         except Exception as e:
-            print("  [chat-pool] zero-image retire error: " + str(e).splitlines()[0])
+            print("  [chat-pool] zero-image retire error: " + first_line(e))
         if self.sweep:
             try:
                 assert self.page is not None, "no browser page"
                 chat_delete.sweep_retired(self.page, self.reg)
             except Exception as e:
-                print("  [chat-delete] sweep error: " + str(e).splitlines()[0])
+                print("  [chat-delete] sweep error: " + first_line(e))
         try:
             pool.journal_end(self.run_id, self.reg, ok=ok, fail=fail, born=self.born_url)
         except Exception as e:
-            print("  [chat-pool] journal error: " + str(e).splitlines()[0])
+            print("  [chat-pool] journal error: " + first_line(e))
 
     # ── fake mode (SANDBOX ONLY — the graph passes it under --test-sandbox) ───
     def gen_one_fake(self, item: Item) -> GenResult:

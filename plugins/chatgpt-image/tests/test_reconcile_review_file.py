@@ -185,12 +185,19 @@ def test_a_failed_write_is_said_and_the_run_goes_on(page: Any, folder: Folder, k
                                   MACHINE, ("pool", "set_last_reconcile", result, None), ISO]
 
 
-@pytest.mark.parametrize(("raised", "out"), [(RuntimeError(""), IndexError), (KeyboardInterrupt(), KeyboardInterrupt)])
-def test_a_failed_write_with_no_message_raises(page: Any, folder: Folder, raised: BaseException,
-                                               out: type[BaseException]) -> None:
-    """As it is: the handler reads the first line of an empty message. The machine line and the record are lost."""
-    page.answers["write_text", "review file"] = [raised]
-    with pytest.raises(out):
+def test_a_failed_write_with_no_message_is_said_by_its_class_name_and_the_run_goes_on(page: Any,
+                                                                                      folder: Folder) -> None:
+    page.answers["write_text", "review file"] = [RuntimeError("")]
+    result = reconcile_chats.run_reconcile(page)
+    assert result == SUMMARY
+    assert after_report(page) == [*STEPS[:6], ("print", "        (could not write the review file: RuntimeError)"),
+                                  MACHINE, ("pool", "set_last_reconcile", result, None), ISO]
+
+
+def test_a_ctrl_c_in_the_write_raises(page: Any, folder: Folder) -> None:
+    """As it is: nothing catches it there. The machine line and the record are lost."""
+    page.answers["write_text", "review file"] = [KeyboardInterrupt()]
+    with pytest.raises(KeyboardInterrupt):
         reconcile_chats.run_reconcile(page)
     assert after_report(page) == STEPS[:6]
 

@@ -17,7 +17,7 @@ from typing import Any
 
 import _gen_model as gm
 import pytest
-from _cdp import IS_VIS, OPEN_MODEL_SELECTOR_JS
+from _cdp import IS_VIS, OPEN_MODEL_SELECTOR_JS, run
 
 CE = '[contenteditable="true"]'
 MODEL = "Seed Audio 1.0"
@@ -197,7 +197,7 @@ def three(fakes: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
           capsys: pytest.CaptureFixture[str]) -> SimpleNamespace:
     """The run, with `snapshots`: the manifest file's text at each GENERATE click and each download (None before it
     exists). The CLI's answers, in order: before chunk 1; three polls (a failed call, nothing new and done, the take);
-    before chunk 2 (a failed call); before chunk 3, and every poll after it (nothing new)."""
+    before chunk 2 (a failed call, tried once more); before chunk 3, and every poll after it (nothing new)."""
     out = start(monkeypatch, tmp_path, CHUNKS)
     manifest = out / "_manifest.json"
     snapshots: list[str | None] = []
@@ -224,7 +224,7 @@ def test_three_chunks_make_these_page_calls(fakes: Any, three: Any) -> None:
     assert fakes.page.calls == [
         SHOWN,
         *script_typed("one"), TYPED, *[("wait", 2000)] * 3, ("wait", 800),
-        *script_typed("two"), TYPED,  # no button: no polls, no 800 ms wait
+        *script_typed("two"), TYPED, ("wait", 2000),  # the listing's second try; no button: no polls, no 800 ms wait
         *script_typed("three"), TYPED, *[("wait", 2000)] * 90]
     assert fakes.connection.events == ["enter", "exit"]
 
@@ -236,7 +236,7 @@ def test_three_chunks_save_the_manifest_in_utf8_after_every_chunk(three: Any) ->
 
 
 def test_three_chunks_ask_the_cli_and_download_only_the_new_finished_take(fakes: Any, three: Any) -> None:
-    assert len(fakes.list_tts.calls) == 1 + 3 + 1 + 1 + 90
+    assert len(fakes.list_tts.calls) == 1 + 3 + 2 + 1 + 90
     assert all(c == ((), {}) for c in fakes.list_tts.calls)
     assert fakes.click.calls == [((fakes.page,), {"min_height": 0})] * 3
     assert fakes.download.calls == [((TAKE, three.out / "chunk-01.mp3"), {})]
@@ -307,3 +307,186 @@ def test_a_chunk_with_no_text_fails_before_the_script_box_is_looked_for(
     assert capsys.readouterr() == ("model: Seed Audio 1.0\n", "")
     assert not (out / "_manifest.json").exists()
     assert fakes.connection.events == ["enter", "exit"]
+
+
+# ---- a chunk whose "file" or "text" is there but null, empty or not a text: refused before its GENERATE, through run()'s
+# own ERR line and exit 1; the chunks before it keep their rows (order T18, 2026-12-25)
+
+
+@pytest.mark.parametrize(("value", "shown"), [
+    (None, "null"), ("", '""'), (7, "7"), (["two", "zwölf"], '["two", "zwölf"]')])
+@pytest.mark.parametrize(("key", "chunk", "touched"), [
+    ("file", "chunk 2", [*script_typed("two"), TYPED]),  # typed, as with no "file"
+    ("text", 'chunk 2 ("chunk-02.mp3")', []),  # the script box is never looked for, as with no "text"
+])
+def test_a_value_that_is_not_a_text_stops_the_run_before_that_chunks_generate(
+        fakes: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str],
+        key: str, chunk: str, touched: list[tuple[Any, ...]], value: Any, shown: str) -> None:
+    out = start(monkeypatch, tmp_path, [CHUNKS[0], {**CHUNKS[1], key: value}, CHUNKS[2]])
+    fakes.list_tts.answers = [[OLD_JOB], DONE_JOBS, DONE_JOBS, [{**DONE_JOBS[0], "id": "n6"}]]  # a take for each click
+    assert exit_code(lambda: run(gm.main)) == 1
+    assert capsys.readouterr() == (
+        "model: Seed Audio 1.0\n" + TYPED_LINE + "OK   chunk-01.mp3 https://r/täke.mp3\n"
+        + (TYPED_LINE if touched else ""),
+        f'ERR {chunk}: stopped before GENERATE, because "{key}" must be a text that is not empty, and is {shown}\n')
+    assert len(fakes.click.calls) == 1  # chunk 1's
+    assert len(fakes.list_tts.calls) == 2  # chunk 1's: before it, and the poll that found its take
+    assert fakes.download.calls == [((TAKE, out / "chunk-01.mp3"), {})]
+    assert fakes.page.calls == [SHOWN, *script_typed("one"), TYPED, ("wait", 2000), ("wait", 800), *touched]
+    assert (out / "_manifest.json").read_text(encoding="utf-8") == ROW_1 + "\n]"
+    assert fakes.connection.events == ["enter", "exit"]
+
+
+# ---- the CLI's listing before GENERATE tells an old take from the new one: a failed one (None) is tried once more, and
+# without one nothing is generated (order T18, 2026-12-25)
+
+
+def test_a_before_listing_that_fails_once_is_tried_again_and_an_old_take_is_not_the_new_one(
+        fakes: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    out = start(monkeypatch, tmp_path, ONE_CHUNK)
+    fakes.list_tts.answers = [None, [OLD_JOB], [OLD_JOB], [*DONE_JOBS, OLD_JOB]]  # before, again, two polls
+    assert exit_code(lambda: run(gm.main)) == "returned"
+    assert capsys.readouterr() == ("model: Seed Audio 1.0\n" + TYPED_LINE + "OK   chunk-01.mp3 https://r/täke.mp3\n"
+                                   "DONE 1/1\n", "")
+    assert fakes.download.calls == [((TAKE, out / "chunk-01.mp3"), {})]
+    assert (out / "_manifest.json").read_text(encoding="utf-8") == ROW_1 + "\n]"
+    assert len(fakes.list_tts.calls) == 4
+    assert len(fakes.click.calls) == 1
+    assert fakes.page.calls == [SHOWN, *script_typed("one"), TYPED, ("wait", 2000),  # then the second try
+                                *[("wait", 2000)] * 2, ("wait", 800)]
+
+
+def test_a_before_listing_that_fails_twice_stops_the_run_before_generate(
+        fakes: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    out = start(monkeypatch, tmp_path, CHUNKS)
+    fakes.list_tts.answers = [[OLD_JOB], DONE_JOBS, None, None, DONE_JOBS]  # chunk 1's two; chunk 2's; a later one
+    assert exit_code(lambda: run(gm.main)) == 1
+    assert capsys.readouterr() == (
+        "model: Seed Audio 1.0\n" + TYPED_LINE + "OK   chunk-01.mp3 https://r/täke.mp3\n" + TYPED_LINE,
+        "ERR stopped before GENERATE, because `higgsfield generate list` failed twice, and without it an old take can "
+        "pass for the new one: chunk-02.mp3\n")
+    assert len(fakes.list_tts.calls) == 4
+    assert len(fakes.click.calls) == 1  # chunk 1's
+    assert fakes.download.calls == [((TAKE, out / "chunk-01.mp3"), {})]
+    assert (out / "_manifest.json").read_text(encoding="utf-8") == ROW_1 + "\n]"
+    assert fakes.connection.events == ["enter", "exit"]
+
+
+def test_a_before_listing_with_no_takes_is_an_answer_and_is_not_tried_again(
+        fakes: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    out = start(monkeypatch, tmp_path, ONE_CHUNK)
+    fakes.list_tts.answers = [[], DONE_JOBS]
+    assert exit_code(lambda: run(gm.main)) == "returned"
+    assert len(fakes.list_tts.calls) == 2  # before GENERATE, and the poll that found the take
+    assert len(fakes.click.calls) == 1
+    assert fakes.download.calls == [((TAKE, out / "chunk-01.mp3"), {})]
+    assert fakes.page.calls == [SHOWN, *script_typed("one"), TYPED, ("wait", 2000), ("wait", 800)]
+
+
+# ---- the CLI's answer: anything it can print, and what each gave before the types (order T19, 2026-12-25)
+
+VOICE = {"id": "v", "job_type": "text2speech_v2"}
+SEED = {"display_name": "Seed AUDIO 1.0", "status": 5}
+ELEVEN = {"id": None, "model": ["elevenlabs", {"tts": 3}]}
+OTHERS = [{"id": "i", "job_type": "image", "display_name": None, "model": 7}, {}, {"status": "voice", "id": "tts"}]
+
+
+def cli_answers(monkeypatch: pytest.MonkeyPatch, cli: Any) -> None:
+    """The next `higgsfield` call goes to `cli`, a stand-in for subprocess.run; the CLI itself is out of reach."""
+    monkeypatch.setattr(gm, "subprocess", SimpleNamespace(run=cli))
+
+
+@pytest.mark.parametrize(("answer", "jobs"), [
+    ([VOICE, *OTHERS, SEED, ELEVEN], [VOICE, SEED, ELEVEN]),
+    ({"items": [SEED, *OTHERS, VOICE]}, [SEED, VOICE]),
+    ({"jobs": [ELEVEN, VOICE], "total": 2}, [ELEVEN, VOICE]),
+    ({"items": [VOICE], "jobs": [SEED]}, [VOICE]),
+    ({"items": [VOICE], "jobs": "not read"}, [VOICE]),
+    ({"items": [], "jobs": [SEED]}, [SEED]),
+    ({"items": None, "jobs": [SEED]}, [SEED]),
+    ([], []), (OTHERS, []), ({}, []), ({"items": {}, "jobs": 0}, []),
+    ({"error": "not logged in"}, []),  # counts as an empty listing (known, not fixed in T19)
+])
+def test_the_tts_jobs_are_taken_from_a_list_or_from_items_or_jobs(
+        monkeypatch: pytest.MonkeyPatch, stub: Any, answer: object, jobs: list[object]) -> None:
+    cli = stub(SimpleNamespace(stdout=json.dumps(answer).encode()))
+    cli_answers(monkeypatch, cli)
+    assert gm.list_tts() == jobs
+    assert cli.calls == [(("higgsfield generate list --json",), {"shell": True, "capture_output": True, "check": True})]
+
+
+@pytest.mark.parametrize("out", [
+    b"", b"not json", b"null", b"true", b"5", b'"speech"', b'""',  # an empty text is no empty listing
+    b"[null]", b"[1]", b'["speech"]', b"[[]]", b'[{"model": "tts"}, "tts"]',  # one entry that is no object fails it all
+    b'{"items": {"model": "tts"}}', b'{"items": 5}', b'{"items": "tts"}', b'{"items": [null]}',
+    b'{"items": 5, "jobs": [{"model": "tts"}]}', b'{"jobs": true}', b'{"jobs": [{"model": "tts"}, 1]}',
+])
+def test_an_answer_that_is_no_list_of_jobs_is_a_failed_call(
+        monkeypatch: pytest.MonkeyPatch, stub: Any, out: bytes) -> None:
+    cli_answers(monkeypatch, stub(SimpleNamespace(stdout=out)))
+    assert gm.list_tts() is None
+
+
+@pytest.mark.parametrize("answer", [None, "tts", "", [None], [{}, "tts"], {"items": 5}, {"jobs": [1]}])
+def test_only_a_list_of_objects_is_taken_as_jobs(answer: object) -> None:
+    with pytest.raises(TypeError):
+        gm.jobs_listed(answer)
+
+
+def test_a_cli_that_fails_is_none_and_a_bad_byte_in_its_answer_is_not(monkeypatch: pytest.MonkeyPatch, stub: Any) -> None:
+    def fail(*_: object, **__: object) -> None:
+        raise OSError("no such command")
+
+    cli_answers(monkeypatch, fail)
+    assert gm.list_tts() is None
+    cli_answers(monkeypatch, stub(SimpleNamespace(stdout=b'[{"model": "tts \xff"}]')))
+    assert gm.list_tts() == [{"model": "tts \ufffd"}]
+
+
+READY: dict[str, object] = {"id": "a", "status": "completed", "result_url": "u"}
+NOT_TEXT: dict[str, object] = {**READY, "status": 5}  # a status that is no text: a TypeError when it is looked at
+
+
+@pytest.mark.parametrize(("jobs", "before", "found"), [
+    (None, [], None), ([], [], None), ([{}], [], None),
+    ([READY], [], 0), ([READY], ["a"], None), ([READY], [None], 0),
+    ([{"status": "Job COMPLETED", "result_url": "u"}], [], 0),  # no id: new, unless an old one had none either
+    ([{"status": "completed", "result_url": "u"}], [None], None),
+    *[([{**READY, "status": s}, {**READY, "id": "b"}], [], 1) for s in (None, "", 0, False, [], "failed")],
+    *[([{**READY, "result_url": u}, {**READY, "id": "b"}], [], 1) for u in (None, "", 0)],
+    ([{"id": "a", "result_url": "u"}, {"id": "b", "status": "completed"}], [], None),
+    ([{**READY, "result_url": 5}], [], 0),
+    ([NOT_TEXT, {**READY, "id": "b"}], ["a"], 1), ([READY, NOT_TEXT], [], 0),  # not looked at: old, and after the take
+])
+def test_the_finished_job_is_the_first_new_one_completed_with_a_url(jobs: Any, before: list[object], found: int | None) -> None:
+    assert gm.finished_job(jobs, before) is (None if found is None else jobs[found])
+
+
+@pytest.mark.parametrize("job", [NOT_TEXT, {"id": "a", "status": 5}])  # no URL either: the status is looked at first
+def test_a_new_job_whose_status_is_no_text_stops_the_run_after_generate(  # known, not fixed in T19
+        fakes: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str],
+        job: dict[str, object]) -> None:
+    out = start(monkeypatch, tmp_path, ONE_CHUNK)
+    fakes.list_tts.answers = [[], [job]]
+    assert exit_code(lambda: run(gm.main)) == 1
+    assert capsys.readouterr() == ("model: Seed Audio 1.0\n" + TYPED_LINE,
+                                   "ERR expected string or bytes-like object, got 'int'\n")
+    assert len(fakes.click.calls) == 1
+    assert fakes.download.calls == []
+    assert not (out / "_manifest.json").exists()
+
+
+def test_a_take_with_no_id_and_a_url_that_is_no_text_is_passed_on_as_it_is(
+        fakes: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    out = start(monkeypatch, tmp_path, ONE_CHUNK)
+    fakes.list_tts.answers = [[OLD_JOB], [{"status": "completed", "result_url": 5}]]
+    assert exit_code(gm.main) == "returned"
+    assert capsys.readouterr().out == "model: Seed Audio 1.0\n" + TYPED_LINE + "OK   chunk-01.mp3 5\nDONE 1/1\n"
+    assert fakes.download.calls == [((5, out / "chunk-01.mp3"), {})]
+    assert json.loads((out / "_manifest.json").read_text(encoding="utf-8")) == [
+        {"file": "chunk-01.mp3", "ok": True, "url": 5, "id": None}]
+
+
+def test_a_job_without_an_id_counts_as_none_in_the_listing_before_generate(fakes: Any) -> None:
+    fakes.list_tts.answers = [[{"status": "failed"}, OLD_JOB]]
+    assert gm.ids_before(fakes.page, "chunk-01.mp3") == [None, "old"]

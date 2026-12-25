@@ -16,7 +16,8 @@ from typing import Any
 
 import _batch_generate as bg
 import pytest
-from _cdp import DOM_AUDIO_JS
+import verify_tts
+from _cdp import DOM_AUDIO_JS, run
 
 CE = '[contenteditable="true"]'
 VOICE = ("evaluate", bg.READ_VOICE_JS)
@@ -327,3 +328,57 @@ def test_a_chunk_with_no_text_fails_before_the_prompt_field_is_looked_for(
     assert capsys.readouterr() == (WARNING + "VOICE: MIKE-CLONE\n", "")
     assert not (audio / "_manifest.json").exists()
     assert fakes.connection.events == ["enter", "exit"]
+
+
+# ---- a chunk whose "file" or "text" is there but null, empty or not a text: refused before its GENERATE, through run()'s
+# own ERR line and exit 1; the chunks before it keep their rows (order T18, 2026-12-25)
+
+NOT_A_TEXT = [(None, "null"), ("", '""'), (7, "7"), (["two", "zwölf"], '["two", "zwölf"]')]
+
+
+@pytest.mark.parametrize(("value", "shown"), NOT_A_TEXT)
+@pytest.mark.parametrize(("key", "chunk", "touched"), [
+    ("file", "chunk 2", [("query_selector", "textarea"), *typed("textarea", "two")]),  # typed, as with no "file"
+    ("text", 'chunk 2 ("chunk-02.mp3")', []),  # the prompt field is never looked for, as with no "text"
+])
+def test_a_value_that_is_not_a_text_stops_the_run_before_that_chunks_generate(
+        fakes: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str],
+        key: str, chunk: str, touched: list[tuple[Any, ...]], value: Any, shown: str) -> None:
+    audio = start(monkeypatch, tmp_path, [CHUNKS[0], {**CHUNKS[1], key: value}, CHUNKS[2]])  # no SCRIPT.md: no gate
+    fakes.wait.answers = [TAKE]
+    assert exit_code(lambda: run(bg.main)) == 1
+    assert capsys.readouterr() == (
+        WARNING + "VOICE: MIKE-CLONE\nOK   chunk-01-grüße.mp3 https://cdn/take-1.mp3\n",
+        f'ERR {chunk}: stopped before GENERATE, because "{key}" must be a text that is not empty, and is {shown}\n')
+    assert (len(fakes.click.calls), len(fakes.wait.calls)) == (1, 1)  # chunk 1's
+    assert fakes.page.calls == [("wait", 500), VOICE, DOM, ("query_selector", "textarea"),
+                                *typed("textarea", "Grüße, eins"), ("wait", 700), *touched]
+    assert (audio / "_manifest.json").read_text(encoding="utf-8") == ROW_1 + "\n]"
+    assert fakes.connection.events == ["enter", "exit"]
+
+
+@pytest.mark.parametrize(("value", "shown"), NOT_A_TEXT[:2])
+def test_a_file_that_the_script_gate_lets_through_is_refused_before_generate(
+        fakes: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str],
+        value: Any, shown: str) -> None:
+    script = tmp_path / "SCRIPT.md"
+    script.write_text("**Chunk 1 - a**\n> one\n", encoding="utf-8")
+    monkeypatch.setattr(bg, "check", verify_tts.check)  # the real gate: it takes such a chunk's place in the list
+    audio = start(monkeypatch, tmp_path, [{"file": value, "text": "one"}], str(script))
+    assert exit_code(lambda: run(bg.main)) == 1
+    assert capsys.readouterr() == (
+        f"SCRIPT GATE OK - 1 chunks match {script}\nVOICE: MIKE-CLONE\n",
+        f'ERR chunk 1: stopped before GENERATE, because "file" must be a text that is not empty, and is {shown}\n')
+    assert (fakes.click.calls, fakes.wait.calls) == ([], [])
+    assert not (audio / "_manifest.json").exists()
+
+
+@pytest.mark.parametrize("file", [None, "", 7])
+def test_a_chunk_with_no_usable_file_or_text_is_named_by_its_number_alone(
+        fakes: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str],
+        file: Any) -> None:
+    start(monkeypatch, tmp_path, [{"file": file, "text": ""}])
+    assert exit_code(lambda: run(bg.main)) == 1
+    assert capsys.readouterr().err == (
+        'ERR chunk 1: stopped before GENERATE, because "text" must be a text that is not empty, and is ""\n')
+    assert fakes.click.calls == []
