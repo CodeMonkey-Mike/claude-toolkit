@@ -28,7 +28,7 @@ FUNCTIONS = {
     "_ts": "(s: 'str | None') -> 'datetime | None'",
     "ts": "(s: 'str | None') -> 'datetime | None'",
     "list_live": "(page: 'Page', limit: 'int' = 0) -> 'tuple[list[LiveChat], list[str]]'",
-    "review_reason": "(chat: 'LiveChat', windows: 'list[Window]', since: 'datetime | None' = None) -> 'str | None'",
+    "review_reason": "(created: 'str | None', windows: 'list[Window]', since: 'datetime | None' = None) -> 'str | None'",
     "run_reconcile": "(page: 'Page', reg_path: 'pool.RegPath' = None, limit: 'int' = 0, fix: 'bool' = False, since: "
                      "'datetime | None' = None, fix_ids: 'Container[str | None] | None' = None) -> 'Summary | Fatal'",
     "main": "() -> 'None'",

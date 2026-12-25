@@ -127,8 +127,7 @@ def _retire_reason(c: pool.Entry, statuses: dict[str, object], retire_purposes: 
     return None
 
 
-def print_last_reconcile(reg: pool.Registry) -> None:
-    lr = reg.get("last_reconcile")
+def print_last_reconcile(lr: pool.Entry | None) -> None:
     if not lr:
         print("  last reconcile: never run — a live cleanup (or reconcile_chats.py) "
               "runs it")
@@ -263,7 +262,7 @@ def main() -> None:
     _print_plan(plan, kept, args.dry_run)
 
     if args.dry_run:
-        print_last_reconcile(reg)
+        print_last_reconcile(reg.get("last_reconcile"))
         print("\n  [dry-run] nothing deleted, registry untouched.")
         return
 

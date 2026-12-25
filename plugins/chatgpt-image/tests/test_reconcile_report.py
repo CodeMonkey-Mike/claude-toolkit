@@ -367,15 +367,15 @@ def test_each_name_is_looked_up_when_it_is_called(page: Any, reg: Path, monkeypa
     def cid_of(given: object) -> object:
         return page.act("cid_of", given)
 
-    def review_reason(chat: dict[str, object], *args: object) -> object:
-        return page.act("review_reason", chat["id"], *args)
+    def review_reason(created: object, *args: object) -> object:
+        return page.act("review_reason", created, *args)
 
     monkeypatch.setattr(reconcile_chats, "list_live", list_live)
     monkeypatch.setattr(reconcile_chats, "cid_of", cid_of)
     monkeypatch.setattr(reconcile_chats, "review_reason", review_reason)
     monkeypatch.setattr(chat_pool, "TITLE_GATE_RE", re.compile("mine"))
     page.answers.update({("cid_of", url(1)): ["id-9"], ("api_get_chat", "id-9"): [{"status": 404}],
-                         ("review_reason", "id-2"): ["because"]})
+                         ("review_reason", ""): ["because"]})
     registry(reg, chats=[entry(1)], runs=[RUN])
     result = reconcile_chats.run_reconcile(page, reg, 7, since=since)
     windows = [(RUN["started"], RUN["ended"], RUN)]
@@ -383,8 +383,8 @@ def test_each_name_is_looked_up_when_it_is_called(page: Any, reg: Path, monkeypa
         ("pool", "status", reg), ("cid_of", url(1)),
         *printed("registry: 1 active · 0 retired (delete-queued) · 0 gate-skipped · 1 journaled run(s)"),
         ("list_live", 7), listed(3, " — partial read: partly"), ("cid_of", url(1)), ("api_get_chat", "id-9"),
-        ("pool", "run_windows", reg), ("review_reason", "id-2", windows, since),
-        ("review_reason", "id-3", windows, since),
+        ("pool", "run_windows", reg), ("review_reason", "", windows, since),
+        ("review_reason", BEFORE, windows, since),
         *printed("", f"DEAD    p1: {url(1)} (live 404)", f"ORPHAN  live \"mine: a\" {url(1)} (created 2026-01-02)",
                  f"REVIEW  \"Notes\" {url(2)} (created ; because)", note(1)),
         machine(3, 1, 0, 1, 1), *printed(REPORT_ONLY), recorded(result, reg)]

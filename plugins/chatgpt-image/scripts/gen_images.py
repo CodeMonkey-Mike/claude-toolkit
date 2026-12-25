@@ -220,13 +220,13 @@ class Generator:
         self.navigated_url, self.pending_fresh = active, False
         print(f"  reusing pool chat ({pool.count_for(self.purpose, self.reg)}/{pool.cap(self.reg)}): {active}")
 
-    def _diag_shot(self, item: Item, tag: str) -> None:
+    def _diag_shot(self, slug: str, tag: str) -> None:
         """Screenshot + the first visible text, so a covered composer can be SEEN next
         time instead of guessed at. Written to %TEMP% (the repo is public). Never raises."""
         try:
             DIAG_DIR.mkdir(parents=True, exist_ok=True)
             stamp = time.strftime("%Y%m%d-%H%M%S")
-            shot = DIAG_DIR / f"{stamp}-{self.prefix}-{item['slug']}-{tag}.png"
+            shot = DIAG_DIR / f"{stamp}-{self.prefix}-{slug}-{tag}.png"
             assert self.page is not None, "no browser page"
             self.page.screenshot(path=str(shot))
             try:
@@ -251,7 +251,7 @@ class Generator:
             return True
         except Exception as e:
             print(f"   composer click timed out ({str(e).splitlines()[0][:70]})")
-        self._diag_shot(item, "composer-1")
+        self._diag_shot(item["slug"], "composer-1")
         print(f"   cooling down {COMPOSER_COOLDOWN_MS // 1000}s, then reloading the chat once")
         page.wait_for_timeout(COMPOSER_COOLDOWN_MS)
         try:
@@ -263,7 +263,7 @@ class Generator:
             return True
         except Exception as e:
             print(f"   composer still not clickable ({str(e).splitlines()[0][:70]})")
-            self._diag_shot(item, "composer-2")
+            self._diag_shot(item["slug"], "composer-2")
             print(f"FAIL (composer not clickable) {item['slug']}: prompt NOT sent")
             return False
 

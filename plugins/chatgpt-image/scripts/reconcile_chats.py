@@ -150,22 +150,22 @@ def list_live(page: Page, limit: int = 0) -> tuple[list[LiveChat], list[str]]:
     return out, errors
 
 
-def review_reason(chat: LiveChat, windows: list[Window], since: datetime | None = None) -> str | None:
+def review_reason(created: str | None, windows: list[Window], since: datetime | None = None) -> str | None:
     """Why an unregistered, un-prefixed live chat lands on REVIEW — or None."""
-    created = _ts(chat.get("created"))
-    if created is None:
+    at = _ts(created)
+    if at is None:
         return None
     for started, ended, run in windows:
         a = _ts(started)
         if a is None:
             continue
         b = _ts(ended) or (a + OPEN_WINDOW_CAP)
-        if a - WINDOW_PAD <= created <= b + WINDOW_PAD:
+        if a - WINDOW_PAD <= at <= b + WINDOW_PAD:
             tag = run.get("purpose") or "?"
             if run.get("batch"):
                 tag += f"/{run['batch']}"
             return f"created during run {tag} started {str(started)[:16]}Z"
-    if since is not None and created >= since:
+    if since is not None and at >= since:
         return f"created on/after --since {since.date()}"
     return None
 
@@ -277,7 +277,7 @@ def _to_review(unknown: list[LiveChat], windows: list[Window], since: datetime |
     for c in unknown:
         if pool.TITLE_GATE_RE.match(c.get("title") or ""):
             continue
-        why = review_reason(c, windows, since)
+        why = review_reason(c.get("created"), windows, since)
         if why:
             review.append((c, why))
     review.sort(key=lambda t: t[0].get("created") or "", reverse=True)
