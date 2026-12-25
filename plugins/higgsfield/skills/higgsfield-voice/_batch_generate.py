@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from _cdp import DOM_AUDIO_JS, click_generate, connect, run, wait_for_new_mp3, watch_mp3s
-from verify_tts import check
+from verify_tts import check, need_text
 
 if TYPE_CHECKING:  # types only: nothing here runs, so importing this module stays as it was
     from collections.abc import Callable, Sequence
@@ -148,9 +148,10 @@ def main() -> None:
         page.wait_for_timeout(500)
         voice_gate(page, expect_voice)
         seen = watch_takes(page)
-        for c in chunks:
-            fill_prompt(page, c["text"])
-            generate_chunk(page, seen, c["file"], record)  # no "file": fails here, before GENERATE spends credits
+        for n, c in enumerate(chunks, 1):
+            fill_prompt(page, need_text(c["text"], "text", n, c.get("file")))
+            # no "file", or one that is not a text: fails here, before GENERATE spends credits
+            generate_chunk(page, seen, need_text(c["file"], "file", n), record)
 
     print("DONE " + str(sum(1 for m in manifest if m["ok"])) + "/" + str(len(chunks)))
 

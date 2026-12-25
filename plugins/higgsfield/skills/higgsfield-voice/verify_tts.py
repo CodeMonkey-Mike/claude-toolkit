@@ -15,6 +15,8 @@ Usage (CLI):  python verify_tts.py <SCRIPT.md> <tts-chunks.json>
     exit 0 + "ALL <n> chunks MATCH SCRIPT.md" if every chunk's spoken text matches (after
     pronunciation/caps normalization); exit 1 + a per-chunk report otherwise.
 Usage (module): from verify_tts import check;  check(script_path, chunks) -> {ok, mismatches, warnings, scriptCount}
+                from verify_tts import need_text;  need_text(value, key, n, file) -> the value, or a ValueError when a
+                chunk's "file" or "text" is null, empty or not a text (both drivers, before each GENERATE)
 """
 from __future__ import annotations
 
@@ -135,6 +137,16 @@ def check(script_path: str | Path, chunks: Sequence[Chunk]) -> CheckResult:
     warnings = ([f"count: SCRIPT.md has {script_count} chunks, tts-chunks has {len(chunks)}"]
                 if len(chunks) > script_count else [])
     return {"ok": not mismatches, "mismatches": mismatches, "warnings": warnings, "scriptCount": script_count}
+
+
+def need_text(value: object, key: str, n: int, file: object = None) -> str:
+    """`value`, what chunk number `n` holds under `key` ("file" or "text"), when it is a text that isn't empty. Else a
+    ValueError whose one line names the chunk: its number, and its `file` when that is one."""
+    if isinstance(value, str) and value:
+        return value
+    name = f" ({json.dumps(file, ensure_ascii=False)})" if isinstance(file, str) and file else ""
+    raise ValueError(f'chunk {n}{name}: stopped before GENERATE, because "{key}" must be a text that is not empty, '
+                     f"and is {json.dumps(value, ensure_ascii=False)}")
 
 
 def main() -> None:
