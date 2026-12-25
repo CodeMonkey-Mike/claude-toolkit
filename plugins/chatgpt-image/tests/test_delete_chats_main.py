@@ -215,7 +215,8 @@ def test_a_last_reconcile_with_no_counts_and_nothing_to_review(page: Any, monkey
 
 
 @pytest.mark.parametrize(("listed", "shown", "more"), [
-    (1, 1, []), (20, 20, []), (21, 20, [("print", "    ... 1 more on the registry's last_reconcile.review_list")])])
+    (1, 1, []), (20, 20, []), (21, 20, [("print", "    ... 1 more on the registry's last_reconcile.review_list")]),
+    (45, 20, [("print", "    ... 25 more on the registry's last_reconcile.review_list")])])
 def test_twenty_reviews_are_shown_and_the_rest_counted(page: Any, monkeypatch: pytest.MonkeyPatch, listed: int,
                                                        shown: int, more: list[Event]) -> None:
     said = shows(page, monkeypatch, {"review_list": [{"id": f"r{n}"} for n in range(listed)]})

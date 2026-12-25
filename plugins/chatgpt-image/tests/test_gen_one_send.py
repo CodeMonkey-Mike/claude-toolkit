@@ -121,7 +121,8 @@ def test_a_composer_covered_twice_is_screenshot_twice_and_sends_nothing(world: A
 
 @pytest.mark.usefixtures("diag_dir")
 @pytest.mark.parametrize(("error", "said"), [("y" * 100 + "\nCall log: ...", "y" * 80),
-                                             ("disk full\nCall log: ...", "disk full")])
+                                             ("disk full\nCall log: ...", "disk full"),
+                                             ("y" * 80 + "z" * 20, "y" * 80)])  # the start of the line, not its end
 def test_a_screenshot_that_raises_is_said_and_the_second_click_still_comes(world: Any, steps: Any, error: str,
                                                                            said: str) -> None:
     def screenshot(path: str) -> None:
@@ -135,6 +136,21 @@ def test_a_screenshot_that_raises_is_said_and_the_second_click_still_comes(world
                             ("print", f"   diag screenshot failed: {said}"), *reloaded(steps),
                             ("print", "   composer click OK after the cool-down"),
                             *steps.sent()[len(clicked(steps)):], *steps.caught()]
+
+
+@pytest.mark.usefixtures("diag_dir")
+def test_a_plain_exception_is_caught_from_the_page_text_and_from_the_screenshot(world: Any) -> None:
+    """Exception itself, none of its kinds: an `except` narrowed to one of them would let it out."""
+    def screenshot(path: str) -> None:
+        raise Exception("disk full")
+
+    shoot = getattr(world.generator(), "_diag_shot")
+    world.page.script[("inner_text", "body")] = [Exception("detached")]
+    shoot("my-slug", "composer-1")
+    assert world.events == diag(world, "composer-1", "(body text unreadable)")
+    world.monkeypatch.setattr(world.page, "screenshot", screenshot)
+    shoot("my-slug", "composer-1")
+    assert world.events[-1] == ("print", "   diag screenshot failed: disk full")
 
 
 @pytest.mark.usefixtures("diag_dir")
