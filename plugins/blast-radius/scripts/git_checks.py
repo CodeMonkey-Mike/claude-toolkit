@@ -107,11 +107,16 @@ def run_git_branch(cwd: str, where: list[str], seconds: float) -> str | None:
     import subprocess  # here, not at the top: most hook runs make no git call, and the import costs time
 
     try:
-        p = subprocess.run(["git", "-C", cwd, *where, "branch", "--show-current"], capture_output=True, text=True,
-                           encoding="utf-8", errors="replace", timeout=seconds, stdin=subprocess.DEVNULL)
-    except (OSError, subprocess.TimeoutExpired):
+        p = subprocess.Popen(["git", "-C", cwd, *where, "branch", "--show-current"], stdin=subprocess.DEVNULL,
+                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, encoding="utf-8", errors="replace")
+    except OSError:
         return None
-    return p.stdout.strip() or None if p.returncode == 0 else None
+    try:
+        out, _ = p.communicate(timeout=seconds)
+    except subprocess.TimeoutExpired:
+        p.kill()  # not subprocess.run, which then waits for the pipe: Git/cmd/git.exe's child, the real git, holds it
+        return None
+    return out.strip() or None if p.returncode == 0 else None
 
 
 def parse_git(argv: list[str]) -> GitCall | None:
@@ -210,9 +215,12 @@ def refspecs(o: Opts) -> list[str]:
 
 def branch_of(ref: str, where: list[str], ctx: GitContext) -> str | None:
     """The branch a ref names; None for a tag or another ref; the text itself when the hook can't read it. `where`:
-    the -C, --git-dir and --work-tree words, which name the repo whose current branch HEAD is."""
-    if ref in ("HEAD", "@") or CURRENT.fullmatch(ref):
+    the -C, --git-dir and --work-tree words, which name the repo whose current branch HEAD is. A substitution
+    (CURRENT) runs before the push does, in the call's own folder, so it gives that folder's branch."""
+    if ref in ("HEAD", "@"):
         return ctx.current_branch(where) or ref
+    if CURRENT.fullmatch(ref):
+        return ctx.current_branch([]) or ref
     if ref.startswith("refs/heads/"):
         return ref[len("refs/heads/"):]
     return None if ref.startswith("refs/") else ref
