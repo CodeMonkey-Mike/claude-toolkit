@@ -189,6 +189,41 @@ def test_a_dry_run_shows_the_last_reconcile(page: Any, tmp_path: Path, monkeypat
         ("print", "\n  [dry-run] nothing deleted, registry untouched.")]
 
 
+def shows(page: Any, monkeypatch: pytest.MonkeyPatch, last: object) -> list[Event]:
+    """What a dry run prints for this last_reconcile, between its plan and its closing line."""
+    chat_pool.REG.write_text(json.dumps({"last_reconcile": last}), encoding="utf-8")
+    assert run(monkeypatch, "--dry-run") is None
+    return [e for e in page.events[4:-1] if e != NOW]
+
+
+@pytest.mark.parametrize("last", [{}, None])
+def test_an_empty_last_reconcile_was_never_run(page: Any, monkeypatch: pytest.MonkeyPatch, last: object) -> None:
+    assert shows(page, monkeypatch, last) == [NEVER]
+
+
+@pytest.mark.parametrize(("last", "age"), [
+    ({"at": "2026-12-21T11:36:00Z"}, "2026-12-21T11:36Z, 12h ago"),  # 12.4 h
+    ({"at": "2026-12-20T00:00:00Z"}, "2026-12-20T00:00Z, 48h ago"),  # a millisecond short of 48 h
+    ({"at": "2026-12-19T23:59:59.999Z", "review_list": None}, "2026-12-19T23:59Z, 2d ago"),  # 48 h: days from here
+    ({"at": "2026-11-21T18:00:00Z"}, "2026-11-21T18:00Z, 30d ago"),  # 30 days and 6 hours
+    ({"at": "soon", "review_list": []}, "soonZ, "),
+])
+def test_a_last_reconcile_with_no_counts_and_nothing_to_review(page: Any, monkeypatch: pytest.MonkeyPatch,
+                                                               last: object, age: str) -> None:
+    assert shows(page, monkeypatch, last) == [
+        ("print", f"  last reconcile ({age}): live=None dead=None drifted=None orphans=None review=None queued=None")]
+
+
+@pytest.mark.parametrize(("listed", "shown", "more"), [
+    (1, 1, []), (20, 20, []), (21, 20, [("print", "    ... 1 more on the registry's last_reconcile.review_list")])])
+def test_twenty_reviews_are_shown_and_the_rest_counted(page: Any, monkeypatch: pytest.MonkeyPatch, listed: int,
+                                                       shown: int, more: list[Event]) -> None:
+    said = shows(page, monkeypatch, {"review_list": [{"id": f"r{n}"} for n in range(listed)]})
+    assert said[1:] == [
+        *[("print", f"    REVIEW  \"None\" https://chatgpt.com/c/r{n} (None)") for n in range(shown)], *more,
+        ("print", "    (review items are never auto-deleted: approve per URL with --approved-file <json>)")]
+
+
 def test_a_live_run_retires_then_sweeps_and_reconciles_in_one_session(page: Any, reg: Path,
                                                                       monkeypatch: pytest.MonkeyPatch) -> None:
     assert run(monkeypatch, "--registry", reg, "--fix") is None

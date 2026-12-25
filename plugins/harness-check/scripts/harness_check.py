@@ -154,8 +154,7 @@ def description_of(path: Path) -> str | None:
     return value or None
 
 
-def check_agent(path: Path, shown: str, limits: dict[str, int | None]) -> list[str]:
-    limit = limits["agent_description_max_chars"]
+def check_agent(path: Path, shown: str, limit: int | None) -> list[str]:
     if limit is None:
         return []
     desc = description_of(path)
@@ -220,7 +219,7 @@ def _check_files(root: Path, rels: list[str], limits: dict[str, int | None]) -> 
         full = path.resolve().as_posix()
         if is_agent_file(full):
             checked += 1
-            problems += check_agent(path, rel, limits)
+            problems += check_agent(path, rel, limits["agent_description_max_chars"])
         elif is_claude_md(full):
             checked += 1
             problems += check_claude_md(path, rel, limits)
