@@ -105,10 +105,28 @@ The way a shell runs it, not as text (`scripts/shell_words.py`, `scripts/shell_c
   `kitchen/x`.
 - **Quotes are honoured**, so text is not a command: `git commit -m "why git push --force is banned"` and
   `echo "git push --force"` pass. A heredoc is the stdin of the program that owns it: data for `cat` or `gh pr create
-  --body-file -`, commands for `bash`. The usual commit form, `git commit -m "$(cat <<'EOF' ... EOF)"`, passes.
+  --body-file -`, commands for `bash` or `cmd`. The usual commit form, `git commit -m "$(cat <<'EOF' ... EOF)"`,
+  passes.
+- **An unfinished `<<`** at the end of a command (`cat <<`, with no delimiter after it) hides nothing: bash runs the
+  lines before it, so they are judged as usual. Commands on the `<<`'s own line are judged too, though bash refuses
+  that whole line.
 - **Inside:** `bash -c "..."`, `sh -c`, a shell fed a heredoc (`bash <<'EOF'`) or a here-string, `powershell
   -Command` / `pwsh -c`, `cmd /c`, `eval` and `Invoke-Expression` are read too, and so are `$(...)` and backticks
   (and the substitutions in an unquoted heredoc, which bash runs).
+  - **`cmd`**: `/c`, `/k` and `/r`, also with the two slashes Git Bash needs (`cmd //c "..."`), in any case. `cmd`
+    without one of them runs its heredoc or here-string. With one, the slashes decide what is read:
+    - **One slash** (`cmd /c dir <<'EOF'`): the command and the stdin are both read. Git Bash turns the `/c` into
+      `C:\`, so `cmd` sees no switch and runs the stdin (seen 2026-12-25); with `MSYS_NO_PATHCONV` set it runs the
+      command instead.
+    - **Two slashes:** Git Bash turns `//c` into `/c`. After `//c` or `//r` `cmd` then runs the command and exits, so
+      its stdin is not read. After `//k` it runs the command and then the stdin, so both are read. From PowerShell, or
+      with `MSYS_NO_PATHCONV` set, the `//c` stays as typed and is no switch: `cmd` skips it and obeys the next one with
+      a single slash (seen 2026-12-25). So what follows that is read too, and `cmd //c echo /k git push -f` is a force
+      push.
+    - **Each text on its own:** an open quote in the command, or a `\` at its end, hides nothing in the stdin
+      (`cmd /c dir 'C:\' <<'EOF'`), nor the other way round.
+  - **`fish`**: `-c` and `--command`, `-C` and `--init-command` (joined and repeated ones too), and a heredoc or
+    here-string when it is given no `-c` and no script file.
 - **git's own options** before the subcommand are read: `-C <dir>`, `-c x=y`, `--git-dir`, `--work-tree`,
   `--no-pager`. So `git -C . push --force` and `cd x && GIT_TRACE=1 git push -f` are both a force push.
 - **bash and PowerShell differ.** In bash `\` escapes, except before a letter, digit, `.` or `_`, where it stays, so an
@@ -163,12 +181,12 @@ The way a shell runs it, not as text (`scripts/shell_words.py`, `scripts/shell_c
     names that message read as a path (a folder `update app`, then `.env`).
   - A shell pattern follows bash: its `*` and `?` don't match a name that starts with `.`, so `ls *` and
     `grep -n TODO *` don't reach `.env`.
-- **Runs.** The script after `python` (`python3.12` too), `py`, `node`, `bash`, `sh`, `tsx`, `ts-node`, `bun`,
-  `deno`, `ruby`, `perl`, `source` or `.`, and after `bun run`, `deno run` and `tsx watch`; after `npx`, `uv run`,
-  `poetry run` and the like in front of those; `pytest`'s files (`python -m pytest` too); `powershell -File`; or a
-  script run by its own path (`./scripts/example.sh`). `python -c` and `python -m <module>` run no file. After `bun` or
-  `deno` a word is the script only when it looks like a file (a script's extension, or a folder in it): `bun run
-  build`, `bun install` and `deno task x` run a package script or a command of their own, not a file, and so does
+- **Runs.** The script after `python` (`python3.12` too), `py`, `node`, `bash`, `sh`, `fish`, `tsx`, `ts-node`,
+  `bun`, `deno`, `ruby`, `perl`, `source` or `.`, and after `bun run`, `deno run` and `tsx watch`; after `npx`,
+  `uv run`, `poetry run` and the like in front of those; `pytest`'s files (`python -m pytest` too); `powershell -File`;
+  or a script run by its own path (`./scripts/example.sh`). `python -c` and `python -m <module>` run no file. After
+  `bun` or `deno` a word is the script only when it looks like a file (a script's extension, or a folder in it): `bun
+  run build`, `bun install` and `deno task x` run a package script or a command of their own, not a file, and so does
   `npm run build`. Write `**/name.py`, so a `cd` into its folder first still matches.
 - **Commands.** The normalized text: the bare program name, then its words. For git, the options before the
   subcommand are dropped, so `git rebase*` catches `git -C . rebase -i`. For any other program they stay (below).
@@ -287,6 +305,21 @@ mistakes, not against an agent set on getting around it.
 - **A `<<\EOF` heredoc.** The reader keeps the backslash in the delimiter, so the heredoc never ends and the rest of
   the command is read as its body: a later command isn't seen. With `cat <<\EOF`, a line, `EOF`, and then
   `git push -f` on the next line, the push isn't read (`<<'EOF'` and `<<"EOF"` are read).
+- **A heredoc after `cmd //c` or `cmd //r`**, by choice: in plain Git Bash `cmd` exits without reading it, so a
+  `git push -f` in there isn't refused. It does run with `MSYS_NO_PATHCONV` set, where `cmd` sees no switch
+  (`MSYS_NO_PATHCONV=1 cmd //c dir <<'EOF'`), and when the command is itself a shell that reads it:
+  `cmd //c cmd <<'EOF'`, and `bash -c bash <<'EOF'` likewise.
+- **A switch that `cmd` finds and the hook doesn't.** With its command in one word, `cmd //cgit push -f` runs the push
+  and isn't seen. Nor is the one after a later `//k` or `//c` when the first switch has one slash
+  (`cmd /c echo //k git push -f`): plain Git Bash hides the `/c`, so `cmd` obeys the `//k`.
+- **What `cmd` and `fish` write their own way.** Their text is read by bash's rules. So `@git push -f` and a line after
+  `echo it's` (to bash, an open quote) in a heredoc for `cmd` aren't seen, nor is the push in
+  `fish -c "git status; and git push -f"` (`or` and `not` too). A heredoc line for `cmd` that ends in `\`
+  (`cd C:\work\`) hides the next line. It also refuses too much: `cmd` only prints `echo see (git push -f)`, but bash's
+  rules read a command in those brackets.
+- **Shells nested too deep.** Four shells inside one another are read, a fifth isn't. Two kinds of text count as two
+  shells each: the stdin of a `cmd` that has a switch, and the command after `//c`, `//k` or `//r` when a `/c`, `/k`
+  or `/r` follows in it. So `cmd //k dir <<< 'cmd //c cmd //c cmd //c git push -f'` isn't seen.
 - **A main checkout made with `git init --separate-git-dir`** and its worktrees don't find each other: its `.git` is
   a file that names no `worktrees` folder, and its git folder isn't named `.git`. So the main checkout's relative
   rules don't reach its worktrees, nor theirs the main checkout (the worktrees still find one another).
@@ -340,6 +373,7 @@ real `git worktree add` worktrees. No test starts `claude` or touches the networ
 | File | What it tests |
 |---|---|
 | `tests/test_shell_reading.py` | Splitting, quotes, comments, heredocs, substitutions, the shells inside a command, and the script a command runs |
+| `tests/test_more_shells.py` | `cmd` with two slashes and fed on stdin, `fish`, and an unfinished `<<`, each beside harmless ones that look like it; on generated `cmd` calls, that no command is lost that was found before `//c` and the stdin were read |
 | `tests/test_git_builtins.py` | The six builtins: every spelling the order lists, and the false alarms it lists |
 | `tests/test_push_from_two_repos.py` | One command that pushes from more than one repo: each repo's own branch, the call's own for a `$(git branch --show-current)` (in a push that stands alone too), the harmless look-alikes, one git call per repo, none for a push that names its branch, the 5 seconds they share, and a git whose child keeps the pipe open |
 | `tests/test_paths_runs_commands.py` | `paths` (the file tools, shell writes, the D: forms, PowerShell's parameters, `sed -i`, `except`), `runs` and `commands` |
