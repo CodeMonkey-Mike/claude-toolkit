@@ -248,7 +248,7 @@ def test_every_rule_and_path_of_one_call_share_the_time(tmp_path: Path, reads: l
     rules = [rule(PEM), rule("**/.env"), rule("**/secret/**")]
     assert not refused("rm -rf f0 f1 f2 f3 f4 last", *rules, root=tmp_path)
     first = list(reads)
-    assert 1 <= len(first) <= 10  # 0.2 s are ten readings of this clock; three rules on six folders are 147 reads
+    assert 1 <= len(first) <= 10  # 0.2 s are ten readings of this clock; three rules on six folders are 141 reads
     assert refused("rm -rf last", *rules, root=tmp_path)  # the next call has its own time
 
 
