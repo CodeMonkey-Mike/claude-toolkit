@@ -84,9 +84,11 @@ hook can't read (`$branch`) blocks nothing, except a delete: nothing shows that 
 The current branch costs the hook's only git calls, and only when a push names no branch: `git branch --show-current`,
 in the repo that `-C`, `--git-dir` and `--work-tree` name. A command that pushes from two repos
 (`git push && git -C ../other push`) gets each one's own branch, read once per repo however many pushes and rules ask
-for it (a repo spelled two ways, `-C ../other` and `-C ../other/`, is read twice). All the git calls of one hook run
-share 5 seconds, half of the 10 that Claude Code gives the hook. A repo whose turn comes after that has no known
-branch, and a bare push from it is let through (What it does not catch).
+for it (a repo spelled two ways, `-C ../other` and `-C ../other/`, is read twice). A branch written as
+`"$(git branch --show-current)"` is the one of the call's own folder, also in `git -C ../other push origin "$(...)"`:
+the shell runs the `$(...)` there, before the push. All the git calls of one hook run share 5 seconds, half of the 10
+that Claude Code gives the hook. A git that hasn't answered by then is stopped and not waited for. Its repo, and one
+whose turn comes after that, has no known branch, and a bare push from it is let through (What it does not catch).
 
 ### How a command is read
 
@@ -267,10 +269,12 @@ mistakes, not against an agent set on getting around it.
 - **`cd` inside a command.** `cd sub && git push` reads the current branch, and `cd sub && rm x` reads the path, from
   the call's own folder. (The Bash tool's folder does follow a `cd` between calls: the hook is given it.) So `-C ..`
   after a `cd sub` is the parent of the call's own folder, and `cd sub && git -C .. push` may be refused for another
-  repo's branch. And a short path after a `cd` into a stand-in repo is read in the call's own checkout:
-  `cd "$S" && cat > .claude/settings.json` is answered as a write to the repo's own `.claude/settings.json`. Build a
-  stand-in repo by full path (`cat > "$S/.claude/settings.json"`) or from Python, not with `cd <stand-in>` and a short
-  path.
+  repo's branch. Each repo's branch is also read before the command runs, so a switch inside it isn't seen:
+  `git push && git -C inner switch -c kitchen/q && git -C inner push -u origin HEAD` with `inner` on master is refused,
+  as that last push alone is, and `git switch master && git push` from a kitchen branch passes. And a short path after
+  a `cd` into a stand-in repo is read in the call's own checkout: `cd "$S" && cat > .claude/settings.json` is answered
+  as a write to the repo's own `.claude/settings.json`. Build a stand-in repo by full path (`cat >
+  "$S/.claude/settings.json"`) or from Python, not with `cd <stand-in>` and a short path.
 - **Bare pushes from many repos.** The hook gives git 5 seconds in all to name the current branches of the repos that
   one command pushes from. When that runs out (a folder on a network drive that doesn't answer, or very many repos
   in one command: one read took about 0.05 s on Mike's PC), the branches still unread stay unknown, and a bare push
@@ -335,7 +339,7 @@ real `git worktree add` worktrees. No test starts `claude` or touches the networ
 |---|---|
 | `tests/test_shell_reading.py` | Splitting, quotes, comments, heredocs, substitutions, the shells inside a command, and the script a command runs |
 | `tests/test_git_builtins.py` | The six builtins: every spelling the order lists, and the false alarms it lists |
-| `tests/test_push_from_two_repos.py` | One command that pushes from more than one repo: each repo's own branch, the harmless look-alikes, one git call per repo, none for a push that names its branch, and the 5 seconds they share |
+| `tests/test_push_from_two_repos.py` | One command that pushes from more than one repo: each repo's own branch, the call's own for a `$(git branch --show-current)` (in a push that stands alone too), the harmless look-alikes, one git call per repo, none for a push that names its branch, the 5 seconds they share, and a git whose child keeps the pipe open |
 | `tests/test_paths_runs_commands.py` | `paths` (the file tools, shell writes, the D: forms, PowerShell's parameters, `sed -i`, `except`), `runs` and `commands` |
 | `tests/test_checkouts.py` | Every checkout of the repo: finding them from any of them with no git call (relative gitdirs, a bare repo, what can't be read, a stale entry, a root not on disk), a relative rule across them from a worktree and from the main checkout (with prompts off too), the nearest checkout, deleting a folder, a path outside all of them |
 | `tests/test_hook.py` | The three sizes for a kitchen caller and anyone else, in each permission mode (an `ask` rule refused with prompts off), which repo's rules apply, and failing open |
