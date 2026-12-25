@@ -1,6 +1,6 @@
 {
   "name": "away-check",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "When the person says they are leaving (going to bed, stepping out), checks the repo's sign-ins and tells the agent which are signed out, before a long run is left alone. Each repo lists its sign-ins in .claude/away-check.json. No skill, so it adds nothing to the context.",
   "author": {
     "name": "CodeMonkey Mike"

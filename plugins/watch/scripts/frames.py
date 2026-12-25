@@ -14,7 +14,7 @@ import subprocess
 import sys
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any, NamedTuple, TypedDict
+from typing import NamedTuple, TypedDict
 
 
 class VideoMetadata(TypedDict):
@@ -216,27 +216,36 @@ class Options(NamedTuple):
     end: str | None = None
 
 
-# Each option's field in Options, and what reads its value.
-OPTIONS: dict[str, tuple[str, Callable[[str], Any]]] = {
-    "--fps": ("fps", float),
-    "--resolution": ("resolution", int),
-    "--max-frames": ("max_frames", int),
-    "--start": ("start", str),
-    "--end": ("end", str),
+class Given(TypedDict, total=False):
+    """The fields of Options that the command line gives."""
+
+    fps: float
+    resolution: int
+    max_frames: int
+    start: str
+    end: str
+
+
+# What reads each option's value into its field.
+OPTIONS: dict[str, Callable[[str], Given]] = {
+    "--fps": lambda value: {"fps": float(value)},
+    "--resolution": lambda value: {"resolution": int(value)},
+    "--max-frames": lambda value: {"max_frames": int(value)},
+    "--start": lambda value: {"start": value},
+    "--end": lambda value: {"end": value},
 }
 
 
 def parse_options(args: list[str]) -> Options:
     """The options in these arguments; of a repeated one, the last. An unknown argument is skipped alone, so the one
     after it is read as an option itself."""
-    given: dict[str, Any] = {}
+    given: Given = {}
     i = 0
     while i < len(args):
         if args[i] not in OPTIONS:
             i += 1
             continue
-        field, read = OPTIONS[args[i]]
-        given[field] = read(args[i + 1])
+        given.update(OPTIONS[args[i]](args[i + 1]))
         i += 2
     return Options(**given)
 
