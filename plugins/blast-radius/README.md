@@ -78,10 +78,15 @@ Each rule has exactly one of `builtin`, `paths`, `runs` and `commands`.
 | `no-verify` | `--no-verify` on any git command; `git commit -n` (and `-anm x`); `git -c core.hooksPath=...`. `git push -n` is a dry run, not this |
 | `discard-work` | `git reset --hard`, `git clean` with `-f`, any `git stash` except `list` and `show`. `git clean -n` and `git reset --soft` pass |
 
-git accepts a long option cut short (`--force-w`); the checks do too, for the options they look at. The current
-branch costs the hook's only git call (`git branch --show-current`, in the folder `-C` names), and only when a push
-names no branch. A destination the hook can't read (`$branch`) blocks nothing, except a delete: nothing shows that
-it matches `allow`, so it is refused.
+git accepts a long option cut short (`--force-w`); the checks do too, for the options they look at. A destination the
+hook can't read (`$branch`) blocks nothing, except a delete: nothing shows that it matches `allow`, so it is refused.
+
+The current branch costs the hook's only git calls, and only when a push names no branch: `git branch --show-current`,
+in the repo that `-C`, `--git-dir` and `--work-tree` name. A command that pushes from two repos
+(`git push && git -C ../other push`) gets each one's own branch, read once per repo however many pushes and rules ask
+for it (a repo spelled two ways, `-C ../other` and `-C ../other/`, is read twice). All the git calls of one hook run
+share 5 seconds, half of the 10 that Claude Code gives the hook. A repo whose turn comes after that has no known
+branch, and a bare push from it is let through (What it does not catch).
 
 ### How a command is read
 
@@ -171,7 +176,8 @@ The way a shell runs it, not as text (`scripts/shell_words.py`, `scripts/shell_c
   on stderr. A single rule of the wrong shape (an unknown size or builtin, no kind, two kinds) is skipped, with the
   warning, and the others still apply.
 - An error inside the hook: the call goes through, with one warning line. Input that isn't a tool call passes.
-- It is fast: no network, no `gh`, at most one `git` call.
+- It is fast: no network, no `gh`, and no `git` call unless a push names no branch; then one for each repo, 5 seconds
+  for all of them together.
 
 ## Which repo's rules apply
 
@@ -259,10 +265,16 @@ read, and no list of holes can be complete: the ones below are examples of that,
 mistakes, not against an agent set on getting around it.
 
 - **`cd` inside a command.** `cd sub && git push` reads the current branch, and `cd sub && rm x` reads the path, from
-  the call's own folder. (The Bash tool's folder does follow a `cd` between calls: the hook is given it.) So a short
-  path after a `cd` into a stand-in repo is read in the call's own checkout: `cd "$S" && cat > .claude/settings.json`
-  is answered as a write to the repo's own `.claude/settings.json`. Build a stand-in repo by full path (`cat >
-  "$S/.claude/settings.json"`) or from Python, not with `cd <stand-in>` and a short path.
+  the call's own folder. (The Bash tool's folder does follow a `cd` between calls: the hook is given it.) So `-C ..`
+  after a `cd sub` is the parent of the call's own folder, and `cd sub && git -C .. push` may be refused for another
+  repo's branch. And a short path after a `cd` into a stand-in repo is read in the call's own checkout:
+  `cd "$S" && cat > .claude/settings.json` is answered as a write to the repo's own `.claude/settings.json`. Build a
+  stand-in repo by full path (`cat > "$S/.claude/settings.json"`) or from Python, not with `cd <stand-in>` and a short
+  path.
+- **Bare pushes from many repos.** The hook gives git 5 seconds in all to name the current branches of the repos that
+  one command pushes from. When that runs out (a folder on a network drive that doesn't answer, or very many repos
+  in one command: one read took about 0.05 s on Mike's PC), the branches still unread stay unknown, and a bare push
+  from those repos is let through.
 - **Git Bash's `/tmp`.** Git Bash maps `/tmp` to the Windows temp folder, and the hook reads a `/tmp/...` path as
   written, so a repo under the temp folder isn't matched by its `/tmp` spelling: `rm -rf /tmp/<repo>/.claude` isn't
   read as that repo's `.claude`.
@@ -323,6 +335,7 @@ real `git worktree add` worktrees. No test starts `claude` or touches the networ
 |---|---|
 | `tests/test_shell_reading.py` | Splitting, quotes, comments, heredocs, substitutions, the shells inside a command, and the script a command runs |
 | `tests/test_git_builtins.py` | The six builtins: every spelling the order lists, and the false alarms it lists |
+| `tests/test_push_from_two_repos.py` | One command that pushes from more than one repo: each repo's own branch, the harmless look-alikes, one git call per repo, none for a push that names its branch, and the 5 seconds they share |
 | `tests/test_paths_runs_commands.py` | `paths` (the file tools, shell writes, the D: forms, PowerShell's parameters, `sed -i`, `except`), `runs` and `commands` |
 | `tests/test_checkouts.py` | Every checkout of the repo: finding them from any of them with no git call (relative gitdirs, a bare repo, what can't be read, a stale entry, a root not on disk), a relative rule across them from a worktree and from the main checkout (with prompts off too), the nearest checkout, deleting a folder, a path outside all of them |
 | `tests/test_hook.py` | The three sizes for a kitchen caller and anyone else, in each permission mode (an `ask` rule refused with prompts off), which repo's rules apply, and failing open |
