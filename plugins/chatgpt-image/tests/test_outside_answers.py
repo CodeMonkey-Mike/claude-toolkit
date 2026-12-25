@@ -73,9 +73,10 @@ def test_images_of_the_wrong_shape_raise(images: object, error: type[Exception],
 
 
 def approve(tmp_path: Path, content: object) -> object:
-    """approved_deletes on a file with this content. No page: nothing in it may get as far as one."""
+    """approved_deletes on a file with this content, its text in UTF-8 as it is. No page: nothing in it may get as far
+    as one."""
     path = tmp_path / "approved.json"
-    path.write_text(json.dumps(content), encoding="utf-8")
+    path.write_text(json.dumps(content, ensure_ascii=False), encoding="utf-8")
     no_page: Any = None
     return delete_chats.approved_deletes(no_page, str(path), tmp_path / "reg.json")
 
@@ -90,6 +91,7 @@ def test_an_empty_approval_is_no_chat(tmp_path: Path, empty: object, capsys: pyt
 
 @pytest.mark.parametrize(("content", "items"), [
     ({"approved": {"one": 1, "2": None}}, ["one", "2"]), ("ab", ["a", "b"]), ({"approved": "c"}, ["c"]),
+    (["the “cat” chat"], ["the “cat” chat"]),  # ” ends in byte 0x9d, which Windows' own cp1252 can't read
     ([["a"], {"url": "x"}, 1.5, True, False, 0, {}, []],
      ["['a']", "{'url': 'x'}", "1.5", "True", "False", "0", "{}", "[]"])])
 def test_what_is_no_list_of_chats_is_gone_through_as_it_is(tmp_path: Path, content: object, items: list[str],

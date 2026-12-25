@@ -22,7 +22,9 @@ NOT_PAIRS = "dictionary update sequence element #0 has length 1; 2 is required"
 
 @pytest.fixture
 def shared(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
-    """The project's shared assets, where a relative `file` lands."""
+    """The project's shared assets, where a relative `file` lands. The working folder is the test's own too: what a
+    broken script makes from a relative path stays out of the repo."""
+    monkeypatch.chdir(tmp_path)
     folder = tmp_path / "assets"
 
     def named(key: str, flag: str | None = None, **_: object) -> Path | None:
@@ -152,6 +154,33 @@ def test_each_item_s_folder_is_made_and_nothing_in_the_image_s_place(monkeypatch
     assert [item["_out"] for item in ran] == [(shared / "clips" / "a.png").resolve(), tmp_path / "o" / "x-5-s.png"]
     assert sorted(p.relative_to(tmp_path).as_posix() for p in tmp_path.rglob("*")) == [
         "assets", "assets/clips", "items.json", "o"]
+
+
+@pytest.mark.parametrize("outdir", ["assets/clips", "{tmp}/clips/../assets/clips"])
+def test_broll_is_kept_out_of_the_shared_assets_however_the_outdir_is_written(
+        monkeypatch: pytest.MonkeyPatch, tmp_path: Path, shared: Path, outdir: str) -> None:
+    """An item with no `file` goes under --outdir as it was typed, so the guard itself has to resolve the path."""
+    made: list[object] = []
+
+    def run(items: list[Any]) -> dict[str, int]:
+        return {"fail": 0}
+
+    def generator(*args: object, **_: object) -> SimpleNamespace:
+        made.append(args)
+        return SimpleNamespace(run=run)
+
+    path = tmp_path / "items.json"
+    path.write_text(json.dumps([{"image_id": "a", "slug": "s", "prompt": "p"}]), encoding="utf-8")
+    monkeypatch.setattr(gen_batch, "BatchGenerator", generator)
+    monkeypatch.setattr(sys, "argv", ["gen_batch.py", "--list", str(path), "--prefix", "broll", "--outdir",
+                                      outdir.format(tmp=tmp_path)])
+    with pytest.raises(SystemExit) as stopped:
+        gen_batch.main()
+    image = shared.resolve() / "clips" / "broll-a-s.png"
+    assert stopped.value.code == (f"ERROR: refusing to write b-roll under the shared assets tree ({image}). Use --batch "
+                                  "or --outdir at the project folder.")
+    assert made == []
+    assert [p.name for p in tmp_path.rglob("*")] == ["items.json"]  # no folder made, and no image
 
 
 @pytest.mark.parametrize(("prompt", "kind"), [(5, "int"), (None, "NoneType"), (["a cat"], "list"), ({"a": 1}, "dict"),
