@@ -9,7 +9,8 @@ from __future__ import annotations
 import importlib
 import os
 import sys
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -75,6 +76,42 @@ class Clock:
     def __call__(self) -> float:
         self.now += self.step
         return self.now
+
+
+@pytest.fixture
+def no_time_passes(monkeypatch: pytest.MonkeyPatch) -> None:
+    """For a test of what is found, not of how long that takes: a slow moment of the PC can't change its answer."""
+    monkeypatch.setattr(pm, "perf_counter", Clock(0.0))
+
+
+class LinkEntry:
+    """Stands in for a folder's entry that is a symbolic link to a folder, as `os.scandir` gives it."""
+
+    def __init__(self, name: str) -> None:
+        self.name = name
+
+    def is_dir(self, *, follow_symlinks: bool = True) -> bool:
+        return follow_symlinks  # what it leads to is a folder; the link itself isn't
+
+    def is_junction(self) -> bool:
+        return False
+
+
+def read_as_a_symbolic_link(name: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """From now on every folder called `name` says that it is a symbolic link. `link` makes a junction on Windows,
+    which is told in another way."""
+    scandir, islink = os.scandir, os.path.islink
+
+    @contextmanager
+    def scanned(folder: str) -> Iterator[Iterator[Any]]:
+        with scandir(folder) as found:
+            yield (LinkEntry(e.name) if e.name == name else e for e in found)
+
+    def told(path: str) -> bool:
+        return Path(path).name == name or islink(path)
+
+    monkeypatch.setattr(os, "scandir", scanned)
+    monkeypatch.setattr(os.path, "islink", told)
 
 
 # ---------------------------------------------------------------- the root above every drive
@@ -154,6 +191,12 @@ def test_a_glob_with_too_many_alternatives_is_read_in_part() -> None:
     assert not refused("rm -rf " + "/".join("b" * 10), rule(glob))
 
 
+def test_the_first_256_alternatives_of_a_glob_count() -> None:
+    glob = "{" + ",".join(f"d{n}" for n in range(1, 301)) + "}/secret/**"
+    assert refused("rm -rf d256", rule(glob))
+    assert not refused("rm -rf d257", rule(glob))
+
+
 # ---------------------------------------------------------------- **/: what the folder holds on disk
 
 
@@ -209,6 +252,49 @@ def test_a_path_an_except_glob_names_doesnt_count(repo: Path) -> None:
     assert refused("rm -rf mixed", env, root=repo)  # it holds an .env.local as well
 
 
+@pytest.mark.usefixtures("no_time_passes")
+@pytest.mark.parametrize("folder", ["app", "local"])
+def test_every_glob_of_a_rule_is_looked_for(repo: Path, folder: str) -> None:
+    """The env-files rule of this repo: `app` holds what its first glob names, `local` what its second does."""
+    files(repo, "local/.env.local")
+    assert refused(f"rm -rf {folder}", rule("**/.env", "**/.env.*", excepts=["**/.env.example"]), root=repo)
+
+
+@pytest.mark.usefixtures("no_time_passes")
+@pytest.mark.parametrize("folder, its_own, the_other", [
+    ("sample", "**/.env.example", "**/.env.template"),
+    ("template", "**/.env.template", "**/.env.example"),
+])
+def test_every_except_glob_of_a_rule_counts(repo: Path, folder: str, its_own: str, the_other: str) -> None:
+    files(repo, "template/.env.template")
+    both = sorted([its_own, the_other])  # the same rule for both folders
+    assert not refused(f"rm -rf {folder}", rule("**/.env.*", excepts=both), root=repo)
+    assert refused(f"rm -rf {folder}", rule("**/.env.*", excepts=[the_other]), root=repo)
+
+
+@pytest.mark.usefixtures("no_time_passes")
+def test_a_glob_that_starts_with_a_one_character_wildcard(repo: Path) -> None:
+    files(repo, "ab/c/b.txt")
+    assert refused("rm -rf ab/c", rule("a?/**/b.txt"), root=repo)
+    assert not refused("rm -rf a/x", rule("a?/**/b.txt"), root=repo)  # it holds a b.txt, but `a` is one character
+
+
+@pytest.mark.usefixtures("no_time_passes")
+def test_an_absolute_glob_written_with_backslashes(repo: Path, tmp_path: Path) -> None:
+    loose = files(tmp_path / "loose", "far/keys/a.pem", "near/a.txt")
+    assert refused(f"rm -rf '{loose / 'far'}'", rule(f"{tmp_path}\\**\\keys\\*.pem"), root=repo)
+    assert not refused(f"rm -rf '{loose / 'near'}'", rule(f"{tmp_path}\\**\\keys\\*.pem"), root=repo)
+
+
+@pytest.mark.parametrize("command", ["rm -rf a\x00b; git push -f origin kitchen/x",
+                                     "git push -f origin kitchen/x; rm -rf a\x00b"])
+def test_a_folder_whose_name_no_disk_takes_doesnt_hide_the_rest_of_the_command(repo: Path, command: str) -> None:
+    """A NUL character in a path is a ValueError where the folder is read, not an OSError."""
+    push = {"name": "p", "size": "deny", "why": "No.", "builtin": "force-push"}
+    assert refused(command, rule(PEM), push, root=repo)
+    assert not refused("rm -rf a\x00b", rule(PEM), push, root=repo)
+
+
 # ---------------------------------------------------------------- the bound
 
 
@@ -252,6 +338,29 @@ def test_every_rule_and_path_of_one_call_share_the_time(tmp_path: Path, reads: l
     assert refused("rm -rf last", *rules, root=tmp_path)  # the next call has its own time
 
 
+def test_many_small_folders_share_the_time(tmp_path: Path, reads: list[str], monkeypatch: pytest.MonkeyPatch) -> None:
+    """Each of the ten takes three readings of the clock, so none of them uses up the 0.2 s by itself."""
+    files(tmp_path, *(f"f{n}/x.txt" for n in range(10)), "last/keys/a.pem")
+    command = "rm -rf " + " ".join(f"f{n}" for n in range(10)) + " last"
+    monkeypatch.setattr(pm, "perf_counter", Clock(0.005))
+    assert refused(command, rule(PEM), root=tmp_path)  # 0.15 s for the ten: `last` has its turn
+    assert [Path(r).name for r in reads][-2:] == ["last", "keys"]
+    reads.clear()
+    monkeypatch.setattr(pm, "perf_counter", Clock(0.01))
+    assert not refused(command, rule(PEM), root=tmp_path)  # 0.3 s for the ten: the time is up before `last`
+    assert [Path(r).name for r in reads] == [f"f{n}" for n in range(7)]
+
+
+def test_the_nearest_folders_come_first(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The near one is between two chains of 12 folders, so the deepest first would go down a chain before it,
+    whichever end of the list it starts at. That takes 24 readings of this clock, and 0.2 s are 20."""
+    chain = "/".join(str(n) for n in range(1, 12))
+    files(tmp_path, f"top/a/{chain}/end.txt", "top/near/.env", f"top/z/{chain}/end.txt")
+    monkeypatch.setattr(pm, "perf_counter", Clock(0.01))
+    assert refused("rm -rf top", rule("**/.env"), root=tmp_path)
+    assert not refused("rm -rf top", rule("**/end.txt"), root=tmp_path)  # there isn't time for all of it
+
+
 def test_a_drives_root_is_never_looked_through(monkeypatch: pytest.MonkeyPatch) -> None:
     looked: list[str] = []
 
@@ -286,3 +395,12 @@ def test_a_link_is_not_followed(repo: Path, tmp_path: Path, reads: list[str]) ->
     assert len(reads) == 3  # docs, guide and keys, each once
     assert not refused("rm -rf shortcut", rule(PEM), root=repo)  # deleting a link leaves what it leads to
     assert len(reads) == 3
+
+
+@pytest.mark.usefixtures("no_time_passes")
+@pytest.mark.parametrize("folder", ["docs", "shortcut"])  # one that holds a link, and a link
+def test_a_symbolic_link_is_not_followed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, folder: str) -> None:
+    files(tmp_path, "docs/guide/intro.md", "docs/shortcut/keys/a.pem", "shortcut/keys/a.pem")
+    assert refused(f"rm -rf {folder}", rule(PEM), root=tmp_path)  # while it is a folder
+    read_as_a_symbolic_link("shortcut", monkeypatch)
+    assert not refused(f"rm -rf {folder}", rule(PEM), root=tmp_path)

@@ -106,7 +106,7 @@ def entries(folder: str) -> Iterator[tuple[str, bool]]:
         with os.scandir(folder) as found:
             for e in found:
                 yield f"{folder}/{e.name.lower()}", e.is_dir(follow_symlinks=False) and not e.is_junction()
-    except OSError:
+    except (OSError, ValueError):  # ValueError: a NUL character in the path
         return
 
 
