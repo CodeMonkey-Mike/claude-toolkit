@@ -6,6 +6,7 @@ from __future__ import annotations
 import random
 import time
 from typing import TYPE_CHECKING
+from error_line import first_line
 from gen_conv_api import is_real_conv
 from gen_page import COMPOSER_SEL, upload_ref
 if TYPE_CHECKING:  # types only: nothing here runs, so importing this module needs no Playwright
@@ -92,7 +93,7 @@ def _click_send_button(page: Page) -> None:
     try:
         btn.click(timeout=5000)
     except Exception as e:
-        print(f"   send button click failed: {str(e).splitlines()[0][:80]}")
+        print(f"   send button click failed: {first_line(e)[:80]}")
 
 
 def published_conv_url(page: Page) -> str | None:
