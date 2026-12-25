@@ -181,10 +181,12 @@ def chosen(terms: list[Term], name: str) -> Term | None:
 
 
 def unknown(terms: list[Term], name: str) -> Reply:
-    """No term has the name: up to three close ids or names (difflib), a name with the ids of its terms."""
-    ids = {t.id.casefold(): t.id for t in terms}
+    """No term has the name: up to three close ids or names (difflib), a name with the ids of its terms. Ids that
+    differ only in letter case count as one, and each gets its line."""
+    ids: dict[str, list[str]] = {}
     names: dict[str, tuple[str, list[str]]] = {}
     for t in terms:
+        ids.setdefault(t.id.casefold(), []).append(t.id)
         for n in t.names:
             owners = names.setdefault(n.casefold(), (n, []))[1]
             if t.id not in owners:
@@ -197,8 +199,8 @@ def unknown(terms: list[Term], name: str) -> Reply:
     lines, named = [f"{head}. The closest:"], list[str]()
     for key in close:
         if key in ids:
-            lines.append(f"- {ids[key]}")
-            named.append(ids[key])
+            lines += [f"- {term_id}" for term_id in ids[key]]
+            named += ids[key]
         else:
             shown, owners = names[key]
             lines.append(f"- {shown} (a name of {', '.join(owners)})")

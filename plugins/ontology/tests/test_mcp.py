@@ -245,6 +245,27 @@ def test_a_near_miss_of_an_id_with_capitals_has_that_term_s_own_source(repo: Pat
         "", "Sources:", "- Member: the members' guide; draft, not certified"]
 
 
+def test_a_near_miss_of_two_ids_that_differ_only_in_letter_case_gives_both(repo: Path) -> None:
+    edit(repo, "  - id: old-cart\n", "  - id: member\n    kind: data\n    meaning: One person who signed up.\n"
+         "    source: the members' guide\n\n  - id: Member\n    kind: feature\n    meaning: The page about one person.\n"
+         "    source: the page notes\n\n  - id: old-cart\n")
+    both = ["'membr' is not in the ontology: no term has that id or name. The closest:", "- member", "- Member",
+            "", "Sources:", "- member: the members' guide; draft, not certified",
+            "- Member: the page notes; draft, not certified"]
+    assert term("membr") == both
+    assert impact("membr") == both
+
+
+def test_two_ids_that_differ_only_in_letter_case_count_as_one_of_the_three_suggestions(repo: Path) -> None:
+    """At most three words are suggested, and `member` and `Member` are one word: four lines here is right."""
+    edit(repo, "  - id: old-cart\n", "  - id: member\n    kind: data\n    meaning: One person who signed up.\n"
+         "    names: [members, membrane]\n    source: the members' guide\n\n  - id: Member\n    kind: feature\n"
+         "    meaning: The page about one person.\n    source: the page notes\n\n  - id: old-cart\n")
+    lines = term("membr")
+    assert lines[1:lines.index("")] == ["- member", "- Member", "- members (a name of member)",
+                                        "- membrane (a name of member)"]
+
+
 def test_a_close_name_that_two_terms_have_gives_both(repo: Path) -> None:
     edit(repo, "    meaning: The latest price of each coin.\n",
          "    meaning: The latest price of each coin.\n    names: [purse]\n")
