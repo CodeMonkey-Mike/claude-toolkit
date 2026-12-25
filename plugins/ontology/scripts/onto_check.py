@@ -125,8 +125,8 @@ def place_findings(root: Path, terms: list[Term]) -> list[Finding]:
     return found
 
 
-def glossary_findings(root: Path, onto: Ontology) -> list[Finding]:
-    return [Finding(FAIL, "", problem) for problem in glossary_problems(root, onto)]
+def glossary_findings(root: Path, terms: list[Term]) -> list[Finding]:
+    return [Finding(FAIL, "", problem) for problem in glossary_problems(root, terms)]
 
 
 def certified_count(graph: Graph) -> tuple[int, int, int]:
@@ -141,7 +141,7 @@ def certified_count(graph: Graph) -> tuple[int, int, int]:
 def check(root: Path, onto: Ontology, graph: Graph) -> tuple[list[Finding], str]:
     """Every finding, worst first, and the certified line."""
     found = (shacl_findings(graph, onto.base) + relation_findings(graph, onto.base) + place_findings(root, onto.terms)
-             + glossary_findings(root, onto))
+             + glossary_findings(root, onto.terms))
     certified, live, retired = certified_count(graph)
     line = f"certified: {certified} of {live} live terms"
     if retired:
