@@ -24,6 +24,7 @@ import re
 from typing import TYPE_CHECKING
 
 import chat_pool as pool
+from error_line import first_line
 
 if TYPE_CHECKING:  # types only: nothing here runs, so importing this module stays as it was
     from collections.abc import Iterator
@@ -136,7 +137,7 @@ def delete_chat(page: Page, url: str) -> DeleteResult:
     try:
         pre = _api_get_chat(page, chat_id)
     except Exception as e:
-        return {"ok": False, "note": "pre-check failed: " + str(e).splitlines()[0]}
+        return {"ok": False, "note": "pre-check failed: " + first_line(e)}
     verdict = _gate_verdict(pre)
     if verdict:
         return verdict
@@ -171,7 +172,7 @@ def _open_chat(page: Page, url: str) -> DeleteResult | None:
     try:
         page.goto(url, wait_until="domcontentloaded", timeout=30000)
     except Exception as e:
-        return {"ok": False, "note": "goto failed: " + str(e).splitlines()[0]}
+        return {"ok": False, "note": "goto failed: " + first_line(e)}
     page.wait_for_timeout(3000)
     return None
 
@@ -237,7 +238,7 @@ def _delete_by_api(page: Page, chat_id: str) -> DeleteResult:
     try:
         res = page.evaluate(_HIDE_JS, chat_id)
     except Exception as e:
-        return {"ok": False, "note": "ui + api both failed: " + str(e).splitlines()[0]}
+        return {"ok": False, "note": "ui + api both failed: " + first_line(e)}
 
     for wait in RATE_LIMIT_WAITS_MS:            # 429 on the PATCH itself: back off, retry
         if not (res and res.get("status") == 429):
@@ -247,7 +248,7 @@ def _delete_by_api(page: Page, chat_id: str) -> DeleteResult:
         try:
             res = page.evaluate(_HIDE_JS, chat_id)
         except Exception as e:
-            return {"ok": False, "note": "api retry failed: " + str(e).splitlines()[0]}
+            return {"ok": False, "note": "api retry failed: " + first_line(e)}
     if res and res.get("status") == 404:
         return {"ok": True, "how": "api", "note": "was already deleted"}
     if res and res.get("status") == 200:
@@ -344,7 +345,7 @@ def _rename_back(page: Page, m: re.Match[str], c: pool.Entry) -> RenameResult:
     try:
         return page.evaluate(_RENAME_JS, {"cid": m.group(1), "title": c["title"]})
     except Exception as e:
-        return {"ok": False, "note": str(e).splitlines()[0]}
+        return {"ok": False, "note": first_line(e)}
 
 
 def _report_healed(c: pool.Entry, live: ChatStatus, tag: str, requeue: bool, reg_path: pool.RegPath) -> None:
@@ -369,7 +370,7 @@ def sweep_retired(page: Page, reg_path: pool.RegPath = None) -> dict[str, int]:
     try:
         heal_titles(page, reg_path)
     except Exception as e:
-        print("  [heal] skipped: " + str(e).splitlines()[0])
+        print("  [heal] skipped: " + first_line(e))
     retired = pool.get_retired(reg_path)
     if not retired:
         return {"deleted": 0, "failed": 0, "gated": 0}

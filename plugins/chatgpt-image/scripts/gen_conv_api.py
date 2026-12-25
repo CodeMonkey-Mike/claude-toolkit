@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 from typing import TYPE_CHECKING
+from error_line import first_line
 if TYPE_CHECKING:  # types only: nothing here runs, so importing this module needs no Playwright
     from typing import Any, TypedDict, TypeGuard
     from playwright.sync_api import Page
@@ -110,7 +111,7 @@ def _conv_images_answer(page: Page, conv_id: str) -> dict[str, Any] | None:
     try:
         r = page.evaluate(_CONV_IMAGES_JS, conv_id)
     except Exception as e:
-        print(f"   api-capture: conversation read failed ({str(e).splitlines()[0][:80]})")
+        print(f"   api-capture: conversation read failed ({first_line(e)[:80]})")
         return None
     if not isinstance(r, dict) or r.get("error"):
         print(f"   api-capture: {(r or {}).get('error')}")
@@ -133,7 +134,7 @@ def _download_answer(page: Page, image: ConvImage) -> dict[str, Any] | None:
     try:
         u = page.evaluate(_FILE_URL_JS, image["id"])
     except Exception as e:
-        print(f"   api-capture: download-url failed ({str(e).splitlines()[0][:80]})")
+        print(f"   api-capture: download-url failed ({first_line(e)[:80]})")
         return None
     if not isinstance(u, dict) or not u.get("url"):
         print(f"   api-capture: no download url ({(u or {}).get('error')})")
@@ -171,7 +172,7 @@ def resolve_conv_url(page: Page, conv_url: str | None) -> str | None:
     try:
         r = page.evaluate(_NEWEST_CONV_JS)
     except Exception as e:
-        r = {"error": str(e).splitlines()[0]}
+        r = {"error": first_line(e)}
     if isinstance(r, dict) and r.get("id"):
         url = "https://chatgpt.com/c/" + r["id"]
         print(f"   conversation id resolved via backend API: {url}")

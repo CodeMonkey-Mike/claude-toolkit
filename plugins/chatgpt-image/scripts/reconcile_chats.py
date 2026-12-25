@@ -60,6 +60,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import chat_pool as pool          # noqa: E402
 import chat_delete                # noqa: E402
 import project_folders            # noqa: E402
+from error_line import first_line
 
 if TYPE_CHECKING:  # types only: nothing here runs, so importing this module stays as it was
     from collections.abc import Container
@@ -344,7 +345,7 @@ def _save_review_list(review: list[tuple[LiveChat, str]]) -> str | None:
         saved = str(out)
         print(f"        full review list: {out}")
     except Exception as e:
-        print(f"        (could not write the review file: {str(e).splitlines()[0]})")
+        print(f"        (could not write the review file: {first_line(e)})")
     return saved
 
 

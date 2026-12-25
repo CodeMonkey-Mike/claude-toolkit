@@ -296,15 +296,14 @@ def test_a_keyboard_interrupt_is_never_swallowed(chat: Any, key: tuple[object, o
     assert chat.events == FULL[:seen]
 
 
-@pytest.mark.parametrize(("key", "answers"), [
-    (("evaluate", "get"), []), (("goto", URL), []), (("evaluate", "hide"), []),
-    (("evaluate", "hide"), [{"status": 429}]),
+@pytest.mark.parametrize(("key", "answers", "failed"), [
+    (("evaluate", "get"), [], "pre-check failed"), (("goto", URL), [], "goto failed"),
+    (("evaluate", "hide"), [], "ui + api both failed"), (("evaluate", "hide"), [{"status": 429}], "api retry failed"),
 ])
-def test_an_error_with_no_message_raises_index_error_where_its_first_line_is_read(
-        chat: Any, key: tuple[object, object], answers: list[object]) -> None:
+def test_an_error_with_no_message_is_noted_by_its_class_name(
+        chat: Any, key: tuple[object, object], answers: list[object], failed: str) -> None:
     missing(chat, *OPTIONS)
     chat.answers["evaluate", "get"] = [LIVE]
     chat.answers[key] = [*answers, RuntimeError("")]
-    with pytest.raises(IndexError, match="list index out of range") as raised:
-        delete(chat)
-    assert isinstance(raised.value.__context__, RuntimeError)
+    assert delete(chat) == {"ok": False, "note": f"{failed}: RuntimeError"}
+    assert chat.events[-1][:2] == key

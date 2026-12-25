@@ -87,6 +87,8 @@ def load_limits(root: Path) -> dict[str, int | None]:
         return limits
     try:
         data = json.loads(f.read_text(encoding="utf-8"))
+    except UnicodeDecodeError as e:
+        raise BadLimits(f"{f}: not valid UTF-8 ({e})")
     except (OSError, json.JSONDecodeError) as e:
         raise BadLimits(f"{f}: not valid JSON ({e})")
     if not isinstance(data, dict):

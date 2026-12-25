@@ -381,3 +381,112 @@ def test_a_before_listing_with_no_takes_is_an_answer_and_is_not_tried_again(
     assert len(fakes.click.calls) == 1
     assert fakes.download.calls == [((TAKE, out / "chunk-01.mp3"), {})]
     assert fakes.page.calls == [SHOWN, *script_typed("one"), TYPED, ("wait", 2000), ("wait", 800)]
+
+
+# ---- the CLI's answer: anything it can print, and what each gave before the types (order T19, 2026-12-25)
+
+VOICE = {"id": "v", "job_type": "text2speech_v2"}
+SEED = {"display_name": "Seed AUDIO 1.0", "status": 5}
+ELEVEN = {"id": None, "model": ["elevenlabs", {"tts": 3}]}
+OTHERS = [{"id": "i", "job_type": "image", "display_name": None, "model": 7}, {}, {"status": "voice", "id": "tts"}]
+
+
+def cli_answers(monkeypatch: pytest.MonkeyPatch, cli: Any) -> None:
+    """The next `higgsfield` call goes to `cli`, a stand-in for subprocess.run; the CLI itself is out of reach."""
+    monkeypatch.setattr(gm, "subprocess", SimpleNamespace(run=cli))
+
+
+@pytest.mark.parametrize(("answer", "jobs"), [
+    ([VOICE, *OTHERS, SEED, ELEVEN], [VOICE, SEED, ELEVEN]),
+    ({"items": [SEED, *OTHERS, VOICE]}, [SEED, VOICE]),
+    ({"jobs": [ELEVEN, VOICE], "total": 2}, [ELEVEN, VOICE]),
+    ({"items": [VOICE], "jobs": [SEED]}, [VOICE]),
+    ({"items": [VOICE], "jobs": "not read"}, [VOICE]),
+    ({"items": [], "jobs": [SEED]}, [SEED]),
+    ({"items": None, "jobs": [SEED]}, [SEED]),
+    ([], []), (OTHERS, []), ({}, []), ({"items": {}, "jobs": 0}, []),
+    ({"error": "not logged in"}, []),  # counts as an empty listing (known, not fixed in T19)
+])
+def test_the_tts_jobs_are_taken_from_a_list_or_from_items_or_jobs(
+        monkeypatch: pytest.MonkeyPatch, stub: Any, answer: object, jobs: list[object]) -> None:
+    cli = stub(SimpleNamespace(stdout=json.dumps(answer).encode()))
+    cli_answers(monkeypatch, cli)
+    assert gm.list_tts() == jobs
+    assert cli.calls == [(("higgsfield generate list --json",), {"shell": True, "capture_output": True, "check": True})]
+
+
+@pytest.mark.parametrize("out", [
+    b"", b"not json", b"null", b"true", b"5", b'"speech"', b'""',  # an empty text is no empty listing
+    b"[null]", b"[1]", b'["speech"]', b"[[]]", b'[{"model": "tts"}, "tts"]',  # one entry that is no object fails it all
+    b'{"items": {"model": "tts"}}', b'{"items": 5}', b'{"items": "tts"}', b'{"items": [null]}',
+    b'{"items": 5, "jobs": [{"model": "tts"}]}', b'{"jobs": true}', b'{"jobs": [{"model": "tts"}, 1]}',
+])
+def test_an_answer_that_is_no_list_of_jobs_is_a_failed_call(
+        monkeypatch: pytest.MonkeyPatch, stub: Any, out: bytes) -> None:
+    cli_answers(monkeypatch, stub(SimpleNamespace(stdout=out)))
+    assert gm.list_tts() is None
+
+
+@pytest.mark.parametrize("answer", [None, "tts", "", [None], [{}, "tts"], {"items": 5}, {"jobs": [1]}])
+def test_only_a_list_of_objects_is_taken_as_jobs(answer: object) -> None:
+    with pytest.raises(TypeError):
+        gm.jobs_listed(answer)
+
+
+def test_a_cli_that_fails_is_none_and_a_bad_byte_in_its_answer_is_not(monkeypatch: pytest.MonkeyPatch, stub: Any) -> None:
+    def fail(*_: object, **__: object) -> None:
+        raise OSError("no such command")
+
+    cli_answers(monkeypatch, fail)
+    assert gm.list_tts() is None
+    cli_answers(monkeypatch, stub(SimpleNamespace(stdout=b'[{"model": "tts \xff"}]')))
+    assert gm.list_tts() == [{"model": "tts \ufffd"}]
+
+
+READY: dict[str, object] = {"id": "a", "status": "completed", "result_url": "u"}
+NOT_TEXT: dict[str, object] = {**READY, "status": 5}  # a status that is no text: a TypeError when it is looked at
+
+
+@pytest.mark.parametrize(("jobs", "before", "found"), [
+    (None, [], None), ([], [], None), ([{}], [], None),
+    ([READY], [], 0), ([READY], ["a"], None), ([READY], [None], 0),
+    ([{"status": "Job COMPLETED", "result_url": "u"}], [], 0),  # no id: new, unless an old one had none either
+    ([{"status": "completed", "result_url": "u"}], [None], None),
+    *[([{**READY, "status": s}, {**READY, "id": "b"}], [], 1) for s in (None, "", 0, False, [], "failed")],
+    *[([{**READY, "result_url": u}, {**READY, "id": "b"}], [], 1) for u in (None, "", 0)],
+    ([{"id": "a", "result_url": "u"}, {"id": "b", "status": "completed"}], [], None),
+    ([{**READY, "result_url": 5}], [], 0),
+    ([NOT_TEXT, {**READY, "id": "b"}], ["a"], 1), ([READY, NOT_TEXT], [], 0),  # not looked at: old, and after the take
+])
+def test_the_finished_job_is_the_first_new_one_completed_with_a_url(jobs: Any, before: list[object], found: int | None) -> None:
+    assert gm.finished_job(jobs, before) is (None if found is None else jobs[found])
+
+
+@pytest.mark.parametrize("job", [NOT_TEXT, {"id": "a", "status": 5}])  # no URL either: the status is looked at first
+def test_a_new_job_whose_status_is_no_text_stops_the_run_after_generate(  # known, not fixed in T19
+        fakes: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str],
+        job: dict[str, object]) -> None:
+    out = start(monkeypatch, tmp_path, ONE_CHUNK)
+    fakes.list_tts.answers = [[], [job]]
+    assert exit_code(lambda: run(gm.main)) == 1
+    assert capsys.readouterr() == ("model: Seed Audio 1.0\n" + TYPED_LINE,
+                                   "ERR expected string or bytes-like object, got 'int'\n")
+    assert len(fakes.click.calls) == 1
+    assert fakes.download.calls == []
+    assert not (out / "_manifest.json").exists()
+
+
+def test_a_take_with_no_id_and_a_url_that_is_no_text_is_passed_on_as_it_is(
+        fakes: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    out = start(monkeypatch, tmp_path, ONE_CHUNK)
+    fakes.list_tts.answers = [[OLD_JOB], [{"status": "completed", "result_url": 5}]]
+    assert exit_code(gm.main) == "returned"
+    assert capsys.readouterr().out == "model: Seed Audio 1.0\n" + TYPED_LINE + "OK   chunk-01.mp3 5\nDONE 1/1\n"
+    assert fakes.download.calls == [((5, out / "chunk-01.mp3"), {})]
+    assert json.loads((out / "_manifest.json").read_text(encoding="utf-8")) == [
+        {"file": "chunk-01.mp3", "ok": True, "url": 5, "id": None}]
+
+
+def test_a_job_without_an_id_counts_as_none_in_the_listing_before_generate(fakes: Any) -> None:
+    fakes.list_tts.answers = [[{"status": "failed"}, OLD_JOB]]
+    assert gm.ids_before(fakes.page, "chunk-01.mp3") == [None, "old"]
