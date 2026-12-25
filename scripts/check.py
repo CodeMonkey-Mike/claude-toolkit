@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """check.py: the one check command for claude-toolkit (roadmap K1, 2026-12-11). Exit 0 = every check passed.
 
-    python scripts/check.py              # every plugin's tests and the repo-wide checks, in parallel (under two minutes)
+    python scripts/check.py              # every plugin's tests and the repo-wide checks, in parallel (about 3 minutes)
     python scripts/check.py --only kitchen   # only the items whose name contains "kitchen"
     python scripts/check.py --list       # what it would run, and how
 
