@@ -150,6 +150,14 @@ The way a shell runs it, not as text (`scripts/shell_words.py`, `scripts/shell_c
     `mv src old`), and so does a shell pattern that reaches one (`rm -rf *`). A copy or move into a folder counts
     where each file lands: `cp x.tsx src/app/members` writes `src/app/members/x.tsx`, and `cp x.ts src/` touches
     nothing else in `src`.
+  - **What a deleted or moved folder holds** is told from the names in the glob first, on disk or not: with
+    `{src,app}/secret/**`, both `rm -rf src` and `rm -rf app` count. `/` and `/*` count for every `paths` rule: Git
+    Bash's `/` is above every drive (PowerShell's `/` and `\` are only the current drive's root, but are read the same).
+    A glob with `**/` can't name the folders it reaches, so when the names don't tell, the hook looks through the
+    deleted folder on disk: with `**/.env`, `rm -rf app` counts when there is an `app/config/.env`. A path that an
+    `except` glob names doesn't count. The hook looks for 0.2 seconds at most in one call, for all its rules and paths
+    together, the nearest folders first. It never looks through a drive's root, and it doesn't follow a link or
+    junction. So deleting a `node_modules` that holds some package's own `.env` meets the `**/.env` rule too.
   - For `"on": "write"`, **PowerShell's parameters** are bound as PowerShell binds them (`scripts/ps_binding.py`),
     in a command the PowerShell tool runs or one inside `powershell -Command`:
     - **By name first.** The paths are `-Path`, `-LiteralPath` (and its aliases `-PSPath`, `-LP`), Out-File's and
@@ -199,7 +207,7 @@ The way a shell runs it, not as text (`scripts/shell_words.py`, `scripts/shell_c
   warning, and the others still apply.
 - An error inside the hook: the call goes through, with one warning line. Input that isn't a tool call passes.
 - It is fast: no network, no `gh`, and no `git` call unless a push names no branch; then one for each repo, 5 seconds
-  for all of them together.
+  for all of them together. Looking through the folders that a command deletes takes 0.2 seconds at most.
 
 ## Which repo's rules apply
 
@@ -356,9 +364,24 @@ mistakes, not against an agent set on getting around it.
 - **Options before another program's subcommand.** Only git's are read, so a `commands` glob such as
   `claude plugin install*` misses `claude --verbose plugin install x`: that program's options would need a list of
   which take a value. List the spellings you need as globs of their own.
-- **Shell patterns** are compared with one plain name for each glob: `rm .e*` reaches `.env`, but a pattern that only
-  matches an unusual name may slip. They follow bash, so PowerShell's `Remove-Item *`, whose `*` does match `.env`,
-  isn't seen to reach it.
+- **What a deleted folder holds, when the glob's names don't tell.** These deletes go through:
+  - a folder too big to look through in the 0.2 seconds, when what the glob names turns up later (a busy PC gets
+    through some thousands of files and folders). The call's rules and paths share that time, so in
+    `rm -rf node_modules app` the first folder can use up the time for the second;
+  - a folder that isn't on disk when the hook runs (the same command makes it), or that can't be read. The hook looks
+    for the path in lower case, so on a disk that tells capitals apart it may not find the folder;
+  - a shell pattern: only a folder given by name is looked through. With `**/keys/*.pem`, `rm -rf deep` is refused and
+    `rm -rf deep/*` isn't;
+  - a glob without `**/` whose folder is a wildcard, `*/keys/*.pem` or `src/**.pem`: only `**/` makes the hook look.
+- **Shell patterns** are compared with plain names, not with what is on disk: each wildcard in a glob stands for the
+  name `x`, and `**/` for no folder. `rm .e*` reaches `.env`, but a pattern that only matches an unusual name may slip.
+  They follow bash, so PowerShell's `Remove-Item *`, whose `*` does match `.env`, isn't seen to reach it.
+- **`{a,b}` in a glob.** A delete is compared with the first 256 ways to fill in the glob's groups. A shell pattern
+  that writes or reads, and deletes nothing, is compared with the first one only: with `{src,app}/secret/x`,
+  `sed -i s/a/b/ a*/secret/x` isn't seen to write `app/secret/x`.
+- **Other paths from the root.** In PowerShell `\work` is a folder on the current drive, but it is read as Git Bash's
+  `/work`, so `Remove-Item \work` isn't seen to delete `C:/work`. Of the patterns in `/`, only `/*` is read as every
+  drive (not `/*/*`).
 - **Other tools:** Glob, Grep, WebFetch and the rest are not in the hook's matcher.
 - **The person's own `!` commands** run without the agent's tools, so the hook never sees them (not checked here).
 
@@ -377,5 +400,6 @@ real `git worktree add` worktrees. No test starts `claude` or touches the networ
 | `tests/test_git_builtins.py` | The six builtins: every spelling the order lists, and the false alarms it lists |
 | `tests/test_push_from_two_repos.py` | One command that pushes from more than one repo: each repo's own branch, the call's own for a `$(git branch --show-current)` (in a push that stands alone too), the harmless look-alikes, one git call per repo, none for a push that names its branch, the 5 seconds they share, and a git whose child keeps the pipe open |
 | `tests/test_paths_runs_commands.py` | `paths` (the file tools, shell writes, the D: forms, PowerShell's parameters, `sed -i`, `except`), `runs` and `commands` |
+| `tests/test_deletes_reach.py` | What a delete reaches: `/` and `/*`, every alternative of a `{a,b}` glob, what a folder holds on disk for a `**/` glob, the bound on that look (a stand-in clock, counted reads, no drive's root, no link), and the harmless twins of each |
 | `tests/test_checkouts.py` | Every checkout of the repo: finding them from any of them with no git call (relative gitdirs, a bare repo, what can't be read, a stale entry, a root not on disk), a relative rule across them from a worktree and from the main checkout (with prompts off too), the nearest checkout, deleting a folder, a path outside all of them |
 | `tests/test_hook.py` | The three sizes for a kitchen caller and anyone else, in each permission mode (an `ask` rule refused with prompts off), which repo's rules apply, and failing open |
