@@ -29,7 +29,7 @@ here 2026-12-11, kitchen rollout Phase 1). Each agent reads this file before it 
 ## Proof
 
 - **Check command:** `python scripts/check.py` runs every plugin's tests and the repo-wide checks; `--list` shows
-  exactly which. It runs them in parallel, in about two minutes, and `--only <text>` runs a few (`--only kitchen`).
+  exactly which. It runs them in parallel, in about three minutes, and `--only <text>` runs a few (`--only kitchen`).
 - **Commit hook:** `.githooks/pre-commit` runs the file-placement check on what is staged. It is on in every worktree
   of this clone (`core.hooksPath` is set once per clone).
 - **How a change here is proved:**
