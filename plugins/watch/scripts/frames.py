@@ -269,7 +269,7 @@ if __name__ == "__main__":
     else:
         fps, target = auto_fps(effective_duration, max_frames=options.max_frames)
     if options.fps is not None:
-        fps = options.fps
+        fps = min(options.fps, MAX_FPS)
         target = max(1, int(round(fps * effective_duration)))
 
     frames = extract(

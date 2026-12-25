@@ -16,10 +16,34 @@ import argparse
 import json
 import sys
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, NoReturn
+from typing import TYPE_CHECKING, NoReturn
 
 if TYPE_CHECKING:  # types only: Playwright stays a lazy import inside render
+    from typing import TypedDict, TypeGuard
+
     from playwright.sync_api import Browser, Page, Playwright
+
+    class Element(TypedDict, total=False):
+        """What the script reads of one element, as Excalidraw writes it (json-schema.md). Any field may be missing."""
+        type: str
+        x: float
+        y: float
+        width: float
+        height: float
+        points: list[list[float]]  # an arrow's or a line's: each [x, y], counted from the element's own x and y
+        isDeleted: bool
+
+    class Diagram(TypedDict):
+        """An .excalidraw file, for what the script reads of it."""
+        type: str
+        elements: list[Element]
+
+
+def json_object(value: object) -> dict[str, object]:
+    """`value`, when it is a JSON object. Anything else is the AttributeError that reading a field of it gives."""
+    if isinstance(value, dict):
+        return value
+    raise AttributeError(f"'{type(value).__name__}' object has no attribute 'get'")
 
 
 def validate_excalidraw(data: dict[str, object]) -> list[str]:
@@ -39,7 +63,13 @@ def validate_excalidraw(data: dict[str, object]) -> list[str]:
     return errors
 
 
-def compute_bounding_box(elements: list[dict[str, Any]]) -> tuple[float, float, float, float]:
+def is_diagram(data: dict[str, object]) -> TypeGuard[Diagram]:
+    """Whether validate_excalidraw finds nothing wrong. It doesn't look inside the elements: one that is no object, or
+    has a measure that is no number, fails where the viewport is computed."""
+    return not validate_excalidraw(data)
+
+
+def compute_bounding_box(elements: list[Element]) -> tuple[float, float, float, float]:
     """Compute bounding box (min_x, min_y, max_x, max_y) across all elements."""
     min_x = float("inf")
     min_y = float("inf")
@@ -107,25 +137,25 @@ def render(
     return output_path
 
 
-def load_diagram(excalidraw_path: Path) -> Any:
+def load_diagram(excalidraw_path: Path) -> Diagram:
     """Read and validate an .excalidraw file; on bad JSON or an invalid diagram, print why and exit 1."""
     raw = excalidraw_path.read_text(encoding="utf-8")
     try:
-        data = json.loads(raw)
+        parsed: object = json.loads(raw)
     except json.JSONDecodeError as e:
         print(f"ERROR: Invalid JSON in {excalidraw_path}: {e}", file=sys.stderr)
         sys.exit(1)
 
-    errors = validate_excalidraw(data)
-    if errors:
-        print("ERROR: Invalid Excalidraw file:", file=sys.stderr)
-        for err in errors:
-            print(f"  - {err}", file=sys.stderr)
-        sys.exit(1)
-    return data
+    data = json_object(parsed)
+    if is_diagram(data):
+        return data
+    print("ERROR: Invalid Excalidraw file:", file=sys.stderr)
+    for err in validate_excalidraw(data):
+        print(f"  - {err}", file=sys.stderr)
+    sys.exit(1)
 
 
-def compute_viewport(elements: list[dict[str, Any]], max_width: int) -> tuple[int, int]:
+def compute_viewport(elements: list[Element], max_width: int) -> tuple[int, int]:
     """The viewport (width, height): the bounding box of the elements not deleted, plus 80 px each side."""
     drawn = [e for e in elements if not e.get("isDeleted")]
     min_x, min_y, max_x, max_y = compute_bounding_box(drawn)
@@ -171,7 +201,7 @@ def open_template(browser: Browser, template_url: str, vp_width: int, vp_height:
     return page
 
 
-def draw_diagram(page: Page, browser: Browser, data: Any) -> None:
+def draw_diagram(page: Page, browser: Browser, data: Diagram) -> None:
     """Hand the diagram to the template's renderDiagram and wait until it is drawn; if it fails, close and exit 1."""
     json_str = json.dumps(data)
     result = page.evaluate(f"window.renderDiagram({json_str})")
@@ -183,12 +213,14 @@ def draw_diagram(page: Page, browser: Browser, data: Any) -> None:
     page.wait_for_function("window.__renderComplete === true", timeout=15000)
 
 
-def render_failure(result: Any) -> str | None:
+def render_failure(result: object) -> str | None:
     """Why renderDiagram's result is a failure, as the message to print, or None when it succeeded."""
-    if result and result.get("success"):
+    if not result:
+        return "Render failed: renderDiagram returned null"
+    answer = json_object(result)
+    if answer.get("success"):
         return None
-    error_msg = result.get("error", "Unknown render error") if result else "renderDiagram returned null"
-    return f"Render failed: {error_msg}"
+    return f"Render failed: {answer.get('error', 'Unknown render error')}"
 
 
 def screenshot_svg(page: Page, browser: Browser, output_path: Path) -> None:
