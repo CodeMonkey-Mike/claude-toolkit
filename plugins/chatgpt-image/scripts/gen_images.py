@@ -37,9 +37,7 @@
 #     wait for the first successful image, which stranded an auto-titled chat on every
 #     post-send failure: 68 piled up between 2026-08-04 and 09-13). Count via
 #     record_image on success only.
-#   - End of run, in a `finally` (crash/kill-proof): a chat born this run that holds
-#     zero images is retired; chat_delete.sweep_retired runs (a sweep failure never
-#     blocks the run); the run's journal window closes (reconcile_chats reads it).
+#   - What a run leaves tidy when it ends, in a `finally` (crash/kill-proof): gen_end.py.
 #   - SWEEP ONCE PER BATCH, NOT PER ITEM (2026-11-09, batch stock-market): the sweep's
 #     heal_titles step GETs EVERY pool chat through the backend API (session + conversation
 #     = 2 requests per chat, ~22 with 11 chats). lane3_batch runs one Generator PER ITEM, so
@@ -62,11 +60,8 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 if TYPE_CHECKING:  # types only: nothing here runs, so importing this module stays as it was
-    from typing import Any, Literal, TypedDict
     from playwright.sync_api import Page
-    Item = dict[str, Any]  # one image to make: an item of a --list file is parsed JSON (gen_batch adds "_out")
-    GenResult = bool | Literal["skip", "limited"]  # what gen_one returns ("limited" = ChatGPT's image cap)
-    GenSummary = TypedDict("GenSummary", {"ok": int, "skip": int, "fail": int})  # what run() returns
+    from gen_types import GenResult as GenResult, GenSummary as GenSummary, Item as Item  # callers take them from here
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import chat_pool as pool  # noqa: E402
@@ -82,8 +77,9 @@ from gen_image_cap import (  # noqa: E402
     LIMIT_MAX_TOTAL_S as LIMIT_MAX_TOTAL_S, image_limit_wait_s as image_limit_wait_s)
 from gen_page import (  # noqa: E402
     COMPOSER_SEL as COMPOSER_SEL, FILE_ID_RE as FILE_ID_RE, GET_GEN_IMGS_JS as GET_GEN_IMGS_JS,
-    composer_loaded as composer_loaded, dismiss_dialog as dismiss_dialog, file_id as file_id,
-    get_gen_imgs as get_gen_imgs, goto_chat as goto_chat, ref_list as ref_list, upload_ref as upload_ref)
+    click_composer as click_composer, composer_loaded as composer_loaded, diag_shot as diag_shot,
+    dismiss_dialog as dismiss_dialog, file_id as file_id, get_gen_imgs as get_gen_imgs,
+    goto_chat as goto_chat, ref_list as ref_list, upload_ref as upload_ref)
 from gen_conv_api import (  # noqa: E402
     CONV_IMAGES_JS as CONV_IMAGES_JS, FILE_URL_JS as FILE_URL_JS, NEWEST_CONV_JS as NEWEST_CONV_JS,
     api_fresh_ids as api_fresh_ids, api_new_image_url as api_new_image_url, conv_id_of as conv_id_of,
@@ -91,10 +87,12 @@ from gen_conv_api import (  # noqa: E402
 _GET_GEN_IMGS_JS, _NEWEST_CONV_JS, _CONV_IMAGES_JS, _FILE_URL_JS = (
     GET_GEN_IMGS_JS, NEWEST_CONV_JS, CONV_IMAGES_JS, FILE_URL_JS)
 # So do Generator's steps: the prompt sent (gen_send), the render found (gen_capture) and kept (gen_keep), fake
-# mode's run (gen_fake); and the profile launch (gen_profile, moved unchanged and imported back as above).
+# mode's run (gen_fake), what a run leaves tidy (gen_end); and the profile launch (gen_profile, moved unchanged
+# and imported back as above).
 from gen_send import attach_refs, published_conv_url, send_prompt, type_prompt  # noqa: E402
 from gen_capture import Capture, cap_reply, rebaseline  # noqa: E402
 from gen_fake import run_fake  # noqa: E402
+from gen_end import end_of_run  # noqa: E402
 from gen_profile import (PROFILE_POLL_S as PROFILE_POLL_S, PROFILE_WAIT_S as PROFILE_WAIT_S,  # noqa: E402
                          launch_profile_waiting as launch_profile_waiting, profile_busy as profile_busy)
 _profile_busy = profile_busy
@@ -221,52 +219,15 @@ class Generator:
         self.navigated_url, self.pending_fresh = active, False
         print(f"  reusing pool chat ({pool.count_for(self.purpose, self.reg)}/{pool.cap(self.reg)}): {active}")
 
-    def _diag_shot(self, slug: str, tag: str) -> None:
-        """Screenshot + the first visible text, so a covered composer can be SEEN next
-        time instead of guessed at. Written to %TEMP% (the repo is public). Never raises."""
-        try:
-            DIAG_DIR.mkdir(parents=True, exist_ok=True)
-            stamp = time.strftime("%Y%m%d-%H%M%S")
-            shot = DIAG_DIR / f"{stamp}-{self.prefix}-{slug}-{tag}.png"
-            assert self.page is not None, "no browser page"
-            self.page.screenshot(path=str(shot))
-            try:
-                txt = " ".join(self.page.locator("body").inner_text(timeout=3000).split())[:300]
-            except Exception:
-                txt = "(body text unreadable)"
-            print(f"   diag screenshot: {shot}")
-            print(f"   diag page text: {txt}")
-        except Exception as e:
-            print("   diag screenshot failed: " + first_line(e)[:80])
+    def _diag_shot(self, slug: object, tag: str) -> None:
+        """A look at the page as it is now, kept in DIAG_DIR (gen_page.diag_shot). Never raises."""
+        diag_shot(self.page, DIAG_DIR, self.prefix, slug, tag)
 
     def _click_composer(self, item: Item) -> bool:
-        """Click the composer. On a timeout (2026-11-09: a 429-throttled page whose composer
-        is visible but covered), screenshot it, cool down, reload the chat, dismiss any modal
-        and try ONCE more. False = a clean item failure (the caller's retry / rotate paths
-        take over); this never raises, so one bad page can no longer kill a whole batch.
-        Nothing has been sent yet at this point, so the retry cannot duplicate a render."""
-        page = self.page
-        assert page is not None  # set by run() before any item is sent
-        try:
-            page.locator(COMPOSER_SEL).first.click(timeout=30000)
-            return True
-        except Exception as e:
-            print(f"   composer click timed out ({first_line(e)[:70]})")
-        self._diag_shot(item["slug"], "composer-1")
-        print(f"   cooling down {COMPOSER_COOLDOWN_MS // 1000}s, then reloading the chat once")
-        page.wait_for_timeout(COMPOSER_COOLDOWN_MS)
-        try:
-            target = self.navigated_url if is_real_conv(self.navigated_url) else page.url
-            goto_chat(page, target)
-            dismiss_dialog(page)
-            page.locator(COMPOSER_SEL).first.click(timeout=30000)
-            print("   composer click OK after the cool-down")
-            return True
-        except Exception as e:
-            print(f"   composer still not clickable ({first_line(e)[:70]})")
-            self._diag_shot(item["slug"], "composer-2")
-            print(f"FAIL (composer not clickable) {item['slug']}: prompt NOT sent")
-            return False
+        """Click the composer; a covered one gets a screenshot, a cool-down, a reload and ONE more try
+        (gen_page.click_composer). False = a clean item failure: nothing has been sent."""
+        assert self.page is not None  # set by run() before any item is sent
+        return click_composer(self.page, item["slug"], self.navigated_url, COMPOSER_COOLDOWN_MS, self._diag_shot)
 
     # ── one image (port of genOne, all gates intact) ──────────────────────────
     def _assistant_texts(self) -> list[str]:
@@ -315,14 +276,17 @@ class Generator:
         page.wait_for_timeout(600)
         # Upload the ref FIRST, THEN snapshot: the ref must be part of the `before`
         # baseline or it looks like a brand-new file_id and gets captured as the result.
-        if item.get("ref") and not attach_refs(page, item["ref"]):
+        if (ref := item.get("ref")) and not attach_refs(page, ref):
             # never send a prompt whose references did not attach: ChatGPT either asks for them (no image)
             # or invents the marks. False = the caller's one retry, then the row fails loudly.
             print(f"FAIL (reference upload) {item['slug']}: prompt NOT sent")
             return False
         before = {file_id(s) for s in get_gen_imgs(page)}
         asst_before = len(self._assistant_texts())    # only replies AFTER this send can be a cap reply
-        if not type_prompt(page, item["prompt"]):
+        prompt = item["prompt"]
+        if not isinstance(prompt, str):
+            raise AttributeError(f"{type(prompt).__name__!r} object has no attribute 'split'")  # as in type_prompt
+        if not type_prompt(page, prompt):
             print(f"FAIL (composer never held the full prompt) {item['slug']}")
             return False
         send_time = send_prompt(page)
@@ -368,29 +332,8 @@ class Generator:
                   "successful image (reconcile_chats lists it for review if both fail)")
 
     def _end_of_run(self, ok: int, fail: int) -> None:
-        """End-of-run hygiene, called from a `finally` so a crash, a timeout or a kill
-        cannot skip it:
-        1. ZERO-IMAGE RULE: a chat born this run that holds no image is retired (a
-           fresh chat is free; a stranded one is sidebar sprawl).
-        2. Sweep the retired queue (rotated / dead / zero-image chats) while the
-           browser is open. A sweep failure never blocks the run — anything missed
-           stays queued for delete_chats.py (cleanup).
-        3. Close the run's journal window (reconcile_chats' REVIEW class reads it)."""
-        try:
-            if self.born_url and pool.count_for_url(self.born_url, self.reg) == 0:
-                pool.retire_url(self.born_url, "zero images: born this run, produced nothing", self.reg)
-        except Exception as e:
-            print("  [chat-pool] zero-image retire error: " + first_line(e))
-        if self.sweep:
-            try:
-                assert self.page is not None, "no browser page"
-                chat_delete.sweep_retired(self.page, self.reg)
-            except Exception as e:
-                print("  [chat-delete] sweep error: " + first_line(e))
-        try:
-            pool.journal_end(self.run_id, self.reg, ok=ok, fail=fail, born=self.born_url)
-        except Exception as e:
-            print("  [chat-pool] journal error: " + first_line(e))
+        """What the run leaves tidy (gen_end), called from run()'s `finally`. A step that fails holds up no other."""
+        end_of_run(self.page, self.reg, run_id=self.run_id, born_url=self.born_url, sweep=self.sweep, ok=ok, fail=fail)
 
     # ── fake mode (SANDBOX ONLY — the graph passes it under --test-sandbox) ───
     def gen_one_fake(self, item: Item) -> GenResult:

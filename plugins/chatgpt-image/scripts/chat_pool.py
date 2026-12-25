@@ -54,18 +54,14 @@ import re
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING
+from chat_confirm_js import CONFIRM_JS as _CONFIRM_JS
 from error_line import first_line
 if TYPE_CHECKING:  # types only: nothing here runs, so importing this module stays as it was
-    from collections.abc import Generator, Mapping
-    from typing import Any, NotRequired, TypedDict
+    from collections.abc import Generator
     from playwright.sync_api import BrowserContext, Page, Playwright
-    RegPath = str | Path | None  # a registry file (gen_batch passes --registry as a str); None = REG
-    Entry = dict[str, Any]  # one record of the registry file (a chat, a run, last_reconcile): parsed JSON
-    ManualDelete = TypedDict("ManualDelete", {"url": str, "title": str, "at": str})
-    Registered = TypedDict("Registered", {"url": str, "title": str, "unverified": NotRequired[bool]})
-    Registry = TypedDict("Registry", {"cap": NotRequired[int], "chats": list[Entry], "retired": list[Entry],
-        "title_gate_skipped": NotRequired[list[Entry]], "runs": NotRequired[list[Entry]],
-        "last_reconcile": NotRequired[Entry], "manual_deletes": NotRequired[list[ManualDelete]]})
+    from registry_types import (  # "x as x": the scripts take the types from here, as pool.x
+        Chat as Chat, LastReconcile as LastReconcile, ManualDelete as ManualDelete, Registered as Registered,
+        Registry as Registry, RegPath as RegPath, Run as Run, Summary)
 
 # %LOCALAPPDATA%\Google\Chrome\: the ONE chatgpt profile, and the registry beside it.
 CHROME_DIR = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / "Google" / "Chrome"
@@ -136,7 +132,7 @@ def count_for(purpose: str, reg_path: RegPath = None) -> int:
     return (c.get("count") or 0) if c else 0
 
 
-def _push_retired(d: Registry, chat: Entry, reason: str) -> None:
+def _push_retired(d: Registry, chat: Chat, reason: str) -> None:
     if not chat or not chat.get("url"):
         return
     if any(x.get("url") == chat["url"] for x in d["retired"]):
@@ -162,7 +158,7 @@ def register_new_chat(purpose: str, url: str, batch: str | None = None, title: s
     for old in [x for x in d["chats"] if x.get("purpose") == purpose]:
         _push_retired(d, old, "rotated: replaced by a fresh chat")
     d["chats"] = [x for x in d["chats"] if x.get("purpose") != purpose]
-    entry = {"purpose": purpose, "url": url, "count": 0, "created_at": now_iso_z()}
+    entry: Chat = {"purpose": purpose, "url": url, "count": 0, "created_at": now_iso_z()}
     if batch:
         entry["batch"] = batch
     if title:
@@ -171,76 +167,6 @@ def register_new_chat(purpose: str, url: str, batch: str | None = None, title: s
     save(d, reg_path)
     print(f"  [chat-pool] new {purpose} chat registered: {url}" + (f" (batch {batch})" if batch else "")
           + (f' titled "{title}"' if title else ""))
-
-
-# The in-page registration routine stays LITERAL JS (page.evaluate body) — it is the
-# battle-tested code from chat-pool.js confirmAndRegister, moved verbatim so the
-# hardening travels with it: API-confirmed conversation id (page.url() lied for ~2
-# weeks, found 2026-07-22), the ±age adoption safety (never rename a human's chat),
-# the auto-title race wait (2026-07-30), and the read-back-verified rename.
-_CONFIRM_JS = r"""
-async (wantTitle) => {
-  const s = await fetch('/api/auth/session', { credentials: 'include' })
-    .then(x => (x.ok ? x.json() : null)).catch(() => null);
-  const tok = s && s.accessToken;
-  if (!tok) return { error: 'no access token' };
-  const H = { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' };
-
-  const urlId = (location.pathname.match(/\/c\/([a-z0-9-]+)/i) || [])[1] || null;
-  let id = null;
-  if (urlId) {
-    const g = await fetch('/backend-api/conversation/' + urlId, { credentials: 'include', headers: H });
-    if (g.ok) id = urlId;
-  }
-  if (!id) {
-    const l = await fetch('/backend-api/conversations?offset=0&limit=1&order=updated',
-      { credentials: 'include', headers: H });
-    if (!l.ok) return { error: 'conversations list HTTP ' + l.status, urlId };
-    const j = await l.json();
-    if (!j.items || !j.items.length) return { error: 'conversations list empty', urlId };
-    // SAFETY: only adopt the newest conversation if it was CREATED moments ago (this
-    // run's fresh chat). An older chat that merely got updated could be Mike chatting
-    // in parallel — renaming that would hijack a human's chat. Fail registration instead.
-    const it = j.items[0];
-    const ageMin = (Date.now() - new Date(it.create_time).getTime()) / 60000;
-    if (!(ageMin >= -5 && ageMin <= 10)) {
-      return { error: `newest conversation created ${Math.round(ageMin)}m ago — not this run's fresh chat, refusing to adopt/rename it`, urlId };
-    }
-    id = it.id;
-  }
-
-  // Wait out ChatGPT's ASYNC auto-title before renaming (2026-07-30 race): once it has
-  // landed, our rename is the last write and sticks. Bounded; healTitles backstops.
-  for (let i = 0; i < 9; i++) {
-    const g = await fetch('/backend-api/conversation/' + id, { credentials: 'include', headers: H })
-      .then(x => (x.ok ? x.json() : null)).catch(() => null);
-    const t = g && g.title;
-    if (t && !/^new chat$/i.test(t)) break;
-    await new Promise(res => setTimeout(res, 5000));
-  }
-
-  // Rename to the gated title, then VERIFY it stuck — with retries. The single
-  // immediate read-back shipped five false "rename did not stick" reports on
-  // 2026-08-11 whose renames HAD landed (read-after-write lag), orphaning the
-  // fresh chat. Retries tolerate the lag; a late auto-title overwrite gets
-  // re-PATCHed (our write is then the last one and wins). Worst case ~21s.
-  let got = null, verified = false, lastPatch = null;
-  for (let a = 0; a < 7; a++) {
-    if (a > 0) await new Promise(res => setTimeout(res, a * 1000));
-    if (got === null || got !== wantTitle) {
-      const p = await fetch('/backend-api/conversation/' + id, {
-        method: 'PATCH', credentials: 'include', headers: H, body: JSON.stringify({ title: wantTitle }),
-      }).catch(() => null);
-      lastPatch = p ? p.status : 'network';
-    }
-    const back = await fetch('/backend-api/conversation/' + id, { credentials: 'include', headers: H })
-      .then(x => (x.ok ? x.json() : null)).catch(() => null);
-    got = back ? (back.title || '') : null;
-    if (got === wantTitle) { verified = true; break; }
-  }
-  return { id, urlId, verified, got, lastPatch, mismatched: !!(urlId && urlId !== id) };
-}
-"""
 
 
 def confirm_and_register(page: Page, purpose: str, batch: str | None = None,
@@ -381,18 +307,20 @@ def journal_end(rid: str | None, reg_path: RegPath = None, **fields: object) -> 
     for r in d.get("runs", []):
         if r.get("id") == rid:
             r["ended"] = now_iso_z()
-            r.update({k: v for k, v in fields.items() if v is not None})
+            for name, value in fields.items():
+                if value is not None:
+                    r[name] = value
             save(d, reg_path)
             return
 
 
-def run_windows(reg_path: RegPath = None) -> list[tuple[str | None, str | None, Entry]]:
+def run_windows(reg_path: RegPath = None) -> list[tuple[str | None, str | None, Run]]:
     """[(started, ended|None, run)] for the reconcile REVIEW class."""
     return [(r.get("started"), r.get("ended"), r) for r in load(reg_path).get("runs", [])
             if r.get("started")]
 
 
-def set_last_reconcile(summary: Mapping[str, object], reg_path: RegPath = None) -> None:
+def set_last_reconcile(summary: Summary, reg_path: RegPath = None) -> None:
     """Persist the latest reconcile counts (+ the review list) so cleanup's dry-run can
     show them without opening a browser."""
     d = load(reg_path)
@@ -458,7 +386,7 @@ def probe_session(name: str, reg_path: RegPath = None) -> Generator[Page]:
                 pass
 
 
-def get_retired(reg_path: RegPath = None) -> list[Entry]:
+def get_retired(reg_path: RegPath = None) -> list[Chat]:
     return load(reg_path)["retired"]
 
 
@@ -470,7 +398,7 @@ def remove_retired(url: str, reg_path: RegPath = None) -> None:
         save(d, reg_path)
 
 
-def record_gate_skip(chat: Entry, note: str | None, reg_path: RegPath = None) -> None:
+def record_gate_skip(chat: Chat, note: str | None, reg_path: RegPath = None) -> None:
     """A retired chat the title gate refused: off the retired queue (retry can never
     succeed) but kept on record for a human."""
     d = load(reg_path)
@@ -489,7 +417,9 @@ def requeue_gate_skipped(url: str, reg_path: RegPath = None) -> bool:
     if not hit:
         return False
     d["title_gate_skipped"] = [x for x in d.get("title_gate_skipped", []) if x.get("url") != url]
-    chat = {k: v for k, v in hit.items() if k not in ("gate_skipped_at", "gate_note")}
+    chat = hit.copy()
+    chat.pop("gate_skipped_at", None)
+    chat.pop("gate_note", None)
     _push_retired(d, chat, "requeued: live title healed back to the gated title")
     save(d, reg_path)
     return True

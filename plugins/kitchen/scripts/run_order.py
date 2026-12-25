@@ -30,7 +30,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import TypedDict, TypeGuard
 
 FIRST = ("fable", "high")
 FALLBACK = ("opus", "max")
@@ -40,6 +40,29 @@ ENV = {"CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS": "0", "CLAUDE_CODE_NO_MODEL_FALLBA
 LIMIT_TEXT = re.compile(r"usage limit|hit your limit|limit reached|included fable usage|model substitution", re.I)
 
 Runner = Callable[[list[str], str, Path, Path], int]
+
+
+class Event(TypedDict, total=False):
+    """The fields this script reads of one event in a run's stream. Claude Code writes the stream, so any field may be
+    missing or hold anything: it is an object until the code has looked."""
+    type: object
+    subtype: object
+    session_id: object
+    parent_tool_use_id: object
+    rate_limit_info: object
+    error: object
+    isApiErrorMessage: object
+    message: object
+    api_error_status: object
+    is_error: object
+    result: object
+
+
+class LedgerHead(TypedDict, total=False):
+    """The fields this script reads of ledger.json. ledger.py writes that file, and has its whole shape (Ledger)."""
+    order: str
+    started: str
+    finished: str
 
 
 @dataclass(frozen=True)
@@ -71,19 +94,34 @@ def pick_up_prompt(order: str, why: str) -> str:
             "open ticket's branch and PR, and carry on. Don't run init again.")
 
 
-def text_of(message: dict[str, Any]) -> str:
-    content = message.get("content")
+def is_event(value: object) -> TypeGuard[Event]:
+    """Whether a line of the stream holds an event: any JSON object is one, as Event requires no field."""
+    return isinstance(value, dict)
+
+
+def nested(value: object, key: str) -> object:
+    """One field of an object inside an event; None when the event has no such object. Anything else in its place
+    stops the script with the error that calling its .get would give."""
+    if not value:
+        return None
+    if not isinstance(value, dict):
+        raise AttributeError(f"{type(value).__name__!r} object has no attribute 'get'")
+    return value.get(key)
+
+
+def text_of(content: object) -> str:
+    """The text of a message's content: a string, or a list of blocks."""
     if isinstance(content, str):
         return content
     blocks = content if isinstance(content, list) else []
     return " ".join(str(b.get("text", "")) for b in blocks if isinstance(b, dict))
 
 
-def is_limit_stop(e: dict[str, Any]) -> bool:
+def is_limit_stop(e: Event) -> bool:
     """Whether one stream event says the chef's run stopped on a usage limit."""
     kind = e.get("type")
     if kind == "rate_limit_event":
-        return (e.get("rate_limit_info") or {}).get("status") == "rejected"
+        return nested(e.get("rate_limit_info"), "status") == "rejected"
     if e.get("parent_tool_use_id"):
         return False  # a cook's or a taster's stop is the chef's to handle, not this script's
     if kind == "assistant":
@@ -95,12 +133,12 @@ def says_limit(failed: bool, text: str) -> bool:
     return failed and LIMIT_TEXT.search(text) is not None
 
 
-def assistant_hit_limit(e: dict[str, Any]) -> bool:
+def assistant_hit_limit(e: Event) -> bool:
     failed = bool(e.get("error") or e.get("isApiErrorMessage"))
-    return e.get("error") == "rate_limit" or says_limit(failed, text_of(e.get("message") or {}))
+    return e.get("error") == "rate_limit" or says_limit(failed, text_of(nested(e.get("message"), "content")))
 
 
-def result_hit_limit(e: dict[str, Any]) -> bool:
+def result_hit_limit(e: Event) -> bool:
     return e.get("api_error_status") == 429 or says_limit(bool(e.get("is_error")), str(e.get("result") or ""))
 
 
@@ -108,10 +146,10 @@ def read_run(log: Path) -> Run:
     session_id, last, limit = "", "", False
     for line in log.read_text(encoding="utf-8", errors="replace").splitlines():
         try:
-            e = json.loads(line)
+            e: object = json.loads(line)
         except json.JSONDecodeError:
             continue
-        if not isinstance(e, dict):
+        if not is_event(e):
             continue
         if e.get("type") == "system" and e.get("subtype") == "init":
             session_id = session_id or str(e.get("session_id") or "")
@@ -121,12 +159,12 @@ def read_run(log: Path) -> Run:
     return Run(session_id, limit, last)
 
 
-def ledger_of(ledger: Path, order: str) -> dict[str, Any]:
+def ledger_of(ledger: Path, order: str) -> LedgerHead:
     """This order's ledger, or {} when the ledger folder holds another order's or none."""
     j = ledger / "ledger.json"
     if not j.is_file():
         return {}
-    led = json.loads(j.read_text(encoding="utf-8"))
+    led: LedgerHead = json.loads(j.read_text(encoding="utf-8"))
     return led if Path(str(led.get("order", ""))).name == Path(order).name else {}
 
 

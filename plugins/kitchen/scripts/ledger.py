@@ -30,7 +30,7 @@ import sys
 from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import NotRequired, TypedDict
 
 STATES = ["planned", "cooking", "tasting", "at-the-pass", "merged", "blocked", "dropped"]
 COUNTERS = ["cook_round", "taster_fail", "bot_round"]
@@ -41,6 +41,34 @@ class LedgerError(Exception):
     pass
 
 
+class Ticket(TypedDict):
+    """One ticket of the ledger."""
+    id: str
+    title: str
+    state: str  # one of STATES
+    branch: str
+    pr: str  # the number, without the #
+    after: list[str]  # the ids of the tickets it waits for
+    note: str
+    counts: dict[str, int]  # one for each of COUNTERS
+    history: list[str]
+
+
+class Ledger(TypedDict):
+    """What ledger.json holds. This script is the only one that writes it, so a loaded file is not checked."""
+    title: str
+    order: str
+    started: str
+    updated: str
+    finished: str  # empty until `done`, and so is the summary
+    waiting: str
+    tickets: list[Ticket]
+    decisions: list[str]
+    found: NotRequired[list[str]]  # a ledger from before 0.2.0 has none
+    timeline: list[str]
+    summary: str
+
+
 def now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%SZ")
 
@@ -49,32 +77,32 @@ def paths(d: Path) -> tuple[Path, Path]:
     return d / "ledger.json", d / "ledger.md"
 
 
-def load(d: Path) -> dict[str, Any]:
+def load(d: Path) -> Ledger:
     j, _ = paths(d)
     if not j.is_file():
         raise LedgerError(f"no ledger in {d}: start one with `init`")
     return json.loads(j.read_text(encoding="utf-8"))
 
 
-def save(d: Path, led: dict[str, Any]) -> None:
+def save(d: Path, led: Ledger) -> None:
     j, m = paths(d)
     led["updated"] = now()
     j.write_text(json.dumps(led, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     m.write_text(render(led), encoding="utf-8")
 
 
-def ticket(led: dict[str, Any], tid: str) -> dict[str, Any]:
+def ticket(led: Ledger, tid: str) -> Ticket:
     for t in led["tickets"]:
         if t["id"] == tid:
             return t
     raise LedgerError(f"no ticket {tid} in this ledger (it has: {', '.join(t['id'] for t in led['tickets']) or 'none'})")
 
 
-def event(led: dict[str, Any], text: str) -> None:
+def event(led: Ledger, text: str) -> None:
     led["timeline"].append(f"{now()} {text}")
 
 
-def render(led: dict[str, Any]) -> str:
+def render(led: Ledger) -> str:
     """The page Mike reads (ledger.md, and `show`): the header, the count, the tickets' table, the tail sections."""
     ts = led["tickets"]
     lines = [
@@ -89,7 +117,7 @@ def render(led: dict[str, Any]) -> str:
     return "\n".join(lines + tail_sections(led)) + "\n"
 
 
-def header_lines(led: dict[str, Any]) -> list[str]:
+def header_lines(led: Ledger) -> list[str]:
     """The order's title, its file and times, and the one thing the kitchen waits on Mike for."""
     return [
         f"# Kitchen ledger: {led['title']}",
@@ -101,21 +129,21 @@ def header_lines(led: dict[str, Any]) -> list[str]:
     ]
 
 
-def count_line(tickets: list[dict[str, Any]]) -> str:
+def count_line(tickets: list[Ticket]) -> str:
     """How far the order is: "**2 of 5 merged**", then ", 1 blocked" and ", 1 dropped" where there are any."""
     count = {s: sum(1 for t in tickets if t["state"] == s) for s in STATES}
     return (f"**{count['merged']} of {len(tickets)} merged**"
             + "".join(f", {count[s]} {s}" for s in ("blocked", "dropped") if count[s]))
 
 
-def ticket_row(t: dict[str, Any]) -> str:
+def ticket_row(t: Ticket) -> str:
     """One ticket's row of the table. A `|` in a cell becomes `/`, so a title or a note can't break the table."""
     cells = [t["id"], t["title"], t["state"], f"`{t['branch']}`" if t["branch"] else "", f"#{t['pr']}" if t["pr"] else "",
              *[str(t["counts"][c]) for c in COUNTERS], t["note"]]
     return "| " + " | ".join(c.replace("|", "/") for c in cells) + " |"
 
 
-def tail_sections(led: dict[str, Any]) -> list[str]:
+def tail_sections(led: Ledger) -> list[str]:
     """The decisions, what the tasters found outside the tickets, the summary and the timeline."""
     lines: list[str] = []
     for heading, items in (("Decisions", led["decisions"]), ("Found along the way", led.get("found", []))):
@@ -126,7 +154,7 @@ def tail_sections(led: dict[str, Any]) -> list[str]:
     return lines + ["", "## Timeline", ""] + [f"- {x}" for x in led["timeline"]]
 
 
-def refuse_to_restart(old: dict[str, Any], order: str) -> None:
+def refuse_to_restart(old: Ledger, order: str) -> None:
     """A stopped order is picked up from its ledger, never started over by accident: that would lose its state."""
     if old.get("finished") or Path(str(old.get("order", ""))).name != Path(order).name:
         return
@@ -140,7 +168,7 @@ def cmd_init(d: Path, order: str, title: str, fresh: bool = False) -> str:
     j, m = paths(d)
     moved = ""
     if j.is_file():
-        old = json.loads(j.read_text(encoding="utf-8"))
+        old: Ledger = json.loads(j.read_text(encoding="utf-8"))
         if not fresh:
             refuse_to_restart(old, order)
         stamp = old.get("started", "old").replace(":", "").replace(" ", "-")
@@ -148,8 +176,8 @@ def cmd_init(d: Path, order: str, title: str, fresh: bool = False) -> str:
             if p.is_file():
                 p.rename(p.with_name(f"{p.stem}-{stamp}{p.suffix}"))
         moved = f" (the earlier ledger is now ledger-{stamp}.*)"
-    led = {"title": title, "order": order, "started": now(), "updated": "", "finished": "", "waiting": "",
-           "tickets": [], "decisions": [], "found": [], "timeline": [], "summary": ""}
+    led: Ledger = {"title": title, "order": order, "started": now(), "updated": "", "finished": "", "waiting": "",
+                   "tickets": [], "decisions": [], "found": [], "timeline": [], "summary": ""}
     event(led, f"ledger started for {order}")
     save(d, led)
     return f"ledger started in {d}{moved}"

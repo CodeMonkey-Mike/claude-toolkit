@@ -1,14 +1,18 @@
-# gen_page.py — the ChatGPT page as gen_images' Generator works it: the composer, reference
-# uploads, the generated images on the page, going to a chat, and the modal dialog that can cover
-# the composer. Moved out of gen_images.py (roadmap D3, order T16), which imports every name here
-# back, so `from gen_images import COMPOSER_SEL, dismiss_dialog` and the rest keep working.
+# gen_page.py — the ChatGPT page as gen_images' Generator works it: the composer, the click on it (with
+# a screenshot, a cool-down and a second try when something covers it), reference uploads, the
+# generated images on the page, going to a chat, and the modal dialog that can cover the composer.
+# Moved out of gen_images.py (roadmap D3, order T16; the click D6, order T19), which imports every name
+# here back, so `from gen_images import COMPOSER_SEL, dismiss_dialog` and the rest keep working.
 
 from __future__ import annotations
 import re
+import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 from error_line import first_line
+from gen_conv_api import is_real_conv
 if TYPE_CHECKING:  # types only: nothing here runs, so importing this module needs no Playwright
+    from collections.abc import Callable
     from playwright.sync_api import Locator, Page
 
 # The 2026-09-27 ChatGPT UI (Chat/Work toggle) dropped #prompt-textarea: the composer is now a bare
@@ -51,6 +55,55 @@ def composer_loaded(page: Page, ms: int = 12000) -> bool:
         return True
     except Exception:
         return False
+
+
+def click_composer(page: Page, slug: object, chat_url: str | None, cooldown_ms: int,
+                   shoot: Callable[[object, str], None]) -> bool:
+    """Click the composer. On a timeout (2026-11-09: a 429-throttled page whose composer
+    is visible but covered), screenshot it (`shoot`), cool down, reload the chat, dismiss any
+    modal and try ONCE more. False = a clean item failure (the caller's retry / rotate paths
+    take over); this never raises, so one bad page can no longer kill a whole batch.
+    Nothing has been sent yet at this point, so the retry cannot duplicate a render."""
+    try:
+        page.locator(COMPOSER_SEL).first.click(timeout=30000)
+        return True
+    except Exception as e:
+        print(f"   composer click timed out ({first_line(e)[:70]})")
+    shoot(slug, "composer-1")
+    print(f"   cooling down {cooldown_ms // 1000}s, then reloading the chat once")
+    page.wait_for_timeout(cooldown_ms)
+    try:
+        target = chat_url if is_real_conv(chat_url) else page.url
+        goto_chat(page, target)
+        dismiss_dialog(page)
+        page.locator(COMPOSER_SEL).first.click(timeout=30000)
+        print("   composer click OK after the cool-down")
+        return True
+    except Exception as e:
+        print(f"   composer still not clickable ({first_line(e)[:70]})")
+        shoot(slug, "composer-2")
+        print(f"FAIL (composer not clickable) {slug}: prompt NOT sent")
+        return False
+
+
+def diag_shot(page: Page | None, folder: Path, prefix: str, slug: object, tag: str) -> None:
+    """Screenshot + the first visible text, so a covered composer can be SEEN next
+    time instead of guessed at. Written to `folder`, which must lie outside the repo (it is
+    public): gen_images passes its DIAG_DIR, in %TEMP%. Never raises."""
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        shot = folder / f"{stamp}-{prefix}-{slug}-{tag}.png"
+        assert page is not None, "no browser page"
+        page.screenshot(path=str(shot))
+        try:
+            txt = " ".join(page.locator("body").inner_text(timeout=3000).split())[:300]
+        except Exception:
+            txt = "(body text unreadable)"
+        print(f"   diag screenshot: {shot}")
+        print(f"   diag page text: {txt}")
+    except Exception as e:
+        print("   diag screenshot failed: " + first_line(e)[:80])
 
 
 def upload_ref(page: Page, ref: str | list[str] | tuple[str, ...] | None) -> bool:

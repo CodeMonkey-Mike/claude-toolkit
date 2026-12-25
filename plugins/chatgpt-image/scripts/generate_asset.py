@@ -29,6 +29,10 @@ import io
 import re
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:  # types only: nothing here runs
+    from gen_images import Item
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from gen_batch import BatchGenerator  # noqa: E402
@@ -66,8 +70,8 @@ def main() -> None:
 
     out = Path(args.output).resolve()
     out.parent.mkdir(parents=True, exist_ok=True)
-    item = {"image_id": PREFIX, "slug": out.stem, "prompt": prompt,
-            "ref": refs or None, "_out": out}
+    item: Item = {"image_id": PREFIX, "slug": out.stem, "prompt": prompt,
+                  "ref": refs or None, "_out": out}
     print(f"Output : {out}")
     print(f"Prompt : {prompt[:120]}...")
 
