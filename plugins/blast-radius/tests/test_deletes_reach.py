@@ -9,7 +9,7 @@ from __future__ import annotations
 import importlib
 import os
 import sys
-from collections.abc import Iterator, Sequence
+from collections.abc import Generator, Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -103,7 +103,7 @@ def read_as_a_symbolic_link(name: str, monkeypatch: pytest.MonkeyPatch) -> None:
     scandir, islink = os.scandir, os.path.islink
 
     @contextmanager
-    def scanned(folder: str) -> Iterator[Iterator[Any]]:
+    def scanned(folder: str) -> Generator[Iterator[Any]]:
         with scandir(folder) as found:
             yield (LinkEntry(e.name) if e.name == name else e for e in found)
 
