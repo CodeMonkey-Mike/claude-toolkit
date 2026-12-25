@@ -1,8 +1,8 @@
 """The 28 places in the scripts here that say an error in one line (roadmap D6, order T18), each reached by an error
 raised at that spot. One with no message is said by its class name, where the place used to raise an IndexError out of
-its own `except`; one with a message is said as it always was, by its first line with the place's own cut. A row of
-PLACES is one place: the conftest fake it is reached with (`chat` or `world`), how, the whole line it prints or result
-it returns, with <said> where the error goes, and its cut (WHOLE: none)."""
+its own `except`; one with a message is said as it always was, by its first line with the place's own cut, and by
+nothing of the lines after it. A row of PLACES is one place: the conftest fake it is reached with (`chat` or `world`),
+how, the whole line it prints or result it returns, with <said> where the error goes, and its cut (WHOLE: none)."""
 from __future__ import annotations
 
 import contextlib
@@ -32,6 +32,7 @@ LIVE = {"status": 200, "title": "b-roll: city"}
 DRIFTED = {"status": 200, "title": "New chat"}
 COVERED = RuntimeError("covered")
 LINE = "a" * 70 + "b" * 10 + "c" * 20  # a cut at 80 or at 70, from its start or from its end, each leaves another text
+SHORT = "hidden"  # far shorter than any cut, so no cut can hide a second line that is said after it
 WHOLE = len(LINE)
 
 
@@ -83,7 +84,7 @@ def rename_back(chat: Any, _: pytest.MonkeyPatch, error: Exception) -> list[str]
                              encoding="utf-8")
     chat.answers["evaluate", "get"] = [DRIFTED]
     chat.answers["evaluate", "rename"] = [error]
-    chat_delete.heal_titles(chat)
+    assert chat_delete.heal_titles(chat) == {"healed": 0, "failed": 1}
     return printed(chat)
 
 
@@ -275,7 +276,7 @@ def review_file(chat: Any, monkeypatch: pytest.MonkeyPatch, error: Exception) ->
     result: Any = reconcile_chats.run_reconcile(chat)
     assert (result["review"], "review_file" in result) == (1, False)
     assert [path.name for path in Path(chat_pool.REG).parent.iterdir()] == [chat_pool.REG.name]
-    return printed(chat)
+    return [*printed(chat), str(result)]
 
 
 PLACES: dict[str, tuple[str, Place, str, int]] = {
@@ -330,9 +331,12 @@ def test_an_error_with_no_message_is_said_by_its_class_name(name: str, request: 
     assert line.replace("<said>", "Silent") in place(request.getfixturevalue(fake), monkeypatch, Silent())
 
 
+@pytest.mark.parametrize("first", [LINE, SHORT], ids=["a long first line", "a short one"])
 @pytest.mark.parametrize("name", PLACES)
-def test_an_error_with_a_message_is_said_by_its_first_line_as_the_place_cuts_it(
-        name: str, request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_an_error_with_a_message_is_said_by_its_first_line_only_as_the_place_cuts_it(
+        name: str, first: str, request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
     fake, place, line, cut = PLACES[name]
-    said = place(request.getfixturevalue(fake), monkeypatch, Silent(f"{LINE}\nCall log: ..."))
-    assert line.replace("<said>", LINE[:cut]) in said
+    page = request.getfixturevalue(fake)
+    said = place(page, monkeypatch, Silent(f"{first}\nCall log: ..."))
+    assert line.replace("<said>", first[:cut]) in said
+    assert "Call log" not in str([said, page.events])  # `world` logs a second line as a print of its own
