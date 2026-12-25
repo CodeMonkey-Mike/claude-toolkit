@@ -69,7 +69,7 @@ if isinstance(sys.stdout, io.TextIOWrapper) and isinstance(sys.stderr, io.TextIO
 
 TERMINAL = {"completed", "archived"}
 
-if TYPE_CHECKING:  # types only, for the functions split out below (order T16): parsed JSON, and the browser session
+if TYPE_CHECKING:  # types only, for the functions split out below (order T16): the browser session
     from playwright.sync_api import BrowserContext, Playwright
 
 
