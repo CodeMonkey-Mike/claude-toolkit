@@ -15,8 +15,112 @@
   "reportUnknownVariableType": false,
   "reportMissingTypeStubs": false,
   "reportUnnecessaryTypeIgnoreComment": true,
+  "reportExplicitAny": "error",
   "baselineFile": ".claude/basedpyright-baseline.json",
   "executionEnvironments": [
+    {
+      "root": "plugins/away-check/tests",
+      "extraPaths": [
+        "plugins/away-check/scripts"
+      ],
+      "reportExplicitAny": false
+    },
+    {
+      "root": "plugins/blast-radius/tests",
+      "reportExplicitAny": false
+    },
+    {
+      "root": "plugins/chatgpt-image/tests",
+      "extraPaths": [
+        "plugins/chatgpt-image/scripts"
+      ],
+      "reportExplicitAny": false
+    },
+    {
+      "root": "plugins/code-limits/tests",
+      "extraPaths": [
+        "plugins/code-limits/scripts",
+        "plugins/code-limits/tests"
+      ],
+      "reportExplicitAny": false
+    },
+    {
+      "root": "plugins/excalidraw-diagram/tests",
+      "extraPaths": [
+        "plugins/excalidraw-diagram/references"
+      ],
+      "reportExplicitAny": false
+    },
+    {
+      "root": "plugins/file-placement/tests",
+      "extraPaths": [
+        "plugins/file-placement/scripts",
+        "plugins/file-placement/tests"
+      ],
+      "reportExplicitAny": false
+    },
+    {
+      "root": "plugins/harness-check/tests",
+      "extraPaths": [
+        "plugins/harness-check/hooks/scripts",
+        "plugins/harness-check/scripts",
+        "plugins/harness-check/tests"
+      ],
+      "reportExplicitAny": false
+    },
+    {
+      "root": "plugins/headless-agent/tests",
+      "extraPaths": [
+        "plugins/headless-agent/scripts",
+        "plugins/headless-agent/tests"
+      ],
+      "reportExplicitAny": false
+    },
+    {
+      "root": "plugins/higgsfield/tests",
+      "extraPaths": [
+        "plugins/higgsfield/skills/higgsfield-voice"
+      ],
+      "reportExplicitAny": false
+    },
+    {
+      "root": "plugins/kitchen/tests",
+      "extraPaths": [
+        "plugins/kitchen/scripts",
+        "plugins/kitchen/tests"
+      ],
+      "reportExplicitAny": false
+    },
+    {
+      "root": "plugins/make-it-a-check/tests",
+      "reportExplicitAny": false
+    },
+    {
+      "root": "plugins/ontology/tests",
+      "reportExplicitAny": false
+    },
+    {
+      "root": "plugins/pr-review/tests",
+      "extraPaths": [
+        "plugins/pr-review/tests"
+      ],
+      "reportExplicitAny": false
+    },
+    {
+      "root": "plugins/stop-check/tests",
+      "extraPaths": [
+        "plugins/stop-check/scripts",
+        "plugins/stop-check/tests"
+      ],
+      "reportExplicitAny": false
+    },
+    {
+      "root": "plugins/watch/tests",
+      "extraPaths": [
+        "plugins/watch/scripts"
+      ],
+      "reportExplicitAny": false
+    },
     {
       "root": "plugins/away-check",
       "extraPaths": [

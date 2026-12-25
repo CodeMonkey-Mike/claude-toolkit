@@ -13,7 +13,8 @@ What it runs:
   checks of roadmap K4 (2026-12-12):
   - **Ruff** (`ruff.toml`): undefined names, unused imports and variables, pycodestyle's errors.
   - **Types:** basedpyright in strict mode for our own code (`pyrightconfig.json`). The errors that existed on
-    2026-12-12 are recorded in `.claude/basedpyright-baseline.json`; only new ones fail.
+    2026-12-12 are recorded in `.claude/basedpyright-baseline.json`; only new ones fail. `Any` is refused in a script
+    and allowed in tests (2026-12-25).
   - **Code limits** (`.claude/code-limits.json`): file length, and each function's length, branches and nesting. What
     was over a limit on 2026-12-12 is in `.claude/code-limits-baseline.json` at its size, and may not grow.
   Both baselines only shrink: never write either again to make a check pass.

@@ -37,7 +37,10 @@ as this repo's file.
      `python -c` or `sed` on the file under test: disable the rule, invert the condition, return early. Breaking
      the test itself proves nothing.
    - **Run the test,** and confirm it goes **red for the right reason**: the assertion about that rule, not an
-     import error.
+     import error. Run it, and any run on generated breaks or made-up input, under a memory limit:
+     `python "${CLAUDE_PLUGIN_ROOT}/scripts/capped.py" 1500 <the test command>` (1500 MB; 3000 for a Node repo). A break
+     can make a loop that never ends and fills the PC's memory in under a minute; a time limit alone is too slow. A
+     MemoryError from it is a red run, but say so: it isn't the assertion.
    - **Undo it:** `git checkout -- <the file you changed>`, then `git status --porcelain` must print nothing.
      Report the exact break you made and the failing line.
    - If no small break makes the test go red, FAIL: **the test can't fail.**
