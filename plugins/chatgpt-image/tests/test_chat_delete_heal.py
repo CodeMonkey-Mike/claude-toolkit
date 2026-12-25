@@ -146,6 +146,17 @@ def test_a_rename_that_fails_is_said_and_counted_and_never_requeued(chat: Any, t
                            ("print", f"  [heal] FAILED gate-skipped x: https://chatgpt.com/c/id-1 - {shown}")]
 
 
+def test_a_rename_error_with_no_message_is_said_by_its_class_name_and_the_next_is_tried(chat: Any,
+                                                                                        tmp_path: Path) -> None:
+    path = registry(tmp_path, chats=[entry(1), entry(2)])
+    chat.answers["evaluate", "get"] = [DRIFTED]
+    chat.answers["evaluate", "rename"] = [RuntimeError(""), RENAMED]
+    assert heal(chat, path) == {"healed": 1, "failed": 1}
+    assert chat.events == [("pool", "status", path), get(1), rename(1),
+                           ("print", "  [heal] FAILED active p1: https://chatgpt.com/c/id-1 - RuntimeError"),
+                           get(2), rename(2), healed("active", 2)]
+
+
 def test_a_purpose_missing_is_a_question_mark(chat: Any, tmp_path: Path) -> None:
     path = registry(tmp_path, chats=[{"url": "https://chatgpt.com/c/id-1", "title": TITLE}],
                     retired=[{"url": "https://chatgpt.com/c/id-2", "title": TITLE}])
@@ -158,7 +169,7 @@ def test_a_purpose_missing_is_a_question_mark(chat: Any, tmp_path: Path) -> None
 
 
 @pytest.mark.parametrize(("key", "answers", "error"), [
-    (("evaluate", "rename"), [RuntimeError("")], IndexError), (("evaluate", "rename"), [[1]], AttributeError),
+    (("evaluate", "rename"), [[1]], AttributeError),
     (("evaluate", "rename"), [KeyboardInterrupt()], KeyboardInterrupt),
     (("evaluate", "get"), [KeyboardInterrupt()], KeyboardInterrupt), (("evaluate", "get"), [[1]], AttributeError),
 ])
