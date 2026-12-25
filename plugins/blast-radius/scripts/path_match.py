@@ -125,10 +125,10 @@ def is_absolute_glob(glob: str) -> bool:
     return bool(DRIVE.match(g)) or g.startswith("/")
 
 
-def inside(key: str, place: Place) -> str | None:
+def inside(key: str, roots: tuple[str, ...]) -> str | None:
     """The path from the root of the nearest checkout that holds it, or None when `key` is outside every checkout.
     A root itself is ""."""
-    for root in place.roots:  # the longest first, so a worktree inside the main checkout holds its own paths
+    for root in roots:  # the longest first, so a worktree inside the main checkout holds its own paths
         if key == root:
             return ""
         if key.startswith(root.rstrip("/") + "/"):
@@ -139,14 +139,14 @@ def inside(key: str, place: Place) -> str | None:
 def names(key: str, glob: str, place: Place) -> bool:
     if is_absolute_glob(glob):
         return bool(glob_regex(slashes(glob)).match(key))
-    rel = inside(key, place)
+    rel = inside(key, place.roots)
     return rel is not None and bool(glob_regex(glob).match(rel))
 
 
-def samples(glob: str, place: Place) -> list[str]:
+def samples(glob: str, roots: tuple[str, ...]) -> list[str]:
     """One path the glob names in each checkout (an absolute glob: one path), as keys: each wildcard stands for a
     plain name."""
-    tops = [""] if is_absolute_glob(glob) else [root.rstrip("/") + "/" for root in place.roots]
+    tops = [""] if is_absolute_glob(glob) else [root.rstrip("/") + "/" for root in roots]
     out: list[str] = []
     for top in tops:
         g = top + (slashes(glob) if not top else glob)
@@ -167,7 +167,7 @@ def reaches(key: str, glob: str, place: Place, folders: bool) -> bool:
     pattern = WILDCARD.search(key)
     if not pattern and not folders:
         return False
-    for one in samples(glob, place):
+    for one in samples(glob, place.roots):
         candidates = [one]
         while folders and "/" in candidates[-1].rstrip("/"):
             candidates.append(candidates[-1].rsplit("/", 1)[0])

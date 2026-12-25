@@ -238,10 +238,14 @@ def commands_hit(rule: Rule, call: Call) -> str | None:
 HITS = {"builtin": builtin_hit, "paths": paths_hit, "runs": runs_hit, "commands": commands_hit}
 
 
-def kitchen_caller(data: dict[str, Any]) -> str:
+def as_text(value: object) -> str:
+    """A value of the call's JSON as text, whatever its type: null, or no value, is ""."""
+    return str(value or "")
+
+
+def kitchen_caller(agent_type: str) -> str:
     """The caller's agent name when it is one of the kitchen's (chef, cook, taster; `kitchen:cook` too), else ""."""
-    agent = str(data.get("agent_type") or "")
-    return agent if agent.lower().removeprefix("kitchen:") in KITCHEN_AGENTS else ""
+    return agent_type if agent_type.lower().removeprefix("kitchen:") in KITCHEN_AGENTS else ""
 
 
 def decide(data: dict[str, Any], raw_config: object, root: str, roots: list[str] | None = None) -> Answer:
@@ -253,7 +257,7 @@ def decide(data: dict[str, Any], raw_config: object, root: str, roots: list[str]
         return Answer(warnings=[f"{CONFIG} is of the wrong shape ({e}); nothing was checked"])
     answer = Answer(warnings=[f"{CONFIG}: {p}" for p in problems])
     call = read_call(data, root, default_branch, [root, *roots] if roots is not None else checkouts(root))
-    caller = kitchen_caller(data)
+    caller = kitchen_caller(as_text(data.get("agent_type")))
     hits = [(r, what) for r in rules if (r.size != "kitchen" or caller) and (what := HITS[r.kind](r, call))]
     hits.sort(key=lambda h: SIZES.index(h[0].size))
     if hits:
