@@ -166,6 +166,58 @@ def test_paths_in_shell_commands(command: str, cwd: str, expected: str) -> None:
     assert bash(command, cwd) == expected
 
 
+def refused(command: str, glob: str, root: str = ROOT) -> bool:
+    """Is the command refused by a rule on `glob`, in a repo at `root` with one checkout?"""
+    rule = {"name": "r", "size": "deny", "why": "No.", "paths": [glob]}
+    data = {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": root}
+    a = br.decide(data, {"rules": [rule]}, root, [])
+    assert a.warnings == []
+    return a.decision == "deny"
+
+
+@pytest.mark.parametrize("command, glob, expected", [
+    ("touch .", "**", True),  # the root itself is inside the checkout
+    ("touch C:/work/repo", "**", True),
+    ("touch .", "src/**", False),
+    ("touch ..", "**", False),
+    ("touch C:/work/repo-old/.env", "**/.env", False),  # another folder whose name starts the same
+])
+def test_what_is_inside_a_checkout(command: str, glob: str, expected: bool) -> None:
+    assert refused(command, glob) == expected
+
+
+@pytest.mark.parametrize("command, glob, expected", [
+    ("touch src/a.ts", "src/**", True),
+    ("touch C:/src/a.ts", "src/*.ts", True),
+    ("touch C:/", "**", True),
+    ("rm -rf C:/src", "src/lib/a.ts", True),
+    ("rm -rf /c/", "src/**", True),
+    ("touch C:/lib/a.ts", "src/**", False),
+    ("rm -rf C:/lib", "src/**", False),
+    ("touch D:/src/a.ts", "src/**", False),
+])
+def test_a_repo_at_a_drives_root(command: str, glob: str, expected: bool) -> None:
+    assert refused(command, glob, root="C:/") == expected
+
+
+@pytest.mark.parametrize("command, glob, expected", [
+    ("rm -rf C:/stand-in", "C:/stand-in/inner/**", True),  # an absolute glob, outside the repo
+    ("rm -rf /c/stand-in", "C:\\stand-in\\inner\\**", True),
+    ("mv C:/stand-in old", "C:/stand-in/inner/**", True),
+    ("rm -rf C:/stand-in/other", "C:/stand-in/inner/**", False),
+    ("rm -rf src", "{src,app}/secret/**", True),
+    ("rm -rf lib", "{src,app}/secret/**", False),
+    ("rm .env*", "**/.env", True),
+    ("sed -i s/a/b/ .env*", "**/.env", True),
+    ("rm C:/stand-in/.env*", "C:\\stand-in\\**\\.env", True),
+    ("rm -rf s*", "src/*/a?.ts", True),
+    ("rm -rf src/x*", "src/*/a.ts", True),  # each wildcard in a glob stands for the plain name `x`
+    ("rm C:/s*/inner/?", "C:/stand-in/inner/**", True),
+])
+def test_a_folder_or_a_pattern_that_reaches_what_a_glob_names(command: str, glob: str, expected: bool) -> None:
+    assert refused(command, glob) == expected
+
+
 def test_a_powershell_write_inside_the_repo() -> None:
     assert powershell("Set-Content -Path .\\src\\lib\\auth.ts -Value 'x'") == "login-code"
     assert powershell("Remove-Item -Recurse .\\src\\app") == "login-code"
@@ -267,6 +319,27 @@ def test_in_bash_a_unix_flag_is_not_a_powershell_parameter(command: str, expecte
 def test_powershell_inside_bash_binds_as_powershell() -> None:
     assert bash("powershell -Command \"Set-Content 'y' -Path D:\\x\"") == "no-d-drive"
     assert bash("pwsh -c \"Set-Content 'D:\\x' -Path notes.txt\"") == ""
+
+
+@pytest.mark.parametrize("shell, comma", [
+    ("bash -c", ""),
+    ("sh -c", ""),
+    ("zsh -c", ""),
+    ("dash -c", ""),
+    ("ksh -c", ""),
+    ("cmd /c", ""),
+    ("eval", ""),
+    ("powershell -Command", "no-d-drive"),
+    ("pwsh -c", "no-d-drive"),
+    ("iex", "no-d-drive"),
+    ("Invoke-Expression", "no-d-drive"),
+])
+def test_what_a_shell_is_handed_is_read_in_that_shells_language(shell: str, comma: str) -> None:
+    """`rm a,D:/x` deletes D:/x in PowerShell only (in bash the comma is part of the name), and the shell that runs
+    the text decides, not the one it is called from."""
+    for call in (bash, powershell):
+        assert call(f"{shell} 'rm D:/x'") == "no-d-drive"
+        assert call(f"{shell} 'rm a,D:/x'") == comma
 
 
 # ---------------------------------------------------------------- sed: every file `sed -i` is given

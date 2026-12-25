@@ -176,6 +176,29 @@ def test_a_bare_push_with_dash_c_reads_the_branch_in_that_folder(tmp_path: Path)
     assert answer("git push", "push-to-default-branch", cwd=outer, root=outer)[0] == ""
 
 
+@pytest.mark.parametrize("where", ["-C inner", "-C . -C inner", "--git-dir=inner/.git",
+                                   "--work-tree inner --git-dir inner/.git"])
+def test_a_push_to_head_reads_the_branch_of_the_repo_git_is_pointed_at(tmp_path: Path, where: str) -> None:
+    on_kitchen = str(stand_in_repo(tmp_path / "a", "kitchen/x"))
+    stand_in_repo(tmp_path / "a" / "inner", "master")
+    on_master = str(stand_in_repo(tmp_path / "b", "master"))
+    stand_in_repo(tmp_path / "b" / "inner", "kitchen/x")
+    for builtin in ("push-to-default-branch", "push-outside-kitchen-branches"):
+        assert answer(f"git {where} push origin HEAD", builtin, cwd=on_kitchen, root=on_kitchen)[0] == "deny"
+        assert answer(f"git {where} push origin HEAD", builtin, cwd=on_master, root=on_master)[0] == ""
+
+
+def test_a_push_to_head_with_no_current_branch() -> None:
+    """ROOT isn't on disk, so no current branch can be read, and the ref stays as it is written."""
+    for ref in ("HEAD", "@"):
+        assert answer(f"git push origin {ref}", "push-outside-kitchen-branches")[0] == "deny"
+        assert answer(f"git push origin {ref}", "push-to-default-branch")[0] == ""
+        assert answer(f"git push origin --delete {ref}", "delete-remote-branch", allow=["kitchen/*"])[0] == "deny"
+    unread = 'git push origin "$(git branch --show-current)"'  # a name the hook can't read blocks no push
+    assert answer(unread, "push-outside-kitchen-branches")[0] == ""
+    assert answer(unread, "push-to-default-branch")[0] == ""
+
+
 # ---------------------------------------------------------------- push-outside-kitchen-branches
 
 
@@ -235,6 +258,7 @@ def test_deleting_a_remote_branch_is_caught(command: str) -> None:
     "git push -d origin kitchen/a kitchen/b",
     "git push origin kitchen/x",
     "git branch -D feature",
+    "git push origin --delete refs/tags/v1",  # a tag, not a branch
 ])
 def test_deleting_an_allowed_branch_or_not_deleting_is_allowed(command: str) -> None:
     assert answer(command, "delete-remote-branch", allow=["kitchen/*"])[0] == ""
@@ -284,6 +308,7 @@ def test_a_dry_run_push_and_a_message_are_not_no_verify(command: str) -> None:
     "git clean -fd",
     "git clean -xdf",
     "git clean --force",
+    "git clean --forc -d",
     "git stash",
     "git stash push -m wip",
     "git stash -u",
@@ -302,6 +327,7 @@ def test_discarding_work_is_caught(command: str) -> None:
     "git stash show -p",
     "git clean -n",
     "git clean -nd",
+    "git clean -n -e -f",  # `-f` is the name that -e leaves alone
     "git reset --soft HEAD~1",
     "git reset HEAD file.txt",
     "git checkout -- file.txt",

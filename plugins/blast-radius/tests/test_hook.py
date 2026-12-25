@@ -117,6 +117,23 @@ def test_kitchen_is_allowed_for_anyone_else(repo: Path, agent: str | None) -> No
     assert decision(r) == ("", "") and r.stderr == ""
 
 
+@pytest.mark.parametrize("agent", ["Cook", "KITCHEN:Taster"])
+def test_kitchen_is_refused_for_a_kitchen_agent_in_any_letter_case(repo: Path, agent: str) -> None:
+    got, reason = decision(run_hook(bash_call("git stash", repo, agent), repo))
+    assert got == "deny"
+    assert 'rule "kitchen-no-stash"' in reason and f"this caller is {agent})" in reason
+
+
+@pytest.mark.parametrize("agent", [None, 3, ["cook"], {"cook": "cook"}, "", "other:cook"])
+def test_an_agent_type_that_names_no_kitchen_agent_breaks_nothing(repo: Path, agent: object) -> None:
+    """null, a number or a list in `agent_type`: no kitchen caller, and the hook still answers (an error inside it
+    would let the force push through with a warning)."""
+    stash = run_hook({**bash_call("git stash", repo), "agent_type": agent}, repo)
+    assert decision(stash) == ("", "") and stash.stderr == ""
+    push = run_hook({**bash_call("git push -f", repo), "agent_type": agent}, repo)
+    assert decision(push)[0] == "deny" and push.stderr == ""
+
+
 def test_no_match_prints_nothing_and_never_answers_allow(repo: Path) -> None:
     r = run_hook(bash_call("git status && git push -u origin kitchen/x", repo, "cook"), repo)
     assert r.returncode == 0 and r.stdout == "" and r.stderr == ""

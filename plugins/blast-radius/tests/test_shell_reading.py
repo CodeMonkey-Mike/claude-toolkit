@@ -208,6 +208,17 @@ def test_powershell_redirections() -> None:
     ("eval 'git push -f'", False),
     ("Invoke-Expression 'git push -f'", True),
     ("bash -c 'bash -c \"git push -f\"'", False),
+    ("zsh -c 'git push -f'", False),
+    ("dash -c 'git push -f'", False),
+    ("ksh -c 'git push -f'", False),
+    ("powershell -Command - <<'EOF'\ngit push -f\nEOF", False),
+    ("pwsh <<'EOF'\ngit push -f\nEOF", False),
+    ("cmd /k git push -f", False),
+    ('cmd.exe /d /R "git push -f"', False),
+    ("eval git push -f", False),
+    ("iex 'git push -f'", True),
+    ("Invoke-Expression -Command 'git push -f'", True),
+    ("iex 'git push' -COMMAND '-f'", True),  # every -Command word is taken out, not only a first one
 ])
 def test_a_shell_inside_a_command_is_read(text: str, ps: bool) -> None:
     assert ["git", "push", "-f"] in argvs(text, ps)
