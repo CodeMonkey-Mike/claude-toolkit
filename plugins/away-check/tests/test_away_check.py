@@ -311,6 +311,7 @@ def test_a_valid_rules_file_comes_back_whole(tmp_path: Path) -> None:
 def test_the_template_is_a_valid_rules_file() -> None:
     data = ac.load_rules(PLUGIN / "templates" / "away-check.json")
     for check in data["checks"]:
+        assert isinstance(check, dict)
         assert check["name"] and check["fix"] and ("run" in check or "cookie" in check)
 
 

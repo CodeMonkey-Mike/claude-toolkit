@@ -59,7 +59,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Required, TypedDict, TypeGuard
@@ -102,7 +102,7 @@ class Check(TypedDict, total=False):
 
 class Rules(TypedDict, total=False):
     """The rules file as load_rules returns it: `checks` is there and is a list; nothing else has been looked at."""
-    checks: Required[list[Mapping[str, object]]]  # as written: run_all drops an entry that isn't an object
+    checks: Required[list[object]]  # as written: run_all drops an entry that isn't an object
     phrases: object
     timeout: object
 
