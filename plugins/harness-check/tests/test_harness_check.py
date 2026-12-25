@@ -187,6 +187,14 @@ def test_bad_limits_file_is_an_error_never_a_guess(project: Path, content: str, 
     assert r.returncode == 2 and needle in r.stdout
 
 
+def test_a_limits_file_that_is_not_utf8_is_a_bad_limits_file(project: Path):
+    limits_file = project / ".claude" / "harness-check.json"
+    limits_file.write_bytes(b'{"x": "\xff"}')
+    r = run_cli("--root", str(project))
+    assert (r.returncode, r.stderr, len(r.stdout.splitlines())) == (2, "", 1)
+    assert r.stdout.startswith(f"HARNESS-CHECK FAIL bad limits file: {limits_file.resolve()}: not valid UTF-8 (")
+
+
 # ---- named files, quiet mode, finding the project --------------------------------------------------------------
 
 def test_named_paths_check_only_those_files(project: Path):
