@@ -17,7 +17,7 @@ from typing import Any
 
 import _gen_model as gm
 import pytest
-from _cdp import IS_VIS, OPEN_MODEL_SELECTOR_JS
+from _cdp import IS_VIS, OPEN_MODEL_SELECTOR_JS, run
 
 CE = '[contenteditable="true"]'
 MODEL = "Seed Audio 1.0"
@@ -307,3 +307,77 @@ def test_a_chunk_with_no_text_fails_before_the_script_box_is_looked_for(
     assert capsys.readouterr() == ("model: Seed Audio 1.0\n", "")
     assert not (out / "_manifest.json").exists()
     assert fakes.connection.events == ["enter", "exit"]
+
+
+# ---- a chunk whose "file" or "text" is there but null, empty or not a text: refused before its GENERATE, through run()'s
+# own ERR line and exit 1; the chunks before it keep their rows (order T18, 2026-12-25)
+
+
+@pytest.mark.parametrize(("value", "shown"), [
+    (None, "null"), ("", '""'), (7, "7"), (["two", "zwölf"], '["two", "zwölf"]')])
+@pytest.mark.parametrize(("key", "chunk", "touched"), [
+    ("file", "chunk 2", [*script_typed("two"), TYPED]),  # typed, as with no "file"
+    ("text", 'chunk 2 ("chunk-02.mp3")', []),  # the script box is never looked for, as with no "text"
+])
+def test_a_value_that_is_not_a_text_stops_the_run_before_that_chunks_generate(
+        fakes: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str],
+        key: str, chunk: str, touched: list[tuple[Any, ...]], value: Any, shown: str) -> None:
+    out = start(monkeypatch, tmp_path, [CHUNKS[0], {**CHUNKS[1], key: value}, CHUNKS[2]])
+    fakes.list_tts.answers = [[OLD_JOB], DONE_JOBS, DONE_JOBS, [{**DONE_JOBS[0], "id": "n6"}]]  # a take for each click
+    assert exit_code(lambda: run(gm.main)) == 1
+    assert capsys.readouterr() == (
+        "model: Seed Audio 1.0\n" + TYPED_LINE + "OK   chunk-01.mp3 https://r/täke.mp3\n"
+        + (TYPED_LINE if touched else ""),
+        f'ERR {chunk}: stopped before GENERATE, because "{key}" must be a text that is not empty, and is {shown}\n')
+    assert len(fakes.click.calls) == 1  # chunk 1's
+    assert len(fakes.list_tts.calls) == 2  # chunk 1's: before it, and the poll that found its take
+    assert fakes.download.calls == [((TAKE, out / "chunk-01.mp3"), {})]
+    assert fakes.page.calls == [SHOWN, *script_typed("one"), TYPED, ("wait", 2000), ("wait", 800), *touched]
+    assert (out / "_manifest.json").read_text(encoding="utf-8") == ROW_1 + "\n]"
+    assert fakes.connection.events == ["enter", "exit"]
+
+
+# ---- the CLI's listing before GENERATE tells an old take from the new one: a failed one (None) is tried once more, and
+# without one nothing is generated (order T18, 2026-12-25)
+
+
+def test_a_before_listing_that_fails_once_is_tried_again_and_an_old_take_is_not_the_new_one(
+        fakes: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    out = start(monkeypatch, tmp_path, ONE_CHUNK)
+    fakes.list_tts.answers = [None, [OLD_JOB], [OLD_JOB], [*DONE_JOBS, OLD_JOB]]  # before, again, two polls
+    assert exit_code(lambda: run(gm.main)) == "returned"
+    assert capsys.readouterr() == ("model: Seed Audio 1.0\n" + TYPED_LINE + "OK   chunk-01.mp3 https://r/täke.mp3\n"
+                                   "DONE 1/1\n", "")
+    assert fakes.download.calls == [((TAKE, out / "chunk-01.mp3"), {})]
+    assert (out / "_manifest.json").read_text(encoding="utf-8") == ROW_1 + "\n]"
+    assert len(fakes.list_tts.calls) == 4
+    assert len(fakes.click.calls) == 1
+    assert fakes.page.calls == [SHOWN, *script_typed("one"), TYPED, ("wait", 2000),  # then the second try
+                                *[("wait", 2000)] * 2, ("wait", 800)]
+
+
+def test_a_before_listing_that_fails_twice_stops_the_run_before_generate(
+        fakes: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    out = start(monkeypatch, tmp_path, CHUNKS)
+    fakes.list_tts.answers = [[OLD_JOB], DONE_JOBS, None, None, DONE_JOBS]  # chunk 1's two; chunk 2's; a later one
+    assert exit_code(lambda: run(gm.main)) == 1
+    assert capsys.readouterr() == (
+        "model: Seed Audio 1.0\n" + TYPED_LINE + "OK   chunk-01.mp3 https://r/täke.mp3\n" + TYPED_LINE,
+        "ERR stopped before GENERATE, because `higgsfield generate list` failed twice, and without it an old take can "
+        "pass for the new one: chunk-02.mp3\n")
+    assert len(fakes.list_tts.calls) == 4
+    assert len(fakes.click.calls) == 1  # chunk 1's
+    assert fakes.download.calls == [((TAKE, out / "chunk-01.mp3"), {})]
+    assert (out / "_manifest.json").read_text(encoding="utf-8") == ROW_1 + "\n]"
+    assert fakes.connection.events == ["enter", "exit"]
+
+
+def test_a_before_listing_with_no_takes_is_an_answer_and_is_not_tried_again(
+        fakes: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    out = start(monkeypatch, tmp_path, ONE_CHUNK)
+    fakes.list_tts.answers = [[], DONE_JOBS]
+    assert exit_code(lambda: run(gm.main)) == "returned"
+    assert len(fakes.list_tts.calls) == 2  # before GENERATE, and the poll that found the take
+    assert len(fakes.click.calls) == 1
+    assert fakes.download.calls == [((TAKE, out / "chunk-01.mp3"), {})]
+    assert fakes.page.calls == [SHOWN, *script_typed("one"), TYPED, ("wait", 2000), ("wait", 800)]
