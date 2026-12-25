@@ -203,15 +203,17 @@ def test_an_error_of_the_second_url_read_is_said_too_and_nothing_is_swept(look: 
 
 
 @pytest.mark.parametrize("call", ["url", "confirm_and_register", "retire_url", "sweep_retired"])
-@pytest.mark.parametrize(("error", "kind"), [(RuntimeError(""), IndexError), (KeyboardInterrupt(), KeyboardInterrupt)])
-def test_an_error_with_no_message_or_a_ctrl_c_leaves_the_session_open(look: Look, call: str, error: BaseException,
-                                                                      kind: type[BaseException]) -> None:
-    """As it is: the first line of an empty message is an IndexError, so the run isn't ended nor the browser closed."""
+@pytest.mark.parametrize(("error", "kind", "after"), [
+    (RuntimeError(""), ValueError, [("print", "  [probe] exit cleanup error: RuntimeError"), ENDED, ("close",)]),
+    (KeyboardInterrupt(), KeyboardInterrupt, [])])
+def test_an_error_with_no_message_closes_the_session_and_a_ctrl_c_leaves_it_open(
+        look: Look, call: str, error: BaseException, kind: type[BaseException], after: list[Event]) -> None:
+    """The error is said by its class name, and the probe's own comes out. As it is: nothing catches the Ctrl-C."""
     look.answers[call] = [error]
     with pytest.raises(kind):
         probe(look, ValueError("mine"))
     done = 1 + next(n for n, event in enumerate(CLEANED) if event[0] == call)
-    assert look.events == [*ENTERED, BODY, *CLEANED[:done], ("stop", kind.__name__)]
+    assert look.events == [*ENTERED, BODY, *CLEANED[:done], *after, ("stop", kind.__name__)]
 
 
 def test_a_journal_that_cannot_be_closed_raises_and_the_browser_stays_open(look: Look) -> None:
