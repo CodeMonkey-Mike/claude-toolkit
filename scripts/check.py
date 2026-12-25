@@ -44,6 +44,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 PY = sys.executable
 TIMEOUT_S = 600
 
+Item = tuple[str, list[str]]  # a check's name, and its command
 
 
 def placement_args() -> list[str]:
@@ -69,9 +70,9 @@ CHECKS = [
 ]
 
 
-def plugin_tests() -> list[tuple[str, list[str]]]:
+def plugin_tests() -> list[Item]:
     """One pytest run per plugin that has a tests/ folder with test files in it."""
-    items = []
+    items: list[Item] = []
     for tests in sorted((REPO_ROOT / "plugins").glob("*/tests")):
         if any(tests.glob("test_*.py")):
             rel = tests.relative_to(REPO_ROOT).as_posix()
@@ -95,25 +96,19 @@ def last_line(out: str) -> str:
     return lines[-1].strip() if lines else ""
 
 
-def main() -> int:
-    ap = argparse.ArgumentParser(description="Run every check in claude-toolkit.")
-    ap.add_argument("--only", help="run only the items whose name contains this text")
-    ap.add_argument("--list", action="store_true", help="print what would run, and how, then stop")
-    args = ap.parse_args()
-
+def chosen(only: str | None) -> list[Item]:
     items = plugin_tests() + CHECKS
-    if args.only:
-        items = [item for item in items if args.only.lower() in item[0].lower()]
-    if not items:
-        print("check: nothing to run")
-        return 1
-    if args.list:
-        for name, cmd in items:
-            print(f"{name}: {' '.join(Path(c).name if c == PY else c for c in cmd)}")
-        return 0
+    return [item for item in items if only.lower() in item[0].lower()] if only else items
 
-    start = time.monotonic()
-    failed = []
+
+def print_list(items: list[Item]) -> None:
+    for name, cmd in items:
+        print(f"{name}: {' '.join(Path(c).name if c == PY else c for c in cmd)}")
+
+
+def run_side_by_side(items: list[Item]) -> list[tuple[str, str]]:
+    """Run them all at once and print a line for each as it ends. Returns the name and output of each that failed."""
+    failed: list[tuple[str, str]] = []
     with concurrent.futures.ThreadPoolExecutor(max_workers=len(items)) as pool:
         futures = [pool.submit(run_one, name, cmd) for name, cmd in items]
         for future in concurrent.futures.as_completed(futures):
@@ -121,6 +116,25 @@ def main() -> int:
             print(f"{'PASS' if code == 0 else 'FAIL'}  {name}  ({secs:.0f} s)  {last_line(out)}", flush=True)
             if code != 0:
                 failed.append((name, out))
+    return failed
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="Run every check in claude-toolkit.")
+    ap.add_argument("--only", help="run only the items whose name contains this text")
+    ap.add_argument("--list", action="store_true", help="print what would run, and how, then stop")
+    args = ap.parse_args()
+
+    items = chosen(args.only)
+    if not items:
+        print("check: nothing to run")
+        return 1
+    if args.list:
+        print_list(items)
+        return 0
+
+    start = time.monotonic()
+    failed = run_side_by_side(items)
     for name, out in failed:
         tail = "\n".join(out.strip().splitlines()[-30:])
         print(f"\n---- {name} (last 30 lines) ----\n{tail}")
