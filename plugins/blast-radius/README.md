@@ -114,6 +114,8 @@ The way a shell runs it, not as text (`scripts/shell_words.py`, `scripts/shell_c
       with `MSYS_NO_PATHCONV` set, the `//c` stays as typed and is no switch: `cmd` skips it and obeys the next one with
       a single slash (seen 2026-12-25). So what follows that is read too, and `cmd //c echo /k git push -f` is a force
       push.
+    - **Each text on its own:** an open quote in the command, or a `\` at its end, hides nothing in the stdin
+      (`cmd /c dir 'C:\' <<'EOF'`), nor the other way round.
   - **`fish`**: `-c` and `--command`, `-C` and `--init-command` (joined and repeated ones too), and a heredoc or
     here-string when it is given no `-c` and no script file.
 - **git's own options** before the subcommand are read: `-C <dir>`, `-c x=y`, `--git-dir`, `--work-tree`,
@@ -294,10 +296,12 @@ mistakes, not against an agent set on getting around it.
   (`cmd /c echo //k git push -f`): plain Git Bash hides the `/c`, so `cmd` obeys the `//k`.
 - **What `cmd` and `fish` write their own way.** Their text is read by bash's rules. So `@git push -f` and a line after
   `echo it's` (to bash, an open quote) in a heredoc for `cmd` aren't seen, nor is the push in
-  `fish -c "git status; and git push -f"` (`or` and `not` too). A command for `cmd` that ends in `\` hides the
-  first line of the heredoc after it (`cmd /c dir 'C:\' <<'EOF'`), a heredoc line for `cmd` that ends in `\`
-  (`cd C:\work\`) hides the next line, and a command with an open quote hides the lines up to the next quote. It also
-  refuses too much: `cmd` only prints `echo see (git push -f)`, but bash's rules read a command in those brackets.
+  `fish -c "git status; and git push -f"` (`or` and `not` too). A heredoc line for `cmd` that ends in `\`
+  (`cd C:\work\`) hides the next line. It also refuses too much: `cmd` only prints `echo see (git push -f)`, but bash's
+  rules read a command in those brackets.
+- **Shells nested too deep.** Four shells inside one another are read, a fifth isn't. The command after `cmd //c` (`//k`
+  and `//r` too) counts as two, and so does the stdin of a `cmd` that has a switch. So
+  `cmd //c cmd //c cmd //c git push -f` isn't seen.
 - **A main checkout made with `git init --separate-git-dir`** and its worktrees don't find each other: its `.git` is
   a file that names no `worktrees` folder, and its git folder isn't named `.git`. So the main checkout's relative
   rules don't reach its worktrees, nor theirs the main checkout (the worktrees still find one another).
@@ -351,7 +355,7 @@ real `git worktree add` worktrees. No test starts `claude` or touches the networ
 | File | What it tests |
 |---|---|
 | `tests/test_shell_reading.py` | Splitting, quotes, comments, heredocs, substitutions, the shells inside a command, and the script a command runs |
-| `tests/test_more_shells.py` | `cmd` with two slashes and fed on stdin, `fish`, and an unfinished `<<`, each beside harmless ones that look like it |
+| `tests/test_more_shells.py` | `cmd` with two slashes and fed on stdin, `fish`, and an unfinished `<<`, each beside harmless ones that look like it; on generated `cmd` calls, that no command is lost that was found before `//c` and the stdin were read |
 | `tests/test_git_builtins.py` | The six builtins: every spelling the order lists, and the false alarms it lists |
 | `tests/test_paths_runs_commands.py` | `paths` (the file tools, shell writes, the D: forms, PowerShell's parameters, `sed -i`, `except`), `runs` and `commands` |
 | `tests/test_checkouts.py` | Every checkout of the repo: finding them from any of them with no git call (relative gitdirs, a bare repo, what can't be read, a stale entry, a root not on disk), a relative rule across them from a worktree and from the main checkout (with prompts off too), the nearest checkout, deleting a folder, a path outside all of them |

@@ -7,7 +7,10 @@ Run:  python -m pytest -q -p no:cacheprovider plugins/blast-radius/tests
 from __future__ import annotations
 
 import importlib
+import random
+import shlex
 import sys
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
@@ -15,10 +18,13 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 br = importlib.import_module("blast_radius")
+shell_calls = importlib.import_module("shell_calls")
 
 ROOT = "C:/work/repo"
 FORCE_PUSH = {"name": "no-force-push", "size": "deny", "why": "Because.", "builtin": "force-push"}
 DEPLOY = {"name": "no-deploy", "size": "deny", "why": "Because.", "runs": ["**/deploy.sh"]}
+DEPLOY_PY = {"name": "no-deploy", "size": "deny", "why": "Because.", "runs": ["**/deploy.py"]}
+D_DRIVE = {"name": "no-d", "size": "deny", "why": "Because.", "paths": ["D:/**"]}
 PUSH = "git push -f origin kitchen/x"
 
 
@@ -47,6 +53,7 @@ def heredoc(command: str, body: str) -> str:
     f'cmd.exe //d //s //c "{PUSH}"',
     f'winpty cmd //c "cd sub && {PUSH}"',
     f'git status && cmd //c "{PUSH}"',
+    f"cmd //c cmd //c {PUSH}",
 ])
 def test_a_command_given_to_cmd_with_two_slashes_is_read(command: str) -> None:
     assert decision(command) == "deny"
@@ -192,6 +199,132 @@ def test_after_k_cmd_runs_its_command_and_then_its_stdin(switch: str) -> None:
     assert decision(heredoc(f"cmd {switch} echo", PUSH)) == "deny"  # a line of its own, not more words for echo
     assert decision(heredoc(f'cmd {switch} "git push origin kitchen/x"', "-f")) == ""
     assert decision(heredoc(f'cmd {switch} "git status"', "dir")) == ""
+
+
+# ---------------------------------------------------------------- what cmd runs, put together from more than one text
+
+
+@pytest.mark.parametrize("args, stdin, expected", [
+    (["/c", "dir", "/b"], None, "dir /b"),
+    (["/c"], None, ""),
+    (["/d", "/C", "dir C:\\"], "echo it's", "cmd <<< 'echo it'\"'\"'s'\ndir C:\\"),
+    (["/c", "echo", "/k", "dir"], "y", "cmd <<< y\necho /k dir"),
+    (["//c", "echo it's", "/K", "dir C:\\"], "y", "cmd <<< 'echo it'\"'\"'s /K dir C:\\'\ndir C:\\"),
+    (["//k", "echo", "/c", "dir"], "y", "cmd <<< 'echo /c dir'\ncmd <<< y\ndir"),
+    (["//k", "dir"], "y", "cmd <<< dir\ncmd <<< y"),
+    (["//c", "dir"], "y", "cmd <<< dir"),
+    (["//q"], "echo it's", "echo it's"),  # what such a call hands on: its stdin
+    (["/q"], None, None),
+])
+def test_what_follows_a_single_slash_comes_last_and_plain(args: list[str], stdin: str | None,
+                                                          expected: str | None) -> None:
+    """The text cmd_script read before order T18 stays as it was, at the end. Every other text goes in front of it,
+    quoted, as the stdin of a cmd call of its own."""
+    assert shell_calls.cmd_script(args, stdin) == (None if expected is None else (expected, False))
+
+
+@pytest.mark.parametrize("command, expected", [
+    ("cmd //c copy a/.env.example b.txt", ""),
+    ("cmd //c copy a/.env.example /k dir", ""),
+    (heredoc("cmd //k dir", "type a/.env.example\ndir"), ""),
+    (heredoc("cmd /c dir", "type a/.env.example\ndir"), ""),
+    (heredoc("cmd", "type a/.env.example\ndir"), ""),
+    ("cmd //c copy a/.env b.txt", "deny"),
+    (heredoc("cmd /c dir", "type a/.env\ndir"), "deny"),
+])
+def test_a_text_handed_on_is_not_read_as_one_word(command: str, expected: str) -> None:
+    """To an "any" rule every word is a path. The text of a call isn't one: its own words are read instead."""
+    env = {"name": "env", "size": "deny", "why": "Because.", "paths": ["**/.env", "**/.env.*"], "on": "any",
+           "except": ["**/.env.example"]}
+    assert decision(command, env) == expected
+
+
+@pytest.mark.parametrize("tool", ["Bash", "PowerShell"])
+@pytest.mark.parametrize("start", ["cmd //c echo /k", "cmd //c /c", "cmd //k echo /c", "cmd /c"])
+def test_a_later_switch_costs_no_nesting_level(start: str, tool: str) -> None:
+    assert decision(f"{start} cmd /c cmd /c cmd /c {PUSH}", tool=tool) == "deny"
+
+
+@pytest.mark.parametrize("tool", ["Bash", "PowerShell"])
+@pytest.mark.parametrize("command, expected", [
+    (f"cmd /c echo /k {PUSH}", ""),  # cmd obeys the first one with a single slash: the rest is echo's text
+    (f"cmd /c echo //k {PUSH}", ""),  # as before order T18, though plain Git Bash's cmd obeys the //k (README)
+    (f"cmd //c \"{PUSH}\" /k 'dir C:\\'", "deny"),
+    (f"cmd //c 'dir C:\\' /k \"{PUSH}\"", "deny"),
+])
+def test_one_switch_and_its_command_beside_another(command: str, expected: str, tool: str) -> None:
+    assert decision(command, tool=tool) == expected
+
+
+@pytest.mark.parametrize("switch", ["/c", "/k", "/r"])
+@pytest.mark.parametrize("command, rule", [
+    ("mkdir D:\\Mike's", D_DRIVE),
+    ("cp a.txt D:\\Mike's", D_DRIVE),
+    ("rm -rf D:\\Mike's", D_DRIVE),
+    ("echo x > D:\\Mike's", D_DRIVE),
+    ("python it's\\deploy.py", DEPLOY_PY),
+])
+def test_an_open_quote_in_the_command_does_not_run_on_into_the_stdin(command: str, rule: dict[str, Any],
+                                                                     switch: str) -> None:
+    call = f'MSYS_NO_PATHCONV=1 cmd {switch} "{command}"'
+    assert decision(call, rule) == "deny"
+    assert decision(f"{call} <<< y", rule) == "deny"
+    assert decision(heredoc(call, "y"), rule) == "deny"
+
+
+@pytest.mark.parametrize("command", ["dir C:\\", "echo it's", 'echo "', "echo $(", "cat <<END", "echo #"])
+@pytest.mark.parametrize("switch", ["/c", "/k", "//k"])
+def test_nothing_in_the_command_hides_the_stdin(switch: str, command: str) -> None:
+    call = f"cmd {switch} {shlex.quote(command)}"
+    assert decision(heredoc(call, PUSH)) == "deny"
+    assert decision(heredoc(call, "git status")) == ""
+
+
+# texts that end in the middle of something, so that whatever is joined to them would be read as a part of them
+TEXTS = [PUSH, "git status", "echo", "dir C:\\", "echo it's", 'echo "a', "echo `", "echo $(", "echo # a", "cat <<END",
+         "cat <<", "mkdir D:\\Mike's", "echo x > D:\\Mike's", f"dir\n{PUSH}", f"cd sub && {PUSH}", f"{PUSH} \\"]
+SWITCHES = ["/c", "/C", "/k", "/K", "/r", "/R", "//c", "//C", "//k", "//K", "//r", "//R", "/d", "//q"]
+
+
+def cmd_line(rng: random.Random, inside: int) -> str:
+    """A cmd call made of the texts above, each after a switch and quoted or not, with `inside` more calls nested in it,
+    fed on stdin or not."""
+    texts = rng.choices(TEXTS, k=rng.randint(1, 3))
+    if inside:
+        texts[rng.randrange(len(texts))] = cmd_line(rng, inside - 1)
+    words = [f"{rng.choice(SWITCHES)} {rng.choice([shlex.quote, str])(text)}" for text in texts]
+    line = " ".join(["cmd", *words])
+    stdin = rng.choice(TEXTS)
+    return rng.choice([line, line, f"{line} <<< {shlex.quote(stdin)}", heredoc(line, stdin)])
+
+
+def cmd_script_on_master(args: list[str], stdin: str | None) -> tuple[str, bool] | None:
+    """The reference: cmd_script as it was before order T18, copied from master (00779a3)."""
+    for i, a in enumerate(args):
+        if a.lower() in ("/c", "/k", "/r"):
+            return " ".join(args[i + 1:]), False
+    return None
+
+
+def commands_in(line: str, ps: bool) -> Counter[tuple[object, ...]]:
+    return Counter((*s.words, "writes", *s.writes, "reads", *s.reads, s.stdin) for s in shell_calls.calls(line, ps))
+
+
+def pushes(found: Counter[tuple[object, ...]]) -> int:
+    return sum(n for words, n in found.items() if words[:3] == ("git", "push", "-f"))
+
+
+@pytest.mark.parametrize("ps", [False, True])
+def test_every_command_master_finds_is_found(ps: bool, monkeypatch: pytest.MonkeyPatch) -> None:
+    """On generated cmd calls up to six deep: whatever cmd_script adds, it loses no command of master's reading."""
+    rng = random.Random(18)
+    lines = [cmd_line(rng, inside=n % 6) for n in range(4000)]
+    now = [commands_in(line, ps) for line in lines]
+    monkeypatch.setitem(shell_calls.SCRIPT_READERS, "cmd", cmd_script_on_master)
+    master = [commands_in(line, ps) for line in lines]
+    assert [line for line, m, n in zip(lines, master, now, strict=True) if m - n] == []
+    # the lines have something to lose: master reads the push in many of them, and the texts it doesn't read hold more
+    assert sum(map(pushes, now)) > sum(map(pushes, master)) > 1000
 
 
 # ---------------------------------------------------------------- fish
