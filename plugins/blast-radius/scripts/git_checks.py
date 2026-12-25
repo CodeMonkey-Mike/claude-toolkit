@@ -23,6 +23,7 @@ A destination the hook can't read (`$branch`) blocks nothing, except a delete: n
 from __future__ import annotations
 
 import re
+import time
 from dataclasses import dataclass, field
 from typing import Callable
 
@@ -36,6 +37,7 @@ CURRENT = re.compile(r"(?:\$\(|`)\s*git\s+(?:branch\s+--show-current|rev-parse\s
 FORCE = frozenset({"-f", "--force", "--force-with-lease", "--force-if-includes", "--mirror"})
 EVERY_BRANCH = frozenset({"--all", "--branches", "--mirror"})
 KITCHEN_BRANCHES = ["kitchen/*"]
+GIT_SECONDS = 5.0  # for all of a hook run's git calls together; hooks/hooks.json stops the hook itself after 10
 
 
 @dataclass(frozen=True)
@@ -80,25 +82,33 @@ class Opts:
 
 @dataclass
 class GitContext:
-    """What the checks need beyond the command: where it runs, the default branch, and the current branch, read with
-    at most one git call per hook run, and only when a push names no branch."""
+    """What the checks need beyond the command: where it runs, the default branch, and each repo's current branch,
+    read only when a push names no branch, with one git call for each repo (the -C, --git-dir and --work-tree words as
+    written). The calls share GIT_SECONDS; once they are used up, the branch of a repo not yet asked is unknown."""
     cwd: str
     default_branch: str | None
     calls: dict[tuple[str, ...], str | None] = field(default_factory=lambda: {})
+    seconds_left: float = GIT_SECONDS
 
     def current_branch(self, where: list[str]) -> str | None:
         key = tuple(where)
         if key not in self.calls:
-            self.calls[key] = None if self.calls else run_git_branch(self.cwd, where)
+            self.calls[key] = self.ask_git(where) if self.seconds_left > 0 else None
         return self.calls[key]
 
+    def ask_git(self, where: list[str]) -> str | None:
+        start = time.monotonic()
+        branch = run_git_branch(self.cwd, where, self.seconds_left)
+        self.seconds_left -= time.monotonic() - start
+        return branch
 
-def run_git_branch(cwd: str, where: list[str]) -> str | None:
+
+def run_git_branch(cwd: str, where: list[str], seconds: float) -> str | None:
     import subprocess  # here, not at the top: most hook runs make no git call, and the import costs time
 
     try:
         p = subprocess.run(["git", "-C", cwd, *where, "branch", "--show-current"], capture_output=True, text=True,
-                           encoding="utf-8", errors="replace", timeout=5, stdin=subprocess.DEVNULL)
+                           encoding="utf-8", errors="replace", timeout=seconds, stdin=subprocess.DEVNULL)
     except (OSError, subprocess.TimeoutExpired):
         return None
     return p.stdout.strip() or None if p.returncode == 0 else None
@@ -208,12 +218,12 @@ def branch_of(ref: str, where: list[str], ctx: GitContext) -> str | None:
     return None if ref.startswith("refs/") else ref
 
 
-def add_refspec(d: Destinations, spec: str, deleting: bool, git: GitCall, ctx: GitContext) -> None:
+def add_refspec(d: Destinations, spec: str, deleting: bool, where: list[str], ctx: GitContext) -> None:
     src, colon, dst = spec[1:].partition(":") if spec.startswith("+") else spec.partition(":")
     target = dst if colon and dst else src
     if not target:
         return
-    branch = branch_of(target, git.where, ctx)
+    branch = branch_of(target, where, ctx)
     if branch is None:
         d.other_refs = True
         return
@@ -222,14 +232,14 @@ def add_refspec(d: Destinations, spec: str, deleting: bool, git: GitCall, ctx: G
         d.deleted.append(branch)
 
 
-def destinations(git: GitCall, o: Opts, ctx: GitContext) -> Destinations:
+def destinations(where: list[str], o: Opts, ctx: GitContext) -> Destinations:
     d = Destinations(every=bool(o.flags & EVERY_BRANCH), other_refs="--tags" in o.flags)
     deleting = bool(o.flags & {"-d", "--delete"})
     specs = refspecs(o)
     for spec in specs:
-        add_refspec(d, spec, deleting, git, ctx)
+        add_refspec(d, spec, deleting, where, ctx)
     if not specs and not (d.every or d.other_refs or deleting):
-        current = ctx.current_branch(git.where)  # git push / git push origin: the current branch
+        current = ctx.current_branch(where)  # git push / git push origin: the current branch
         d.branches += [current] if current else []
     return d
 
@@ -251,7 +261,7 @@ def force_push(git: GitCall, ctx: GitContext, allow: list[str]) -> bool:
 def push_to_default_branch(git: GitCall, ctx: GitContext, allow: list[str]) -> bool:
     if git.sub != "push" or not ctx.default_branch:
         return False
-    d = destinations(git, read_opts(git.args, PUSH), ctx)
+    d = destinations(git.where, read_opts(git.args, PUSH), ctx)
     default = ctx.default_branch
     return d.every or any(known(b) and (b == default or glob_regex(b, False).match(default)) for b in d.branches)
 
@@ -259,7 +269,7 @@ def push_to_default_branch(git: GitCall, ctx: GitContext, allow: list[str]) -> b
 def push_outside_kitchen_branches(git: GitCall, ctx: GitContext, allow: list[str]) -> bool:
     if git.sub != "push":
         return False
-    d = destinations(git, read_opts(git.args, PUSH), ctx)
+    d = destinations(git.where, read_opts(git.args, PUSH), ctx)
     allowed = allow or KITCHEN_BRANCHES
     return d.every or d.other_refs or any(known(b) and not branch_matches(b, allowed) for b in d.branches)
 
@@ -270,7 +280,7 @@ def delete_remote_branch(git: GitCall, ctx: GitContext, allow: list[str]) -> boo
     o = read_opts(git.args, PUSH)
     if o.flags & {"--mirror", "--prune"}:
         return True
-    return any(not (known(b) and branch_matches(b, allow)) for b in destinations(git, o, ctx).deleted)
+    return any(not (known(b) and branch_matches(b, allow)) for b in destinations(git.where, o, ctx).deleted)
 
 
 def no_verify(git: GitCall, ctx: GitContext, allow: list[str]) -> bool:
