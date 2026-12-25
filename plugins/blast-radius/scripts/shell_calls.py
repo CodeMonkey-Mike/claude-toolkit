@@ -233,17 +233,20 @@ def after_switch(args: list[str], switches: Set[str]) -> list[str]:
 
 
 def cmd_script(args: list[str], stdin: str | None) -> tuple[str, bool] | None:
-    """What follows a single-slash switch comes last and as it is. Any other text cmd may run goes in front of it,
-    quoted, as the stdin of a cmd call of its own: an open quote, a `\\` at the end or a deep nest in one text can't
-    hide another. On stdin, because the rules read a call's words as paths, and a whole text isn't one."""
+    """Each text cmd may run. One comes last and as it is: what follows a single-slash switch, or without one the
+    command after `//c`, `//k` or `//r`, or without a switch the stdin. Any other goes in front of it, quoted, as the
+    stdin of a cmd call of its own, so an open quote or a `\\` at the end of one text can't hide another. On stdin,
+    because the rules read a call's words as paths, and a whole text isn't one."""
     switch = next((a for a in map(str.lower, args) if a in CMD_SWITCHES), None)
-    if switch is None:
-        return (stdin, False) if stdin is not None else None  # cmd <<'EOF' ... EOF runs the heredoc
-    others = after_switch(args, TWO_SLASHES) if switch in TWO_SLASHES else []
-    if stdin is not None and CMD_SWITCHES[switch]:
-        others.append(stdin)
-    texts = [f"cmd <<< {shlex.quote(text)}" for text in others] + after_switch(args, ONE_SLASH)
-    return "\n".join(texts), False
+    texts = after_switch(args, ONE_SLASH)
+    if switch in TWO_SLASHES:
+        texts += after_switch(args, TWO_SLASHES)
+    if stdin is not None and (switch is None or CMD_SWITCHES[switch]):
+        texts.append(stdin)
+    if not texts:
+        return None
+    last, *others = texts
+    return "\n".join([*(f"cmd <<< {shlex.quote(text)}" for text in others), last]), False
 
 
 def eval_script(args: list[str], stdin: str | None) -> tuple[str, bool]:

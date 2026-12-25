@@ -211,15 +211,18 @@ def test_after_k_cmd_runs_its_command_and_then_its_stdin(switch: str) -> None:
     (["/c", "echo", "/k", "dir"], "y", "cmd <<< y\necho /k dir"),
     (["//c", "echo it's", "/K", "dir C:\\"], "y", "cmd <<< 'echo it'\"'\"'s /K dir C:\\'\ndir C:\\"),
     (["//k", "echo", "/c", "dir"], "y", "cmd <<< 'echo /c dir'\ncmd <<< y\ndir"),
-    (["//k", "dir"], "y", "cmd <<< dir\ncmd <<< y"),
-    (["//c", "dir"], "y", "cmd <<< dir"),
+    (["//k", "echo it's"], "dir C:\\", "cmd <<< 'dir C:\\'\necho it's"),
+    (["//k", "dir"], "y", "cmd <<< y\ndir"),
+    (["//c", "dir"], "y", "dir"),
+    (["//C", "cmd", "//c", "echo it's"], None, "cmd //c echo it's"),
     (["//q"], "echo it's", "echo it's"),  # what such a call hands on: its stdin
     (["/q"], None, None),
 ])
-def test_what_follows_a_single_slash_comes_last_and_plain(args: list[str], stdin: str | None,
-                                                          expected: str | None) -> None:
-    """The text cmd_script read before order T18 stays as it was, at the end. Every other text goes in front of it,
-    quoted, as the stdin of a cmd call of its own."""
+def test_the_last_text_is_plain_and_each_one_before_it_is_quoted(args: list[str], stdin: str | None,
+                                                                 expected: str | None) -> None:
+    """The text cmd_script read before order T18 stays as it was, at the end; without one the command after `//c`,
+    `//k` or `//r` is the last, else the stdin. Every other text goes in front of it, quoted, as the stdin of a cmd call
+    of its own."""
     assert shell_calls.cmd_script(args, stdin) == (None if expected is None else (expected, False))
 
 
@@ -243,6 +246,55 @@ def test_a_text_handed_on_is_not_read_as_one_word(command: str, expected: str) -
 @pytest.mark.parametrize("start", ["cmd //c echo /k", "cmd //c /c", "cmd //k echo /c", "cmd /c"])
 def test_a_later_switch_costs_no_nesting_level(start: str, tool: str) -> None:
     assert decision(f"{start} cmd /c cmd /c cmd /c {PUSH}", tool=tool) == "deny"
+
+
+@pytest.mark.parametrize("tool", ["Bash", "PowerShell"])
+@pytest.mark.parametrize("command", [
+    f"cmd //c cmd //c cmd //c {PUSH}",
+    f"cmd //k cmd //k cmd //k {PUSH}",
+    f"cmd //r cmd //r cmd //r {PUSH}",
+    f"cmd //c cmd /c cmd //c {PUSH}",
+    f"cmd /c cmd //c cmd //c {PUSH}",
+    f"cmd //k cmd //c cmd /r cmd //r {PUSH}",
+    f"bash -c 'cmd //c \"bash -c \\\"{PUSH}\\\"\"'",
+    f"bash -c 'cmd //c \"cmd //c \\\"{PUSH}\\\"\"'",
+])
+def test_a_lone_command_after_two_slashes_costs_one_nesting_level(command: str, tool: str) -> None:
+    assert decision(command, tool=tool) == "deny"
+
+
+@pytest.mark.parametrize("tool", ["Bash", "PowerShell"])
+@pytest.mark.parametrize("command", [
+    "cmd //c cmd //c cmd //c git push origin kitchen/x",
+    f"cmd //c cmd //k cmd //r echo {PUSH}",
+    "bash -c 'cmd //c \"bash -c \\\"git status\\\"\"'",
+])
+def test_a_harmless_command_as_deep_passes(command: str, tool: str) -> None:
+    assert decision(command, tool=tool) == ""
+
+
+@pytest.mark.parametrize("switch", ["/c", "/k", "//k"])
+def test_a_stdin_costs_the_command_no_nesting_level(switch: str) -> None:
+    assert decision(heredoc(f"cmd {switch} cmd //c cmd //c cmd //c {PUSH}", "y")) == "deny"
+    assert decision(heredoc(f"cmd {switch} cmd //c cmd //c cmd //c git status", "y")) == ""
+
+
+@pytest.mark.parametrize("tool", ["Bash", "PowerShell"])
+@pytest.mark.parametrize("switch", ["/c", "/k", "/r", "//c", "//k", "//r"])
+def test_the_fourth_shell_is_read_and_the_fifth_is_not(switch: str, tool: str) -> None:
+    """The nesting limit lies at the same depth for one slash and for two."""
+    assert decision(f"cmd {switch} " * 4 + PUSH, tool=tool) == "deny"
+    assert decision(f"cmd {switch} " * 5 + PUSH, tool=tool) == ""
+
+
+@pytest.mark.parametrize("fed, expected", [
+    ("cmd <<< '{}'", "deny"),  # its stdin is the only text
+    ("cmd //k dir <<< '{}'", ""),  # its stdin comes with a command: quoted, it counts as two shells
+    ("cmd /c dir <<< '{}'", ""),
+])
+def test_only_a_second_text_costs_two_nesting_levels(fed: str, expected: str) -> None:
+    assert decision(fed.format(f"cmd //c cmd //c cmd //c {PUSH}")) == expected
+    assert decision(fed.format(f"cmd //c cmd //c {PUSH}")) == "deny"
 
 
 @pytest.mark.parametrize("tool", ["Bash", "PowerShell"])
@@ -278,6 +330,13 @@ def test_nothing_in_the_command_hides_the_stdin(switch: str, command: str) -> No
     call = f"cmd {switch} {shlex.quote(command)}"
     assert decision(heredoc(call, PUSH)) == "deny"
     assert decision(heredoc(call, "git status")) == ""
+
+
+@pytest.mark.parametrize("stdin", ["dir C:\\", "echo it's", 'echo "', "echo $(", "cat <<END", "echo #"])
+@pytest.mark.parametrize("switch", ["/c", "/k", "//k"])
+def test_nothing_in_the_stdin_hides_the_command(switch: str, stdin: str) -> None:
+    assert decision(heredoc(f"cmd {switch} {PUSH}", stdin)) == "deny"
+    assert decision(heredoc(f"cmd {switch} git status", stdin)) == ""
 
 
 # texts that end in the middle of something, so that whatever is joined to them would be read as a part of them

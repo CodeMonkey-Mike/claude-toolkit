@@ -299,9 +299,9 @@ mistakes, not against an agent set on getting around it.
   `fish -c "git status; and git push -f"` (`or` and `not` too). A heredoc line for `cmd` that ends in `\`
   (`cd C:\work\`) hides the next line. It also refuses too much: `cmd` only prints `echo see (git push -f)`, but bash's
   rules read a command in those brackets.
-- **Shells nested too deep.** Four shells inside one another are read, a fifth isn't. The command after `cmd //c` (`//k`
-  and `//r` too) counts as two, and so does the stdin of a `cmd` that has a switch. So
-  `cmd //c cmd //c cmd //c git push -f` isn't seen.
+- **Shells nested too deep.** Four shells inside one another are read, a fifth isn't. Two kinds of text count as two
+  shells each: the stdin of a `cmd` that has a switch, and the command after `//c`, `//k` or `//r` when a `/c`, `/k`
+  or `/r` follows in it. So `cmd //k dir <<< 'cmd //c cmd //c cmd //c git push -f'` isn't seen.
 - **A main checkout made with `git init --separate-git-dir`** and its worktrees don't find each other: its `.git` is
   a file that names no `worktrees` folder, and its git folder isn't named `.git`. So the main checkout's relative
   rules don't reach its worktrees, nor theirs the main checkout (the worktrees still find one another).
