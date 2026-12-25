@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import re
+from typing import Callable
 
 from shell_words import Simple, parse
 
@@ -129,18 +130,8 @@ def after_options(args: list[str], values: frozenset[str]) -> list[str]:
 def inner_script(simple: Simple) -> tuple[str, bool] | None:
     """(the text a shell in this command runs, read as PowerShell?), or None."""
     argv = simple.argv
-    name = program(argv[0]) if argv else ""
-    if name in SHELLS:
-        return posix_shell_script(argv[1:], simple.stdin)
-    if name in POWERSHELLS:
-        return powershell_script(argv[1:], simple.stdin)
-    if name == "cmd":
-        return cmd_script(argv[1:])
-    if name == "eval":
-        return " ".join(argv[1:]), False
-    if name in ("iex", "invoke-expression"):
-        return " ".join(a for a in argv[1:] if a.lower() != "-command"), True
-    return None
+    read = SCRIPT_READERS.get(program(argv[0])) if argv else None
+    return read(argv[1:], simple.stdin) if read is not None else None
 
 
 def shell_options(args: list[str]) -> tuple[set[str], list[str]]:
@@ -194,11 +185,31 @@ def powershell_script(args: list[str], stdin: str | None) -> tuple[str, bool] | 
     return (stdin, True) if stdin is not None else None
 
 
-def cmd_script(args: list[str]) -> tuple[str, bool] | None:
+def cmd_script(args: list[str], stdin: str | None) -> tuple[str, bool] | None:
     for i, a in enumerate(args):
         if a.lower() in ("/c", "/k", "/r"):
             return " ".join(args[i + 1:]), False
     return None
+
+
+def eval_script(args: list[str], stdin: str | None) -> tuple[str, bool]:
+    return " ".join(args), False
+
+
+def invoke_expression_script(args: list[str], stdin: str | None) -> tuple[str, bool]:
+    return " ".join(a for a in args if a.lower() != "-command"), True
+
+
+# program: reads what it is handed to run, from its arguments and its stdin. The commands inside a program that isn't
+# here are never read, so a shell left out of this table runs anything unchecked
+SCRIPT_READERS: dict[str, Callable[[list[str], str | None], tuple[str, bool] | None]] = {
+    **dict.fromkeys(SHELLS, posix_shell_script),
+    **dict.fromkeys(POWERSHELLS, powershell_script),
+    "cmd": cmd_script,
+    "eval": eval_script,
+    "iex": invoke_expression_script,
+    "invoke-expression": invoke_expression_script,
+}
 
 
 # ---------------------------------------------------------------- the scripts a command runs

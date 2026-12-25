@@ -198,10 +198,11 @@ def refspecs(o: Opts) -> list[str]:
     return o.operands if o.values.get("--repo") else o.operands[1:]
 
 
-def branch_of(ref: str, git: GitCall, ctx: GitContext) -> str | None:
-    """The branch a ref names; None for a tag or another ref; the text itself when the hook can't read it."""
+def branch_of(ref: str, where: list[str], ctx: GitContext) -> str | None:
+    """The branch a ref names; None for a tag or another ref; the text itself when the hook can't read it. `where`:
+    the -C, --git-dir and --work-tree words, which name the repo whose current branch HEAD is."""
     if ref in ("HEAD", "@") or CURRENT.fullmatch(ref):
-        return ctx.current_branch(git.where) or ref
+        return ctx.current_branch(where) or ref
     if ref.startswith("refs/heads/"):
         return ref[len("refs/heads/"):]
     return None if ref.startswith("refs/") else ref
@@ -212,7 +213,7 @@ def add_refspec(d: Destinations, spec: str, deleting: bool, git: GitCall, ctx: G
     target = dst if colon and dst else src
     if not target:
         return
-    branch = branch_of(target, git, ctx)
+    branch = branch_of(target, git.where, ctx)
     if branch is None:
         d.other_refs = True
         return
@@ -279,14 +280,29 @@ def no_verify(git: GitCall, ctx: GitContext, allow: list[str]) -> bool:
     return "--no-verify" in o.flags or (git.sub == "commit" and "-n" in o.flags)
 
 
+def hard_reset(args: list[str]) -> bool:
+    return "--hard" in read_opts(args, RESET).flags
+
+
+def forced_clean(args: list[str]) -> bool:
+    return bool(read_opts(args, CLEAN).flags & {"-f", "--force"})
+
+
+def changing_stash(args: list[str]) -> bool:
+    return not args or args[0] not in ("list", "show")
+
+
+# git's subcommand: does it discard work, given these arguments? One that isn't here never does
+DISCARDS: dict[str, Callable[[list[str]], bool]] = {
+    "reset": hard_reset,
+    "clean": forced_clean,
+    "stash": changing_stash,
+}
+
+
 def discard_work(git: GitCall, ctx: GitContext, allow: list[str]) -> bool:
-    if git.sub == "reset":
-        return "--hard" in read_opts(git.args, RESET).flags
-    if git.sub == "clean":
-        return bool(read_opts(git.args, CLEAN).flags & {"-f", "--force"})
-    if git.sub == "stash":
-        return not git.args or git.args[0] not in ("list", "show")
-    return False
+    discards = DISCARDS.get(git.sub)
+    return discards is not None and discards(git.args)
 
 
 BUILTINS: dict[str, Callable[[GitCall, GitContext, list[str]], bool]] = {
