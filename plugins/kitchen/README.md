@@ -54,6 +54,13 @@ timeline. The chef has no Write tool; this script is how it writes. Usage: the s
 - **A stopped order is picked up, not started over:** `init` refuses while this order's ledger is unfinished, and
   the chef carries on from each open ticket's branch and PR instead. `init --fresh` starts it over.
 
+## A memory limit for deliberate breaks
+
+`scripts/capped.py <MB> <command>` runs a command that can't take more memory than that. A taster runs its breaks
+through it (`agents/taster.md`, step 4). On 2026-12-25 a generated break in the toolkit's `path_match.py` made a loop
+that never ended: one pytest process took 4.5 GB in half a minute, and Claude Code stopped both kitchens on the PC to
+free memory. Tests: `tests/test_capped.py`.
+
 ## Switching it on in a repo
 
 1. Install the plugin once per machine (it is off by default): `claude plugin install kitchen@mike-tools`.
