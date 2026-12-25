@@ -59,9 +59,10 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Required, TypedDict, TypeGuard
 
 CONFIG = ".claude/away-check.json"
 DEFAULT_TIMEOUT_S = 60
@@ -85,12 +86,66 @@ LEAVING = [
 ]
 
 
+class Check(TypedDict, total=False):
+    """An entry of `checks`, by the keys it may have. A value can be anything until the line that uses it looks."""
+    name: object
+    fix: object
+    run: object
+    pass_if: object
+    fail_if: object
+    expires_field: object
+    min_hours: object
+    timeout: object
+    busy_if_chrome_profile: object
+    cookie: object
+
+
+class Rules(TypedDict, total=False):
+    """The rules file as load_rules returns it: `checks` is there and is a list; nothing else has been looked at."""
+    checks: Required[list[Mapping[str, object]]]  # as written: run_all drops an entry that isn't an object
+    phrases: object
+    timeout: object
+
+
 @dataclass
 class Result:
     name: str
     status: str  # PASS, FAIL or BUSY
     detail: str
     fix: str
+
+
+# ---- a value of the rules file as the type its use needs. One of another type raises the TypeError that Python itself
+# ---- raises for that use: run_check shows its words in the FAIL line
+
+# what Python says of a value read by a key, where it isn't "'<type>' object is not subscriptable"
+NO_KEYS: dict[type[object], str] = {list: "list indices must be integers or slices, not str",
+                                    str: "string indices must be integers, not 'str'"}
+
+
+def as_object(value: object) -> dict[str, object]:
+    if isinstance(value, dict):
+        return value
+    raise TypeError(NO_KEYS.get(type(value), f"'{type(value).__name__}' object is not subscriptable"))
+
+
+def as_number(value: object) -> float:
+    if isinstance(value, (str, int, float)):
+        return float(value)  # a number written as text counts
+    raise TypeError(f"float() argument must be a string or a real number, not '{type(value).__name__}'")
+
+
+def as_pattern(value: object) -> str:
+    if isinstance(value, str):
+        return value
+    hash(value)  # raises for a list or an object, as re.search does: "unhashable type"
+    raise TypeError("first argument must be string or compiled pattern")
+
+
+def as_texts(value: object) -> list[str]:
+    if isinstance(value, Iterable):
+        return [str(item) for item in value]
+    raise TypeError(f"'{type(value).__name__}' object is not iterable")
 
 
 def is_leaving(prompt: str, extra: list[str]) -> bool:
@@ -152,45 +207,45 @@ def hours_until(stamp: str) -> float | None:
     return (when - dt.datetime.now(dt.timezone.utc)).total_seconds() / 3600
 
 
-def expiry_problem(check: dict[str, Any], output: str) -> str:
+def expiry_problem(check: Check, output: str) -> str:
     """Empty when the output's `expires_field` is far enough away, or the check has none."""
     field = check.get("expires_field")
     if not field:
         return ""
     try:
-        value = json.loads(output).get(field)
+        value: object = json.loads(output).get(field)
     except (ValueError, AttributeError):
         return f"the output is not JSON, so `{field}` can't be read"
     left = hours_until(str(value)) if value else None
     if left is None:
         return f"no readable `{field}` in the output"
-    need = float(check.get("min_hours", DEFAULT_RUN_MIN_HOURS))
+    need = as_number(check.get("min_hours", DEFAULT_RUN_MIN_HOURS))
     if left < need:
         return f"ends in {left:.0f} hours ({value}); it must have {need:.0f} hours left"
     return ""
 
 
-def judge_output(check: dict[str, Any], done: subprocess.CompletedProcess[str], shown: str) -> str:
+def judge_output(check: Check, done: subprocess.CompletedProcess[str], shown: str) -> str:
     """Why a finished command does not count as signed in. Empty when it does."""
     output = (done.stdout or "") + (done.stderr or "")
     tail = " ".join(output.split())[-OUTPUT_TAIL:]
     if done.returncode != 0:
         return f"`{shown}` exited {done.returncode}: {tail}"
     fail_if, pass_if = check.get("fail_if"), check.get("pass_if")
-    if fail_if and re.search(fail_if, output, re.IGNORECASE):
+    if fail_if and re.search(as_pattern(fail_if), output, re.IGNORECASE):
         return f"the output matches `{fail_if}`: {tail}"
-    if pass_if and not re.search(pass_if, output, re.IGNORECASE):
+    if pass_if and not re.search(as_pattern(pass_if), output, re.IGNORECASE):
         return f"the output does not match `{pass_if}`: {tail}"
     return expiry_problem(check, done.stdout or "")
 
 
-def run_command(check: dict[str, Any], root: Path, timeout: float) -> tuple[bool, str]:
+def run_command(cmd: list[str], check: Check, root: Path, timeout: float) -> tuple[bool, str]:
     """(passed, why not). The command runs from the repo's root; its first item is looked up on PATH."""
-    cmd = [str(part) for part in check["run"]]
     exe = shutil.which(cmd[0]) or cmd[0]
     try:
         done = subprocess.run([exe, *cmd[1:]], cwd=root, capture_output=True, text=True, encoding="utf-8",
-                              errors="replace", timeout=float(check.get("timeout", timeout)), stdin=subprocess.DEVNULL)
+                              errors="replace", timeout=as_number(check.get("timeout", timeout)),
+                              stdin=subprocess.DEVNULL)
     except OSError as err:
         return False, f"`{cmd[0]}` could not start ({err.strerror or err})"
     except subprocess.TimeoutExpired:
@@ -228,7 +283,8 @@ def read_cookies(source: Path, host: str) -> list[tuple[str, int]]:
             if str(key).lower().lstrip(".") == want or str(key).lower().endswith("." + want)]
 
 
-def check_cookie(spec: dict[str, Any]) -> tuple[bool, str]:
+def check_cookie(cookie: object) -> tuple[bool, str]:
+    spec = as_object(cookie)
     profile, host, name = str(spec["chrome_profile"]), str(spec["host"]), str(spec["name"])
     source = cookie_file(profile)
     if source is None:
@@ -239,7 +295,7 @@ def check_cookie(spec: dict[str, Any]) -> tuple[bool, str]:
         return False, f"the cookie file of `{profile}` could not be read ({err})"
     if not cookies:
         return False, f"no `{name}` cookie for {host} in `{profile}`: it is signed out"
-    need = float(spec.get("min_hours", DEFAULT_COOKIE_MIN_HOURS))
+    need = as_number(spec.get("min_hours", DEFAULT_COOKIE_MIN_HOURS))
     now = dt.datetime.now(dt.timezone.utc).timestamp()
     # expires_utc 0 is a session cookie: it has no end time, so it counts as live
     left = max((float("inf") if e == 0 else (e / 1e6 - CHROME_EPOCH_OFFSET_S - now) / 3600) for _, e in cookies)
@@ -248,7 +304,7 @@ def check_cookie(spec: dict[str, Any]) -> tuple[bool, str]:
     return True, ""
 
 
-def run_check(check: dict[str, Any], root: Path, timeout: float) -> Result:
+def run_check(check: Check, root: Path, timeout: float) -> Result:
     name, fix = str(check.get("name") or "unnamed"), str(check.get("fix") or "")
     try:
         if "cookie" in check:
@@ -257,7 +313,7 @@ def run_check(check: dict[str, Any], root: Path, timeout: float) -> Result:
             busy = check.get("busy_if_chrome_profile")
             if busy and profile_in_use(str(busy)):
                 return Result(name, "BUSY", f"not checked: a Chrome is running on `{busy}`", fix)
-            ok, why = run_command(check, root, timeout)
+            ok, why = run_command(as_texts(check["run"]), check, root, timeout)
         else:
             ok, why = False, "the check has neither `run` nor `cookie`"
     except (KeyError, TypeError, ValueError, re.error) as err:
@@ -265,9 +321,17 @@ def run_check(check: dict[str, Any], root: Path, timeout: float) -> Result:
     return Result(name, "PASS" if ok else "FAIL", why, fix)
 
 
-def load_rules(rules: Path) -> dict[str, Any]:
-    data = json.loads(rules.read_text(encoding="utf-8"))
-    if not isinstance(data, dict) or not isinstance(data.get("checks"), list):
+def is_rules(data: object) -> TypeGuard[Rules]:
+    return isinstance(data, dict) and isinstance(data.get("checks"), list)
+
+
+def is_check(entry: object) -> TypeGuard[Check]:
+    return isinstance(entry, dict)
+
+
+def load_rules(rules: Path) -> Rules:
+    data: object = json.loads(rules.read_text(encoding="utf-8"))
+    if not is_rules(data):
         raise ValueError("it needs a `checks` list")
     return data
 
@@ -275,11 +339,11 @@ def load_rules(rules: Path) -> dict[str, Any]:
 def run_all(rules: Path) -> list[Result]:
     data = load_rules(rules)
     root = rules.parent.parent
-    timeout = float(data.get("timeout", DEFAULT_TIMEOUT_S))
-    checks: list[dict[str, Any]] = [c for c in data["checks"] if isinstance(c, dict)]
+    timeout = as_number(data.get("timeout", DEFAULT_TIMEOUT_S))
+    checks = [c for c in data["checks"] if is_check(c)]
     if not checks:
         return []
-    def one(check: dict[str, Any]) -> Result:
+    def one(check: Check) -> Result:
         return run_check(check, root, timeout)
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=min(8, len(checks))) as pool:
@@ -317,7 +381,7 @@ def hook() -> int:
     rules = find_rules(Path(str(data.get("cwd") or os.getcwd())))
     if rules is None:
         return 0
-    extra = [str(p) for p in load_rules(rules).get("phrases") or []]
+    extra = as_texts(load_rules(rules).get("phrases") or [])
     if not is_leaving(prompt, extra):
         return 0
     print(report(run_all(rules), rules))
