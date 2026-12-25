@@ -197,6 +197,28 @@ def test_the_first_256_alternatives_of_a_glob_count() -> None:
     assert not refused("rm -rf d257", rule(glob))
 
 
+# ---------------------------------------------------------------- a shell pattern, in a delete and in other commands
+
+
+@pytest.mark.parametrize("command, on", [
+    ("cat .env*", "any"), ("sed -i s/a/b/ .env*", "write"), ("rm -f .env*", "write"),
+])
+def test_a_shell_pattern_is_compared_with_every_checkout(tmp_path: Path, command: str, on: str) -> None:
+    main = tmp_path / "main"
+    worktree = main / ".claude/worktrees/wt"  # the main checkout's root is the shortest: its sample comes last
+    env = rule("**/.env", on=on)
+    assert refused(command, env, root=main, others=[worktree])
+    assert refused(command.replace(".env*", f"{worktree.as_posix()}/.env*"), env, root=main, others=[worktree])
+    assert not refused(command.replace(".env*", "README*"), env, root=main, others=[worktree])
+
+
+@pytest.mark.parametrize("command", ["ls *", "grep -rn TODO d*", "touch *"])
+def test_a_shell_pattern_that_only_names_a_folder_above_is_allowed(tmp_path: Path, command: str) -> None:
+    config = rule("data/x/config.json", on="any")
+    assert not refused(command, config, root=tmp_path)
+    assert refused("rm -rf d*", config, root=tmp_path)  # a delete takes the folder with it
+
+
 # ---------------------------------------------------------------- **/: what the folder holds on disk
 
 
@@ -270,6 +292,14 @@ def test_every_except_glob_of_a_rule_counts(repo: Path, folder: str, its_own: st
     both = sorted([its_own, the_other])  # the same rule for both folders
     assert not refused(f"rm -rf {folder}", rule("**/.env.*", excepts=both), root=repo)
     assert refused(f"rm -rf {folder}", rule("**/.env.*", excepts=[the_other]), root=repo)
+
+
+@pytest.mark.usefixtures("no_time_passes")
+def test_a_deleted_folder_that_holds_a_checkout_with_capitals_in_its_name(tmp_path: Path) -> None:
+    main, tree = tmp_path / "main", files(tmp_path / "trees/Fix-Login", ".env.example")
+    anywhere = rule(f"{tmp_path.drive}/**/.env.*", excepts=["**/.env.example"])
+    assert not refused("rm -rf ../trees", anywhere, root=main, others=[tree])
+    assert refused("rm -rf ../trees", anywhere, root=main)  # not a checkout: a relative except glob doesn't reach it
 
 
 @pytest.mark.usefixtures("no_time_passes")
