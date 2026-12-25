@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from _cdp import IS_VIS, OPEN_MODEL_SELECTOR_JS, click_generate, connect, run
+from verify_tts import need_text
 
 if TYPE_CHECKING:  # types only: nothing here runs, so importing this module stays as it was
     from collections.abc import Callable, Container
@@ -127,10 +128,23 @@ def wait_for_job(page: Page, before: Container[object]) -> dict[str, Any] | None
     return None
 
 
+def ids_before(page: Page, file: str) -> list[object]:
+    """The ids of the jobs the CLI lists before GENERATE is clicked for `file`, none of which is its take. A failed call
+    is tried once more, 2 s later. Failed again: a RuntimeError, as an old take could then pass for the new one."""
+    jobs = list_tts()
+    if jobs is None:
+        page.wait_for_timeout(2000)
+        jobs = list_tts()
+    if jobs is None:
+        raise RuntimeError("stopped before GENERATE, because `higgsfield generate list` failed twice, and without it "
+                           f"an old take can pass for the new one: {file}")
+    return [x.get("id") for x in jobs]
+
+
 def generate_chunk(page: Page, out_dir: Path, file: str, record: Callable[[Row], None]) -> None:
     """Click GENERATE for the typed prompt, wait for its job, download the take into `out_dir` as `file`, and record
     its row."""
-    before = [x.get("id") for x in (list_tts() or [])]
+    before = ids_before(page, file)
     if not click_generate(page, min_height=0):
         record({"file": file, "ok": False, "err": "no-generate-btn"})
         return
@@ -158,9 +172,10 @@ def main() -> None:
     with connect() as (_browser, _ctx, page):
         pick_model(page, model)
         print("model:", model)
-        for c in chunks:
-            type_prompt(page, c["text"], details)
-            generate_chunk(page, out_dir, c["file"], record)  # no "file": fails here, before GENERATE spends credits
+        for n, c in enumerate(chunks, 1):
+            type_prompt(page, need_text(c["text"], "text", n, c.get("file")), details)
+            # no "file", or one that is not a text: fails here, before GENERATE spends credits
+            generate_chunk(page, out_dir, need_text(c["file"], "file", n), record)
 
     print("DONE", str(sum(1 for m in manifest if m["ok"])) + "/" + str(len(chunks)))
 
