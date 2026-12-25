@@ -218,6 +218,14 @@ def test_shrink_sorts_each_measure_of_the_baseline_it_was_given(big: Path) -> No
         ("nesting", [("f.py::d", 3), ("f.py::x", 3)])]
 
 
+def test_shrink_drops_a_function_that_is_now_exactly_at_the_limit_or_under_it(big: Path) -> None:
+    baseline_file(big, b'{"function_lines": {"f.py::at": 12, "f.py::under": 12}}')
+    write(big, "f.py", long_function("at", LIMITS["function_lines"]) + long_function("under", 9))
+    assert outcome(run(big, "--shrink")) == (0, "code limits: 2 item(s) dropped (gone, or within the limits now), "
+                                                "0 lowered to today's size\n", "")
+    assert json.loads((big / cl.BASELINE).read_text(encoding="utf-8"))["function_lines"] == {}
+
+
 def test_the_report_marks_what_the_baseline_holds(big: Path) -> None:
     baseline_file(big, b'{"file_lines": {"big.py": 31, "gone.py": 40}}')
     assert outcome(run(big, "--report")) == (0, """\
