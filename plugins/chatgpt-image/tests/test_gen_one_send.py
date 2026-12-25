@@ -58,6 +58,100 @@ def test_a_composer_that_takes_no_click_sends_nothing(world: Any, steps: Any) ->
     assert world.events == [*steps.no_dialog(), ("print", "(no composer for my-slug)")]
 
 
+COVERED = RuntimeError("covered\nCall log: ...")  # what a click on a composer under something else gives
+
+
+def clicked(steps: Any) -> list[tuple[object, ...]]:
+    """A click on the composer, dialogs looked for first: gen_one's own, and the second one after the reload."""
+    return steps.opened()[:-1]
+
+
+def diag(world: Any, tag: str, text: str) -> list[tuple[object, ...]]:
+    """The look at a covered composer: a screenshot, the page's text, and the line printed for each."""
+    shot = str(world.tmp / "pc" / "diag" / f"<%Y%m%d-%H%M%S>-x-tweets-my-slug-{tag}.png")
+    return [("screenshot", shot), ("locator", "body"), ("inner_text", "body", {"timeout": 3000}),
+            ("print", f"   diag screenshot: {shot}"),
+            ("print", f"   diag page text: {text}")]
+
+
+def reloaded(steps: Any) -> list[tuple[object, ...]]:
+    """The cool-down, the chat loaded again, and the second click."""
+    return [("print", "   cooling down 60s, then reloading the chat once"), ("wait", 60000), ("url", steps.CONV),
+            *steps.goto_chat(steps.CONV), *clicked(steps)]
+
+
+@pytest.fixture
+def diag_dir(world: Any) -> Any:
+    """Where the screenshots go: a folder of this test's, not there yet (the real one is in this PC's temp folder).
+    The page logs the whole path it is told to save to: a screenshot anywhere else could end up in a public repo."""
+    def screenshot(path: str) -> None:
+        world.log("screenshot", path)
+
+    folder = world.tmp / "pc" / "diag"
+    world.monkeypatch.setattr(gen_images, "DIAG_DIR", folder)
+    world.monkeypatch.setattr(world.page, "screenshot", screenshot)
+    return folder
+
+
+def test_a_covered_composer_is_screenshot_and_its_second_click_can_work(world: Any, steps: Any, diag_dir: Any) -> None:
+    world.page.script[("click", "composer")] = [COVERED, None]
+    world.page.script[("inner_text", "body")] = ["  Too   many\n\trequests " + "z" * 400]
+    g = world.generator()
+    assert g.gen_one(world.item()) is True
+    assert world.events == [*clicked(steps), ("print", "   composer click timed out (covered)"),
+                            *diag(world, "composer-1", "Too many requests " + "z" * 282),  # 300 characters
+                            *reloaded(steps), ("print", "   composer click OK after the cool-down"),
+                            *steps.sent()[len(clicked(steps)):], *steps.caught()]
+    assert diag_dir.is_dir()
+
+
+def test_a_composer_covered_twice_is_screenshot_twice_and_sends_nothing(world: Any, steps: Any, diag_dir: Any) -> None:
+    world.page.script[("click", "composer")] = [COVERED]
+    world.page.script[("inner_text", "body")] = ["Too many requests", RuntimeError("detached")]
+    g = world.generator()
+    g.purpose = "city"  # gen_batch's own, not its prefix: the screenshot is named after the prefix
+    assert g.gen_one(world.item()) is False
+    assert world.events == [*clicked(steps), ("print", "   composer click timed out (covered)"),
+                            *diag(world, "composer-1", "Too many requests"), *reloaded(steps),
+                            ("print", "   composer still not clickable (covered)"),
+                            *diag(world, "composer-2", "(body text unreadable)"),
+                            ("print", "FAIL (composer not clickable) my-slug: prompt NOT sent")]
+    assert diag_dir.is_dir()
+
+
+@pytest.mark.usefixtures("diag_dir")
+@pytest.mark.parametrize(("error", "said"), [("y" * 100 + "\nCall log: ...", "y" * 80),
+                                             ("disk full\nCall log: ...", "disk full")])
+def test_a_screenshot_that_raises_is_said_and_the_second_click_still_comes(world: Any, steps: Any, error: str,
+                                                                           said: str) -> None:
+    def screenshot(path: str) -> None:
+        raise RuntimeError(error)
+
+    world.monkeypatch.setattr(world.page, "screenshot", screenshot)
+    world.page.script[("click", "composer")] = [COVERED, None]
+    g = world.generator()
+    assert g.gen_one(world.item()) is True
+    assert world.events == [*clicked(steps), ("print", "   composer click timed out (covered)"),
+                            ("print", f"   diag screenshot failed: {said}"), *reloaded(steps),
+                            ("print", "   composer click OK after the cool-down"),
+                            *steps.sent()[len(clicked(steps)):], *steps.caught()]
+
+
+@pytest.mark.usefixtures("diag_dir")
+def test_a_page_gone_at_the_first_click_is_said_instead_of_a_screenshot(world: Any, steps: Any) -> None:
+    def gone() -> None:
+        g.page = None
+        raise COVERED
+
+    world.page.script[("click", "composer")] = [gone, COVERED]
+    g = world.generator()
+    assert g.gen_one(world.item()) is False
+    failed = ("print", "   diag screenshot failed: no browser page")
+    assert world.events == [*clicked(steps), ("print", "   composer click timed out (covered)"), failed,
+                            *reloaded(steps), ("print", "   composer still not clickable (covered)"), failed,
+                            ("print", "FAIL (composer not clickable) my-slug: prompt NOT sent")]
+
+
 def test_a_reference_that_does_not_attach_sends_nothing(world: Any, steps: Any) -> None:
     world.page.script[("set_input_files", "file")] = [RuntimeError("no file input\nCall log: ...")]
     g = world.generator()
