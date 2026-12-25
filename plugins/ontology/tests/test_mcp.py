@@ -237,6 +237,14 @@ def test_an_id_and_a_name_in_capitals_are_found_and_shown_as_the_file_writes_the
     assert term("gst ratee")[1:3] == ["- GST RATE (a name of VAT)", ""]
 
 
+def test_a_near_miss_of_an_id_with_capitals_has_that_term_s_own_source(repo: Path) -> None:
+    edit(repo, "  - id: old-cart\n", "  - id: Member\n    kind: data\n    meaning: One person who signed up.\n"
+         "    source: the members' guide\n\n  - id: old-cart\n")
+    assert term("Membr") == [
+        "'Membr' is not in the ontology: no term has that id or name. The closest:", "- Member",
+        "", "Sources:", "- Member: the members' guide; draft, not certified"]
+
+
 def test_a_close_name_that_two_terms_have_gives_both(repo: Path) -> None:
     edit(repo, "    meaning: The latest price of each coin.\n",
          "    meaning: The latest price of each coin.\n    names: [purse]\n")
