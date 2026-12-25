@@ -33,7 +33,7 @@ import re
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import TypedDict, TypeGuard
 
 from checkouts import checkouts
 from git_checks import BUILTINS, GitContext, parse_git
@@ -55,6 +55,22 @@ SIZE_TEXT = {
 }
 PROMPTS_OFF = "bypassPermissions"  # the permission_mode --dangerously-skip-permissions gives: no prompt is shown
 PROMPTS_OFF_TEXT = "ask: an ask-first rule, and nobody can be asked while permission prompts are off, so it is refused"
+
+
+class HookInput(TypedDict, total=False):
+    """What Claude Code sends, by the fields read here. A value can be anything until the line that uses it looks."""
+    tool_name: object
+    tool_input: object
+    cwd: object
+    agent_type: object
+    permission_mode: object
+
+
+class ToolInput(TypedDict, total=False):
+    """A call's `tool_input`, by the fields read here."""
+    command: object
+    file_path: object
+    notebook_path: object
 
 
 @dataclass
@@ -92,14 +108,14 @@ class Call:
 # ---------------------------------------------------------------- the rules file
 
 
-def text_field(raw: dict[str, Any], key: str, label: str) -> str:
+def text_field(raw: dict[str, object], key: str, label: str) -> str:
     value = raw.get(key)
     if not isinstance(value, str) or not value.strip():
         raise ValueError(f'{label} needs "{key}" (text)')
     return value
 
 
-def text_list(raw: dict[str, Any], key: str, label: str, required: bool = False) -> list[str]:
+def text_list(raw: dict[str, object], key: str, label: str, required: bool = False) -> list[str]:
     value = raw.get(key, [])
     if not isinstance(value, list) or not all(isinstance(v, str) for v in value) or (required and not value):
         raise ValueError(f'{label}: "{key}" must be a list of globs')
@@ -109,7 +125,7 @@ def text_list(raw: dict[str, Any], key: str, label: str, required: bool = False)
 def parse_rule(raw: object, n: int, default_branch: str | None) -> Rule:
     if not isinstance(raw, dict):
         raise ValueError(f"rule {n} isn't an object")
-    raw_rule: dict[str, Any] = raw
+    raw_rule: dict[str, object] = raw
     name = text_field(raw_rule, "name", f"rule {n}")
     label = f'rule "{name}"'
     size = text_field(raw_rule, "size", label)
@@ -136,15 +152,14 @@ def parse_rule(raw: object, n: int, default_branch: str | None) -> Rule:
 
 def parse_config(raw: object) -> tuple[list[Rule], str | None, list[str]]:
     """(the rules that are well formed, the default branch, a problem for each rule that isn't)."""
-    if not isinstance(raw, dict) or not isinstance(raw.get("rules"), list):
+    if not isinstance(raw, dict) or not isinstance(listed := raw.get("rules"), list):
         raise ValueError('it must be an object with a "rules" list')
-    config: dict[str, Any] = raw
-    default_branch = config.get("default_branch")
+    default_branch: object = raw.get("default_branch")
     if default_branch is not None and not isinstance(default_branch, str):
         raise ValueError('"default_branch" must be text')
     rules: list[Rule] = []
     problems: list[str] = []
-    for n, item in enumerate(config["rules"], start=1):
+    for n, item in enumerate(listed, start=1):
         try:
             rules.append(parse_rule(item, n, default_branch))
         except ValueError as e:
@@ -155,12 +170,20 @@ def parse_config(raw: object) -> tuple[list[Rule], str | None, list[str]]:
 # ---------------------------------------------------------------- the call
 
 
-def tool_input(data: dict[str, Any]) -> dict[str, Any]:
+def is_hook_input(data: object) -> TypeGuard[HookInput]:
+    return isinstance(data, dict)
+
+
+def is_tool_input(value: object) -> TypeGuard[ToolInput]:
+    return isinstance(value, dict)
+
+
+def tool_input(data: HookInput) -> ToolInput:
     ti = data.get("tool_input")
-    return ti if isinstance(ti, dict) else {}
+    return ti if is_tool_input(ti) else {}
 
 
-def read_call(data: dict[str, Any], root: str, default_branch: str | None, roots: list[str]) -> Call:
+def read_call(data: HookInput, root: str, default_branch: str | None, roots: list[str]) -> Call:
     """What the call touches. `roots`: every checkout of the repo, which a relative glob covers."""
     tool = str(data.get("tool_name") or "")
     ti = tool_input(data)
@@ -248,7 +271,7 @@ def kitchen_caller(agent_type: str) -> str:
     return agent_type if agent_type.lower().removeprefix("kitchen:") in KITCHEN_AGENTS else ""
 
 
-def decide(data: dict[str, Any], raw_config: object, root: str, roots: list[str] | None = None) -> Answer:
+def decide(data: HookInput, raw_config: object, root: str, roots: list[str] | None = None) -> Answer:
     """The answer for one call, with the rules of the repo at `root`. `roots`: every checkout of the repo, which a
     relative glob covers (found from `root` on disk when not given; a root that isn't on disk has only itself)."""
     try:
@@ -286,7 +309,7 @@ def warn(text: str) -> None:
     print(f"blast-radius: {text}", file=sys.stderr)
 
 
-def answer_call(data: dict[str, Any]) -> None:
+def answer_call(data: HookInput) -> None:
     root = find_root(str(data.get("cwd") or ""))
     config_file = root / CONFIG
     if not config_file.is_file():
@@ -316,11 +339,11 @@ def main() -> int:
     try:
         raw = sys.stdin.read()
         try:
-            data = json.loads(raw) if raw.strip() else None
+            data: object = json.loads(raw) if raw.strip() else None
         except ValueError:
             warn("its input isn't JSON, so it isn't a tool call; the call was let through.")
             return 0
-        if isinstance(data, dict) and data.get("tool_name"):
+        if is_hook_input(data) and data.get("tool_name"):
             answer_call(data)
     except Exception as e:  # a broken hook must never break a session
         warn(f"the hook itself failed ({type(e).__name__}: {e}); the call was let through, nothing was checked.")

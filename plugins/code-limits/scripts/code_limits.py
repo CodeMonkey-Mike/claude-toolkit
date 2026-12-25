@@ -40,10 +40,10 @@ import re
 import subprocess
 import sys
 import warnings
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TypedDict
 
 RULES = ".claude/code-limits.json"
 BASELINE = ".claude/code-limits-baseline.json"
@@ -56,6 +56,23 @@ BLOCKS_WITH = (ast.With, ast.AsyncWith)
 
 class LimitsError(Exception):
     pass
+
+
+@dataclass
+class Rules:
+    """The rules file, as far as load_rules has looked at it."""
+    files: list[object]  # as written: `covered` looks at an entry when it holds a file against it
+    exclude: object  # as written, and an empty list when left out: `covered` looks at it once a file matches `files`
+    limits: dict[str, int]  # one for each measure
+
+
+class BaselineFile(TypedDict):
+    """The baseline as save_baseline writes it: a note, and for each measure the size of every item in it."""
+    _about: str
+    file_lines: dict[str, int]
+    function_lines: dict[str, int]
+    complexity: dict[str, int]
+    nesting: dict[str, int]
 
 
 # ---------------------------------------------------------------- globs and files
@@ -87,9 +104,30 @@ def glob_regex(glob: str) -> re.Pattern[str]:
     return re.compile("".join(out) + r"\Z")
 
 
-def covered(rel: str, rules: dict[str, Any]) -> bool:
-    return (any(glob_regex(g).match(rel) for g in rules["files"])
-            and not any(glob_regex(g).match(rel) for g in rules.get("exclude", [])))
+# `files` and `exclude` as their use needs them. A value of another type raises the error that Python itself raises for
+# that use, and only when a file gets as far as that value.
+
+
+def as_glob(entry: object) -> str:
+    if isinstance(entry, str):
+        return entry
+    if not isinstance(entry, (list, dict)):
+        raise TypeError(f"object of type '{type(entry).__name__}' has no len()")
+    if entry:
+        raise AttributeError(f"'{type(entry).__name__}' object has no attribute 'startswith'")
+    return ""  # an empty list or object matches no file, as an empty text does
+
+
+def as_entries(value: object) -> Iterable[object]:
+    """What a loop over the value gives: a text gives its letters, an object its keys."""
+    if isinstance(value, Iterable):
+        return value
+    raise TypeError(f"'{type(value).__name__}' object is not iterable")
+
+
+def covered(rel: str, rules: Rules) -> bool:
+    return (any(glob_regex(as_glob(g)).match(rel) for g in rules.files)
+            and not any(glob_regex(as_glob(g)).match(rel) for g in as_entries(rules.exclude)))
 
 
 def git_root(start: Path) -> Path:
@@ -115,20 +153,20 @@ def relative(root: Path, raw: str) -> str | None:
         return None  # outside the repo
 
 
-def load_rules(root: Path) -> dict[str, Any]:
+def load_rules(root: Path) -> Rules:
     f = root / RULES
     if not f.is_file():
         raise LimitsError(f"no rules file at {RULES}")
     try:
-        rules = json.loads(f.read_text(encoding="utf-8"))
+        rules: object = json.loads(f.read_text(encoding="utf-8"))
     except (OSError, ValueError) as e:
         raise LimitsError(f"{RULES} can't be read: {e}") from e
-    if not isinstance(rules, dict) or not isinstance(rules.get("files"), list):
+    if not isinstance(rules, dict) or not isinstance(files := rules.get("files"), list):
         raise LimitsError(f'{RULES} needs a "files" list')
     limits = rules.get("limits")
     if not isinstance(limits, dict) or any(not isinstance(limits.get(m), int) for m in MEASURES):
         raise LimitsError(f'{RULES} needs "limits" with a whole number for each of: {", ".join(MEASURES)}')
-    return rules
+    return Rules(files, rules.get("exclude", []), {m: limits[m] for m in MEASURES})
 
 
 def load_baseline(root: Path) -> dict[str, dict[str, int]]:
@@ -144,9 +182,12 @@ def load_baseline(root: Path) -> dict[str, dict[str, int]]:
 
 def save_baseline(root: Path, baseline: dict[str, dict[str, int]]) -> None:
     # The note names no script file: in another repo, the file-placement check would call the name a dead pointer.
-    data: dict[str, Any] = {"_about": "Written by claude-toolkit's code-limits plugin, never by hand: what was over a "
-                            "limit when the check started, at that size. It may only shrink."}
-    data.update({m: dict(sorted(baseline[m].items())) for m in MEASURES})
+    by_key = {m: dict(sorted(baseline[m].items())) for m in MEASURES}
+    data: BaselineFile = {
+        "_about": "Written by claude-toolkit's code-limits plugin, never by hand: what was over a limit when the check "
+                  "started, at that size. It may only shrink.",
+        "file_lines": by_key["file_lines"], "function_lines": by_key["function_lines"],
+        "complexity": by_key["complexity"], "nesting": by_key["nesting"]}
     (root / BASELINE).write_text(json.dumps(data, indent=1) + "\n", encoding="utf-8", newline="\n")
 
 
@@ -291,7 +332,7 @@ def over_limits(values: dict[str, dict[str, int]], limits: dict[str, int],
     return found
 
 
-def files_to_check(root: Path, rules: dict[str, Any], given: list[str]) -> list[str]:
+def files_to_check(root: Path, rules: Rules, given: list[str]) -> list[str]:
     if not given:
         return [f for f in tracked(root) if covered(f, rules)]
     rels = [relative(root, g) for g in given]
@@ -304,7 +345,7 @@ def check(root: Path, given: list[str]) -> int:
     values, warnings = measure_all(root, files_to_check(root, rules, given))
     for w in warnings:
         print(f"code limits: {w}", file=sys.stderr)
-    found = over_limits(values, rules["limits"], baseline)
+    found = over_limits(values, rules.limits, baseline)
     if not found:
         return 0
     print(f"CODE LIMITS: {len(found)} over the limits (rules: {RULES}):")
@@ -324,7 +365,7 @@ def record(root: Path, force: bool) -> int:
         print(f"code limits: {w}", file=sys.stderr)
     empty: dict[str, dict[str, int]] = {m: {} for m in MEASURES}
     baseline = {m: {} for m in MEASURES}
-    for o in over_limits(values, rules["limits"], empty):
+    for o in over_limits(values, rules.limits, empty):
         baseline[o.measure][o.key] = o.value
     save_baseline(root, baseline)
     print(f"code limits: recorded {sum(len(v) for v in baseline.values())} item(s) over the limits in {BASELINE}: "
@@ -340,7 +381,7 @@ def shrink(root: Path) -> int:
     for m in MEASURES:
         for key, recorded in list(baseline[m].items()):
             now = values[m].get(key)
-            if now is None or now <= rules["limits"][m]:
+            if now is None or now <= rules.limits[m]:
                 del baseline[m][key]
                 dropped += 1
             elif now < recorded:
@@ -356,7 +397,7 @@ def report(root: Path) -> int:
     baseline = load_baseline(root)
     values, _ = measure_all(root, files_to_check(root, rules, []))
     for m in MEASURES:
-        print(f"{m} (limit {rules['limits'][m]}, {len(baseline[m])} recorded):")
+        print(f"{m} (limit {rules.limits[m]}, {len(baseline[m])} recorded):")
         for key, value in sorted(values[m].items(), key=lambda kv: -kv[1])[:15]:
             mark = " (recorded)" if key in baseline[m] else ""
             print(f"  {value:6}  {key}{mark}")
