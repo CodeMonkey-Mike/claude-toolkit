@@ -33,6 +33,9 @@ shows what it runs, and `--only <text>` runs a few. First time on a machine:
 - **Baselines only shrink.** `.claude/basedpyright-baseline.json` and `.claude/code-limits-baseline.json` hold what
   failed when the checks started (2026-12-12). New code meets the checks in full. Never rewrite a baseline or raise a
   limit to pass; after a clean-up, shrink it (`code_limits.py --shrink`, `basedpyright --writebaseline`).
+- **No `Any` in a script.** The types check refuses it (`reportExplicitAny`; orders T17 to T19 took out the old ones).
+  Data from outside is `object` or a `TypedDict`, and the code looks before it uses it. Tests may use `Any`: a new
+  plugin's tests folder needs its own entry in `pyrightconfig.json`, above the plugin's.
 - **Fix what stop-check reports.** Before you may finish, its Stop hook runs the checks in `.claude/stop-check.json`
   (Ruff, types and code limits) on the Python files you edited.
 - **Leave the live ChatGPT test alone.** Never run `plugins/chatgpt-image/scripts/test_chat_lifecycle.py` on your
