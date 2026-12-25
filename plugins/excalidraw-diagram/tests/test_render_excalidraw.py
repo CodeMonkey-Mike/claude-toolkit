@@ -296,6 +296,134 @@ def test_the_viewport_is_the_diagram_plus_80_each_side(
     assert pages == [open_page(*size)[0]]
 
 
+# ---- a file or an answer of another shape than Excalidraw's: what each did before the types (order T19, 2026-12-25)
+
+
+@pytest.mark.usefixtures("no_template")
+def test_an_empty_file_is_reported_as_bad_json(
+        stage: Stage, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    path = diagram(tmp_path, "")
+    assert exit_code(path) == 1
+    assert capsys.readouterr().err == f"ERROR: Invalid JSON in {path}: Expecting value: line 1 column 1 (char 0)\n"
+    assert stage.calls == []
+
+
+@pytest.mark.usefixtures("no_template")
+@pytest.mark.parametrize(("text", "errors"), [
+    ("{}", ["Expected type 'excalidraw', got 'None'", "Missing 'elements' array"]),
+    ('{"type": 5, "elements": [{}]}', ["Expected type 'excalidraw', got '5'"]),
+    ('{"type": "excalidraw"}', ["Missing 'elements' array"]),
+    ('{"type": "excalidraw", "elements": null}', ["'elements' must be an array"]),
+    ('{"type": "excalidraw", "elements": {"0": {}}}', ["'elements' must be an array"]),
+])
+def test_a_missing_or_wrong_type_or_elements_is_listed(
+        stage: Stage, tmp_path: Path, capsys: pytest.CaptureFixture[str], text: str, errors: list[str]) -> None:
+    assert exit_code(diagram(tmp_path, text)) == 1
+    assert capsys.readouterr().err == "ERROR: Invalid Excalidraw file:\n" + "".join(f"  - {e}\n" for e in errors)
+    assert stage.calls == []
+
+
+@pytest.mark.usefixtures("no_template")
+@pytest.mark.parametrize(("value", "kind"), [
+    ("[]", "list"), ("[{}]", "list"), ('"excalidraw"', "str"), ("5", "int"), ("0.5", "float"), ("true", "bool"),
+    ("null", "NoneType")])
+@pytest.mark.parametrize("text", [
+    "%s",  # the whole file
+    '{"type": "excalidraw", "elements": [%s]}',
+    '{"type": "excalidraw", "elements": [{"x": "a"}, %s]}',  # found before any element is measured
+])
+def test_a_file_or_an_element_that_is_no_object_is_an_attribute_error(
+        stage: Stage, tmp_path: Path, capsys: pytest.CaptureFixture[str], text: str, value: str, kind: str) -> None:
+    with pytest.raises(AttributeError) as raised:
+        rx.render(diagram(tmp_path, text % value))
+    assert str(raised.value) == f"'{kind}' object has no attribute 'get'"
+    assert capsys.readouterr() == ("", "")
+    assert stage.calls == []
+
+
+@pytest.mark.usefixtures("no_template")
+@pytest.mark.parametrize(("element", "error", "message"), [
+    ('{"x": "a"}', TypeError, "'<' not supported between instances of 'str' and 'float'"),
+    ('{"y": null}', TypeError, "'<' not supported between instances of 'NoneType' and 'float'"),
+    ('{"width": null}', TypeError, "bad operand type for abs(): 'NoneType'"),
+    ('{"height": "10"}', TypeError, "bad operand type for abs(): 'str'"),
+    ('{"width": Infinity}', OverflowError, "cannot convert float infinity to integer"),
+    ('{"type": "arrow", "points": null}', TypeError, "'NoneType' object is not iterable"),
+    ('{"type": "arrow", "points": [5]}', TypeError, "cannot unpack non-iterable int object"),
+    ('{"type": "line", "points": [[1]]}', ValueError, "not enough values to unpack (expected 2, got 1)"),
+    ('{"type": "line", "points": [["1", 2]]}', TypeError, "unsupported operand type(s) for +: 'int' and 'str'"),
+    ('{"type": "line", "y": [], "points": [[1, 2]]}', TypeError, 'can only concatenate list (not "int") to list'),
+])
+def test_a_measure_of_the_wrong_type_fails_where_it_is_counted(
+        stage: Stage, tmp_path: Path, capsys: pytest.CaptureFixture[str], element: str, error: type[Exception],
+        message: str) -> None:
+    with pytest.raises(error) as raised:
+        rx.render(diagram(tmp_path, f'{{"type": "excalidraw", "elements": [{element}]}}'))
+    assert (type(raised.value), str(raised.value)) == (error, message)
+    assert capsys.readouterr() == ("", "")
+    assert stage.calls == []
+
+
+@pytest.mark.parametrize(("elements", "size"), [
+    ("{}", (160, 600)),  # each missing measure is 0
+    ('{"x": 100, "y": 50, "width": 1000}, {"x": 40, "height": 900}', (1220, 1060)),
+    ('{"width": -300, "height": -700}', (460, 860)),
+    ('{"x": true, "width": 100}', (260, 600)),
+    ('{"type": "arrow", "width": 300, "height": 700}', (460, 860)),  # no points: its box
+    ('{"type": "arrow", "width": 300, "points": []}', (960, 760)),  # nothing to measure: 800 x 600
+    ('{"type": "line", "width": null, "points": [[-10, -20], [90, 780]]}', (260, 960)),  # its box is not read
+    ('{"type": "rectangle", "width": 300, "points": null}', (460, 600)),  # nor are the points of another type
+    ('{"width": 300}, {"x": "a", "isDeleted": 1}, {"x": null, "isDeleted": "no"}', (460, 600)),
+    ('{"width": 300, "isDeleted": null}, {"height": 700, "isDeleted": 0}', (460, 860)),
+])
+def test_missing_fields_and_fields_that_are_not_read_still_give_a_viewport(
+        stage: Stage, tmp_path: Path, elements: str, size: tuple[int, int]) -> None:
+    rx.render(diagram(tmp_path, f'{{"type": "excalidraw", "elements": [{elements}]}}'))
+    assert [c for c in stage.calls if c[0] == "browser.new_page"] == [open_page(*size)[0]]
+
+
+def test_fields_the_script_does_not_read_reach_the_page(stage: Stage, tmp_path: Path) -> None:
+    text = ('{"type": "excalidraw", "version": 2, "elements": [{"id": "a", "boundElements": [{"id": "b"}], "x": 1.5}], '
+            '"appState": {"viewBackgroundColor": null}, "files": {}}')
+    rx.render(diagram(tmp_path, text))
+    assert [c for c in stage.calls if c[0] == "page.evaluate"] == [call("page.evaluate", f"window.renderDiagram({text})")]
+
+
+@pytest.mark.parametrize(("result", "message"), [
+    ("", "renderDiagram returned null"),
+    (0, "renderDiagram returned null"),
+    (False, "renderDiagram returned null"),
+    ([], "renderDiagram returned null"),
+    ({"success": 0, "error": ["bad", 1]}, "['bad', 1]"),
+    ({"success": None, "width": "10"}, "Unknown render error"),
+])
+def test_an_empty_answer_or_an_error_that_is_no_text_is_a_failed_render(
+        stage: Stage, tmp_path: Path, capsys: pytest.CaptureFixture[str], result: object, message: str) -> None:
+    stage.render_result = result
+    assert exit_code(diagram(tmp_path, SMALL)) == 1
+    assert capsys.readouterr().err == f"ERROR: Render failed: {message}\n"
+    assert stage.calls[-3:] == [call("page.evaluate", SMALL_SCRIPT), *EXIT_1]
+
+
+@pytest.mark.parametrize(("result", "kind"), [("drawn", "str"), (5, "int"), (True, "bool"), ([{"success": True}], "list")])
+def test_an_answer_that_is_no_object_is_an_attribute_error(
+        stage: Stage, tmp_path: Path, capsys: pytest.CaptureFixture[str], result: object, kind: str) -> None:
+    stage.render_result = result
+    with pytest.raises(AttributeError) as raised:
+        rx.render(diagram(tmp_path, SMALL))
+    assert str(raised.value) == f"'{kind}' object has no attribute 'get'"
+    assert capsys.readouterr() == ("", "")
+    # the browser is not closed by the script: Playwright's own exit does it
+    assert stage.calls[-2:] == [call("page.evaluate", SMALL_SCRIPT), call("sync_playwright.__exit__", AttributeError)]
+
+
+@pytest.mark.parametrize("success", [1, "yes", [0]])
+def test_any_truthy_success_is_a_drawn_diagram(stage: Stage, tmp_path: Path, success: object) -> None:
+    stage.render_result = {"success": success, "error": "not read"}
+    assert rx.render(diagram(tmp_path, SMALL)) == tmp_path / "d.png"
+    assert call("svg.screenshot", path=str(tmp_path / "d.png")) in stage.calls
+
+
 def test_importing_the_script_needs_no_playwright(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setitem(sys.modules, "playwright", None)
     spec = importlib.util.spec_from_file_location("render_excalidraw_again", SCRIPT)
