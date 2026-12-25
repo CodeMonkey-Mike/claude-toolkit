@@ -163,28 +163,28 @@ def has_name(term: Term, key: str) -> bool:
     return key in {n.casefold() for n in term.names}
 
 
-def matches(onto: Ontology, name: str) -> list[Term]:
+def matches(terms: list[Term], name: str) -> list[Term]:
     """The terms whose id or one of whose names is the name, ignoring letter case and outer spaces."""
     key = name.strip().casefold()
-    return [t for t in onto.terms if key == t.id.casefold() or has_name(t, key)]
+    return [t for t in terms if key == t.id.casefold() or has_name(t, key)]
 
 
-def chosen(onto: Ontology, name: str) -> Term | None:
+def chosen(terms: list[Term], name: str) -> Term | None:
     """The one term ontology_impact answers for, first hit wins: the exact id (outer spaces ignored); an id ignoring
     letter case, if only one fits; a name ignoring letter case, if only one term has it. None when none settles it."""
     asked = name.strip()
     key = asked.casefold()
-    exact = [t for t in onto.terms if t.id == asked]
-    by_id = [t for t in onto.terms if t.id.casefold() == key]
-    by_name = [t for t in onto.terms if has_name(t, key)]
+    exact = [t for t in terms if t.id == asked]
+    by_id = [t for t in terms if t.id.casefold() == key]
+    by_name = [t for t in terms if has_name(t, key)]
     return next((found[0] for found in (exact, by_id, by_name) if len(found) == 1), None)
 
 
-def unknown(onto: Ontology, name: str) -> Reply:
+def unknown(terms: list[Term], name: str) -> Reply:
     """No term has the name: up to three close ids or names (difflib), a name with the ids of its terms."""
-    ids = {t.id.casefold(): t.id for t in onto.terms}
+    ids = {t.id.casefold(): t.id for t in terms}
     names: dict[str, tuple[str, list[str]]] = {}
-    for t in onto.terms:
+    for t in terms:
         for n in t.names:
             owners = names.setdefault(n.casefold(), (n, []))[1]
             if t.id not in owners:
@@ -225,10 +225,10 @@ def described(term: Term) -> list[str]:
             *listed("links", [f"{link.relation} {link.target}" for link in term.links if link.target is not None])]
 
 
-def term_reply(ready: Ready, name: str) -> Reply:
-    found = matches(ready.onto, name)
+def term_reply(onto: Ontology, name: str) -> Reply:
+    found = matches(onto.terms, name)
     if not found:
-        return unknown(ready.onto, name)
+        return unknown(onto.terms, name)
     lines: list[str] = []
     if len(found) > 1:
         lines = [f"'{name.strip()}' names {len(found)} terms: {', '.join(t.id for t in found)}. Each is below.", ""]
@@ -242,9 +242,9 @@ def term_reply(ready: Ready, name: str) -> Reply:
 def not_one(onto: Ontology, name: str) -> Reply:
     """No single term settles the name: close ids and names when none fits, else the ids of every term it fits, each of
     which chosen() takes as an exact id."""
-    found = matches(onto, name)
+    found = matches(onto.terms, name)
     if not found:
-        return unknown(onto, name)
+        return unknown(onto.terms, name)
     ids = [t.id for t in found]
     return Reply([f"'{name.strip()}' names more than one term: {', '.join(ids)}. Ask again with one of these ids."],
                  ids)
@@ -253,7 +253,7 @@ def not_one(onto: Ontology, name: str) -> Reply:
 def impact_reply(ready: Ready, name: str) -> Reply:
     """impact()'s lines for the one term chosen() picks. A name gets a line before them saying whose it is; an id that
     other terms have as a name gets one after them, with their ids."""
-    term = chosen(ready.onto, name)
+    term = chosen(ready.onto.terms, name)
     if term is None:
         return not_one(ready.onto, name)
     try:
@@ -332,7 +332,7 @@ server = MCPServer(name="ontology", instructions=INSTRUCTIONS, log_level="WARNIN
 
 @server.tool(name="ontology_term", description=TERM_ABOUT, annotations=READ_ONLY, structured_output=False)
 def ontology_term(name: str) -> str:
-    return answer(lambda ready: term_reply(ready, name))
+    return answer(lambda ready: term_reply(ready.onto, name))
 
 
 @server.tool(name="ontology_impact", description=IMPACT_ABOUT, annotations=READ_ONLY, structured_output=False)

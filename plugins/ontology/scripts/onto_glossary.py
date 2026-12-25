@@ -66,9 +66,9 @@ def term_line(term: Term) -> str | None:
     return f"{line} Names: {', '.join(one_line(name) for name in term.names)}." if term.names else line
 
 
-def glossary_lines(onto: Ontology) -> list[str]:
+def glossary_lines(terms: list[Term]) -> list[str]:
     """What goes between the markers, one line each."""
-    return [line for term in onto.terms if (line := term_line(term)) is not None] or [NONE_YET]
+    return [line for term in terms if (line := term_line(term)) is not None] or [NONE_YET]
 
 
 def counted(lines: list[str]) -> str:
@@ -175,7 +175,7 @@ def stale_problem(path: Path, rel: str, lines: list[str]) -> str | None:
 
 def glossary_problems(root: Path, onto: Ontology) -> list[str]:
     """For check: one sentence per .md file under the root whose glossary is stale or broken, starting with its path."""
-    lines = glossary_lines(onto)
+    lines = glossary_lines(onto.terms)
     found: list[str] = []
     for path in md_files(root):
         rel = path.relative_to(root).as_posix()

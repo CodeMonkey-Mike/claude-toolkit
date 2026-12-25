@@ -143,7 +143,7 @@ def cmd_impact(args: argparse.Namespace, root: Path) -> int:
 
 
 def cmd_glossary(args: argparse.Namespace, root: Path) -> int:
-    lines = glossary_lines(load(required_file(root), RESERVED))
+    lines = glossary_lines(load(required_file(root), RESERVED).terms)
     if args.write is None:
         for line in lines:
             print(line)
