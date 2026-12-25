@@ -24,7 +24,7 @@ it changes. The fifth, dependency inversion, is left out on purpose. Old code th
 
 ## Run, check, verify
 
-`python scripts/check.py` runs every plugin's tests and the repo's checks, in parallel, in about two minutes. `--list`
+`python scripts/check.py` runs every plugin's tests and the repo's checks, in parallel, in about three minutes. `--list`
 shows what it runs, and `--only <text>` runs a few. First time on a machine:
 `python -m pip install --user -r scripts/requirements-check.txt`.
 

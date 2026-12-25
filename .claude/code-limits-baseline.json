@@ -5,8 +5,7 @@
   "plugins/chatgpt-image/scripts/test_chat_lifecycle.py::main": 141
  },
  "complexity": {
-  "plugins/chatgpt-image/scripts/test_chat_lifecycle.py::main": 44,
-  "scripts/check.py::main": 15
+  "plugins/chatgpt-image/scripts/test_chat_lifecycle.py::main": 44
  },
  "nesting": {}
 }
