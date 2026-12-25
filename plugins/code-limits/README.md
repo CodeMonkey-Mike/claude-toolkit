@@ -60,9 +60,10 @@ It works on the git repo of the current folder, or `--root <dir>`. Exit 0 within
 
 ## Tests
 
-From the toolkit root: `python -m pytest -p no:cacheprovider plugins/code-limits/tests` (20). Each measure is seen to
-fail once in a stand-in repo, and the baseline is seen to let today's code pass, to stop a recorded item growing, to
-refuse a second `--record`, and to shrink without adding.
+From the toolkit root: `python -m pytest -p no:cacheprovider plugins/code-limits/tests`. Each measure is seen to fail
+once in a stand-in repo, and the baseline is seen to let today's code pass, to stop a recorded item growing, to refuse
+a second `--record`, and to shrink without adding. For a rules file or a baseline that can't be read, or that has the
+wrong shape, the exit code and the message are checked.
 
 Measured on 2026-12-12 with the limits above (over a limit, before any baseline):
 
