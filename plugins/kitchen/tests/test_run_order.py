@@ -152,12 +152,14 @@ def says(text: object, **fields: object) -> dict[str, object]:
     ({"type": "rate_limit_event", "rate_limit_info": ""}, False),
     ({"type": "rate_limit_event", "rate_limit_info": []}, False),
     ({"type": "rate_limit_event", "rate_limit_info": {}}, False),
+    ({"type": "rate_limit_event", "rate_limit_info": {"rateLimitType": "seven_day"}}, False),
     ({"type": "rate_limit_event", "rate_limit_info": {"status": ["rejected"]}}, False),
     ({**FABLE_OUT, "parent_tool_use_id": "tu_1"}, True),  # looked at before a cook's or a taster's events are left out
     ({"type": "assistant"}, False),
     ({"type": "assistant", "error": True}, False),
     ({"type": "assistant", "error": True, "message": None}, False),
     ({"type": "assistant", "error": True, "message": {}}, False),
+    ({"type": "assistant", "error": True, "message": {"role": "assistant"}}, False),
     ({"type": "assistant", "error": True, "message": {"content": None}}, False),
     ({"type": "assistant", "error": True, "message": {"content": {"text": "usage limit"}}}, False),
     ({"type": "assistant", "error": True, "message": {"content": 5}}, False),
@@ -199,6 +201,7 @@ def test_an_event_that_nests_something_else_than_an_object_stops_the_script(even
 @pytest.mark.parametrize(("stream", "session_id", "limit_stop", "last_result"), [
     ("", "", False, ""),
     ("\n\nnot json\n[1]\nnull\n5\n\"text\"\n{}\n{\"type\": \"sys", "", False, ""),
+    ('[1]\n{"type": "system", "subtype": "init", "session_id": "s"}\n', "s", False, ""),
     ('{"type": "system", "subtype": "init"}\n{"type": "system", "subtype": "init", "session_id": 7}\n'
      '{"type": "system", "subtype": "init", "session_id": "late"}\n', "7", False, ""),
     ('{"type": "system", "subtype": "other", "session_id": "no"}\n{"type": "user", "session_id": "no"}\n', "", False, ""),
@@ -238,6 +241,7 @@ def leaves(text: str | None, launches: list[str]) -> Callable[[list[str], str, P
     ('{"order": "c3.md", "started": "2026-12-12 10:00:00Z"}', 1),
     ('{"order": "c3.md", "started": "2026-12-12 10:00:00Z", "finished": null}', 1),
     ('{"order": "c3.md", "finished": "2026-12-12 11:00:00Z"}', 0),
+    ('{"order": "c3.md", "finished": "2026-12-12 11:00:00Z", "waiting": "“go”"}', 0),
     ('{"order": "c3.md", "started": 5, "finished": true}', 0),
 ])
 def test_which_ledger_counts_as_this_order_finished(repo: Path, text: str | None, code: int) -> None:

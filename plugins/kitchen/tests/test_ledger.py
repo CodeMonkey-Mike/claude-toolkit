@@ -372,7 +372,9 @@ def test_init_over_a_broken_ledger_stops_and_moves_nothing(
     assert (d / "ledger.json").read_text(encoding="utf-8") == text and not list(d.glob("ledger-*"))
 
 
-@pytest.mark.parametrize("text", ["{}", '{"order": null, "finished": null}', '{"order": 5, "tickets": "text"}'])
+@pytest.mark.parametrize("text", [
+    "{}", '{"order": null, "finished": null}', '{"order": 5, "tickets": "text"}', '{"title": "“S1”"}',
+])
 def test_init_over_a_ledger_without_order_or_start_moves_it_aside_as_old(
     d: Path, text: str, capsys: pytest.CaptureFixture[str],
 ) -> None:
