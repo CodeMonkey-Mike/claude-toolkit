@@ -1,11 +1,7 @@
 {
  "_about": "Written by claude-toolkit's code-limits plugin, never by hand: what was over a limit when the check started, at that size. It may only shrink.",
  "file_lines": {},
- "function_lines": {
-  "plugins/chatgpt-image/scripts/test_chat_lifecycle.py::main": 141
- },
- "complexity": {
-  "plugins/chatgpt-image/scripts/test_chat_lifecycle.py::main": 44
- },
+ "function_lines": {},
+ "complexity": {},
  "nesting": {}
 }
