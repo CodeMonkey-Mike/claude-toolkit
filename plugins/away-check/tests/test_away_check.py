@@ -387,7 +387,7 @@ def test_phrases_of_the_wrong_type(tmp_path: Path, phrases: object, prompt: str,
     assert stdout in done.stdout and bool(stdout) is bool(done.stdout)
 
 
-BAD_FIELDS: list[tuple[dict[str, Any], str]] = [  # a check, and its line in the report
+BAD_FIELDS: list[tuple[dict[str, object], str]] = [  # a check, and its line in the report
     ({}, "FAIL  unnamed: the check has neither `run` nor `cookie`"),
     ({"name": 5, "fix": ["a"]}, "FAIL  5: the check has neither `run` nor `cookie` | fix: ['a']"),
     ({"name": "run number", "run": 5}, f"FAIL  run number: {WRONG}(TypeError: 'int' object is not iterable)"),
