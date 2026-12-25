@@ -156,6 +156,17 @@ def test_pushes_to_kitchen_branches_from_two_repos_pass(tmp_path: Path, outer: s
     assert answer(command, root, DEFAULT, OUTSIDE) == ("", "")
 
 
+def test_a_branch_with_a_letter_beyond_ascii_is_read(tmp_path: Path) -> None:
+    root = stand_in_repo(tmp_path / "a", "session/caf\u00e9")
+    assert answer("git push", root, OUTSIDE)[0] == "deny"
+    assert answer("git push", root, OUTSIDE, allow=["session/caf\u00e9"]) == ("", "")  # by its exact name
+
+
+def test_with_no_git_on_the_path_the_other_rules_still_answer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PATH", str(tmp_path))
+    assert answer("git push; git push -f", tmp_path, DEFAULT, "force-push")[0] == "deny"
+
+
 # ---------------------------------------------------------------- what it costs
 
 
@@ -275,6 +286,12 @@ def test_a_git_whose_child_keeps_the_pipe_open_is_not_waited_for(tmp_path: Path,
     monkeypatch.setattr(br, "GitContext", functools.partial(gc.GitContext, seconds_left=1.0))
     assert answer(command, tmp_path, "force-push", DEFAULT)[0] == decision
     assert not git_child_ended.exists()  # the hook answered first
+
+
+def test_gits_own_words_stay_off_the_hooks_stderr(tmp_path: Path, capfd: pytest.CaptureFixture[str]) -> None:
+    """A git left behind holds what it was given: with the hook's stderr, the hook's output would stay open."""
+    assert answer("git -C gone push", tmp_path, DEFAULT) == ("", "")
+    assert capfd.readouterr().err == ""
 
 
 def test_the_git_calls_leave_half_of_the_hooks_time_for_the_rest() -> None:
