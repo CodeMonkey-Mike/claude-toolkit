@@ -171,7 +171,8 @@ class Account:
 
 class Handle:
     """The browser, a page, or a part of a page: each method logs its call and does what `does` has for it (given the
-    call's arguments), or gives "", the text of an empty composer."""
+    call's arguments), or gives "", the text of an empty composer. `first`, as a locator has, is a Handle too."""
+    first = property(lambda self: Handle(self.account, f"{self.name}.first"))
 
     def __init__(self, account: Account, name: str, **does: Callable[[tuple[Any, ...]], Any]) -> None:
         self.account, self.name, self.does = account, name, does
