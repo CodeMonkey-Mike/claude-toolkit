@@ -3,7 +3,7 @@
     norm(word, cwd)          -> the path absolute, with `/`, in lower case; `d:\\x`, `D:/x` and Git Bash's `/d/x`
                                 all become `d:/x`. A relative path is from `cwd`
     Place.of(roots, cwd)     -> every checkout of the repo (the call's own root, its main checkout and each worktree)
-                                and the call's folder, normalized
+                                and the call's folder, normalized; and the time this hook run has to look on disk
     matches(word, globs, excepts, place, folders, literal)
                              -> True when the path is one the globs name and no `except` glob names. A relative glob
                                 is from the root of the checkout that holds the path, the nearest one (the longest
@@ -11,9 +11,12 @@
                                 matches one. An absolute glob (`D:/**`) matches absolute paths. A shell pattern
                                 (`.env*`) counts when it matches a path the glob names. With `folders`, a folder that
                                 holds such a path counts too, in any checkout, and a pattern that matches that folder:
-                                deleting `src` deletes `src/lib/auth.ts`. A shell word with `$` or a backtick in it
-                                is skipped (a variable); with `literal` (a file tool's path, such as a route file
-                                `$id.tsx`) it is not
+                                deleting `src` deletes `src/lib/auth.ts`, and `/` or `/*` everything. The names tell
+                                that first, every `{a,b}` alternative of the glob (the first 256). When they don't, a
+                                folder on disk is looked through for what a `**/` glob names, 0.2 s at most for all
+                                the rules and paths of one hook run; what isn't found by then isn't seen. A shell
+                                word with `$` or a backtick in it is skipped (a variable); with `literal` (a file
+                                tool's path, such as a route file `$id.tsx`) it is not
     written_by(argv, ps)     -> (the paths a command writes, the paths it deletes or moves away): rm, mv, cp, sed -i,
                                 tee, truncate, touch, mkdir and PowerShell's Set-Content, Add-Content, Out-File,
                                 Remove-Item, Move-Item, Copy-Item, New-Item (and their aliases). With `ps` (the command
@@ -28,10 +31,13 @@ and `?` don't match a name that starts with `.`, so `ls *` doesn't reach `.env`.
 from __future__ import annotations
 
 import functools
+import itertools
 import os
 import re
-from collections.abc import Sequence
+from collections import deque
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
+from time import perf_counter
 
 from ps_binding import bind
 from shell_calls import program
@@ -39,6 +45,9 @@ from shell_calls import program
 GIT_BASH_DRIVE = re.compile(r"^/(?:cygdrive/|mnt/)?([a-zA-Z])(?=/|$)")
 DRIVE = re.compile(r"^[a-zA-Z]:")
 WILDCARD = re.compile(r"[*?]")
+BRACES = re.compile(r"\{([^}]*)\}")
+SPELLINGS = 256  # a glob's `{a,b}` groups multiply: how many of the paths they make are compared with a delete
+LOOK_SECONDS = 0.2  # what one hook run may spend looking through the folders it deletes
 # program: what it does to its operands. "remove": deletes them all; "move": moves all but the destination away;
 # "all": writes them all; "last": writes the destination; "first": writes the first (the file it writes to)
 WRITERS: dict[str, str] = {
@@ -65,10 +74,47 @@ SED_LONG = ("--expression", "--file", "--line-length", "--in-place", "--quiet", 
 SED_LONG_VALUES = frozenset({"--expression", "--file", "--line-length"})  # their value may be the next word
 
 
+@dataclass
+class Look:
+    """Looks through folders on disk for one hook run: all its rules and paths share the time."""
+    left: float = LOOK_SECONDS
+
+    def below(self, folder: str) -> Iterator[str]:
+        """Every path under `folder` as a key, the nearest first, until the time is up. A link isn't followed."""
+        end = perf_counter() + self.left
+        folders = deque([folder] if self.left > 0 and not is_link(folder) else [])
+        while self.goes_on(end) and folders:
+            for path, opens in entries(folders.popleft()):
+                if opens:
+                    folders.append(path)
+                yield path
+                if not self.goes_on(end):
+                    return
+
+    def goes_on(self, end: float) -> bool:
+        self.left = end - perf_counter()
+        return self.left > 0
+
+
+def is_link(path: str) -> bool:
+    return os.path.islink(path) or os.path.isjunction(path)
+
+
+def entries(folder: str) -> Iterator[tuple[str, bool]]:
+    """(its key, is it a folder and no link) for each entry; nothing for a file or a folder that can't be read."""
+    try:
+        with os.scandir(folder) as found:
+            for e in found:
+                yield f"{folder}/{e.name.lower()}", e.is_dir(follow_symlinks=False) and not e.is_junction()
+    except OSError:
+        return
+
+
 @dataclass(frozen=True)
 class Place:
     roots: tuple[str, ...]  # every checkout's root, normalized, the longest first
     cwd: str
+    look: Look = field(default_factory=Look)  # a Place is made for each hook run, and so is its time to look
 
     @staticmethod
     def of(roots: Sequence[str], cwd: str) -> Place:
@@ -136,23 +182,29 @@ def inside(key: str, roots: tuple[str, ...]) -> str | None:
     return None
 
 
-def names(key: str, glob: str, place: Place) -> bool:
+def names(key: str, glob: str, roots: tuple[str, ...]) -> bool:
     if is_absolute_glob(glob):
         return bool(glob_regex(slashes(glob)).match(key))
-    rel = inside(key, place.roots)
+    rel = inside(key, roots)
     return rel is not None and bool(glob_regex(glob).match(rel))
 
 
-def samples(glob: str, roots: tuple[str, ...]) -> list[str]:
-    """One path the glob names in each checkout (an absolute glob: one path), as keys: each wildcard stands for a
-    plain name."""
+def spelled_out(glob: str) -> Iterator[str]:
+    """The glob once for each way to pick one alternative from every `{a,b}`, the first alternatives first."""
+    parts = BRACES.split(glob)  # by turns plain text and what stands between two braces
+    return map("".join, itertools.product(*(p.split(",") if i % 2 else [p] for i, p in enumerate(parts))))
+
+
+@functools.cache
+def samples(glob: str, roots: tuple[str, ...], spellings: int) -> tuple[str, ...]:
+    """Paths the glob names in each checkout (an absolute glob: anywhere), as keys: one for each way to pick from its
+    `{a,b}` groups, at most `spellings` of them. Each wildcard stands for a plain name, and `**/` for no folder."""
     tops = [""] if is_absolute_glob(glob) else [root.rstrip("/") + "/" for root in roots]
     out: list[str] = []
     for top in tops:
-        g = top + (slashes(glob) if not top else glob)
-        g = re.sub(r"\{([^,}]*)[^}]*\}", r"\1", g.replace("**/", "").replace("**", "x"))
-        out.append(norm(WILDCARD.sub("x", g), "/"))
-    return out
+        g = (top + (slashes(glob) if not top else glob)).replace("**/", "").replace("**", "x")
+        out += [norm(WILDCARD.sub("x", one), "/") for one in itertools.islice(spelled_out(g), spellings)]
+    return tuple(out)
 
 
 @functools.cache
@@ -161,21 +213,41 @@ def shell_pattern(key: str) -> re.Pattern[str]:
     return re.compile(glob_regex(key).pattern.replace("/[^/]", "/(?!\\.)[^/]"), re.IGNORECASE)
 
 
-def reaches(key: str, glob: str, place: Place, folders: bool) -> bool:
+def with_folders_above(path: str) -> list[str]:
+    out = [path]
+    while "/" in out[-1].rstrip("/"):
+        out.append(out[-1].rsplit("/", 1)[0])
+    return out
+
+
+def reaches(key: str, glob: str, roots: tuple[str, ...], folders: bool) -> bool:
     """A shell pattern that matches a path the glob names, in any checkout; with `folders`, a folder above one, or a
-    pattern that matches such a folder."""
-    pattern = WILDCARD.search(key)
-    if not pattern and not folders:
-        return False
-    for one in samples(glob, place.roots):
-        candidates = [one]
-        while folders and "/" in candidates[-1].rstrip("/"):
-            candidates.append(candidates[-1].rsplit("/", 1)[0])
-        if pattern and any(shell_pattern(key).match(c) for c in candidates):
-            return True
-        if not pattern and one.startswith(key.rstrip("/") + "/"):
-            return True
-    return False
+    pattern that matches such a folder. Told from the names alone. Only `folders` reads every `{a,b}` alternative."""
+    if folders and key.rstrip("*") == "/":
+        return True  # `/`, or `/*`: all of it. Git Bash's root is above every drive
+    if not WILDCARD.search(key):
+        return folders and any(one.startswith(key.rstrip("/") + "/") for one in samples(glob, roots, SPELLINGS))
+    pattern = shell_pattern(key)
+    if not folders:
+        return any(pattern.match(one) for one in samples(glob, roots, 1))
+    return any(pattern.match(p) for one in samples(glob, roots, SPELLINGS) for p in with_folders_above(one))
+
+
+def may_hold(key: str, glob: str, roots: tuple[str, ...]) -> bool:
+    """Can a path under the folder be one the glob names? Not when it is outside the folders the glob starts with, up
+    to its first wildcard, or outside every checkout."""
+    absolute = is_absolute_glob(glob)
+    path = key if absolute else inside(key, roots)
+    start = re.split(r"[*?{]", slashes(glob) if absolute else glob, maxsplit=1)[0]
+    return path is not None and path.startswith(start[:start.rfind("/") + 1].lower())
+
+
+def holds(key: str, globs: list[str], excepts: list[str], roots: tuple[str, ...], look: Look) -> bool:
+    """Is it a folder on disk with a path in it that a `**/` glob names and no `except` glob does? Such a glob can't
+    list the folders it reaches, so the folder is looked through, for as long as the hook run has time."""
+    wide = [g for g in globs if "**/" in slashes(g) and may_hold(key, g, roots)]
+    return bool(wide) and any(any(names(path, g, roots) for g in wide) and
+                              not any(names(path, g, roots) for g in excepts) for path in look.below(key))
 
 
 def matches(word: str, globs: list[str], excepts: list[str], place: Place, folders: bool,
@@ -183,9 +255,11 @@ def matches(word: str, globs: list[str], excepts: list[str], place: Place, folde
     if not word or (not literal and ("$" in word or "`" in word)):
         return False  # in a shell word, a variable or a substitution: the hook can't know the path
     key = norm(word, place.cwd)
-    if any(names(key, g, place) for g in excepts):
+    if any(names(key, g, place.roots) for g in excepts):
         return False
-    return any(names(key, g, place) or reaches(key, g, place, folders) for g in globs)
+    if any(names(key, g, place.roots) or reaches(key, g, place.roots, folders) for g in globs):
+        return True
+    return folders and holds(key, globs, excepts, place.roots, place.look)
 
 
 # ---------------------------------------------------------------- what a command writes
