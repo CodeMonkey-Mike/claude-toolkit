@@ -181,10 +181,12 @@ def chosen(terms: list[Term], name: str) -> Term | None:
 
 
 def unknown(terms: list[Term], name: str) -> Reply:
-    """No term has the name: up to three close ids or names (difflib), a name with the ids of its terms."""
-    ids = {t.id.casefold(): t.id for t in terms}
+    """No term has the name: up to three close ids or names (difflib), a name with the ids of its terms. Ids that
+    differ only in letter case count as one, and each gets its line."""
+    ids: dict[str, list[str]] = {}
     names: dict[str, tuple[str, list[str]]] = {}
     for t in terms:
+        ids.setdefault(t.id.casefold(), []).append(t.id)
         for n in t.names:
             owners = names.setdefault(n.casefold(), (n, []))[1]
             if t.id not in owners:
@@ -197,8 +199,8 @@ def unknown(terms: list[Term], name: str) -> Reply:
     lines, named = [f"{head}. The closest:"], list[str]()
     for key in close:
         if key in ids:
-            lines.append(f"- {ids[key]}")
-            named.append(ids[key])
+            lines += [f"- {term_id}" for term_id in ids[key]]
+            named += ids[key]
         else:
             shown, owners = names[key]
             lines.append(f"- {shown} (a name of {', '.join(owners)})")
@@ -225,10 +227,10 @@ def described(term: Term) -> list[str]:
             *listed("links", [f"{link.relation} {link.target}" for link in term.links if link.target is not None])]
 
 
-def term_reply(onto: Ontology, name: str) -> Reply:
-    found = matches(onto.terms, name)
+def term_reply(terms: list[Term], name: str) -> Reply:
+    found = matches(terms, name)
     if not found:
-        return unknown(onto.terms, name)
+        return unknown(terms, name)
     lines: list[str] = []
     if len(found) > 1:
         lines = [f"'{name.strip()}' names {len(found)} terms: {', '.join(t.id for t in found)}. Each is below.", ""]
@@ -239,12 +241,12 @@ def term_reply(onto: Ontology, name: str) -> Reply:
     return Reply(lines, named)
 
 
-def not_one(onto: Ontology, name: str) -> Reply:
+def not_one(terms: list[Term], name: str) -> Reply:
     """No single term settles the name: close ids and names when none fits, else the ids of every term it fits, each of
     which chosen() takes as an exact id."""
-    found = matches(onto.terms, name)
+    found = matches(terms, name)
     if not found:
-        return unknown(onto.terms, name)
+        return unknown(terms, name)
     ids = [t.id for t in found]
     return Reply([f"'{name.strip()}' names more than one term: {', '.join(ids)}. Ask again with one of these ids."],
                  ids)
@@ -255,7 +257,7 @@ def impact_reply(ready: Ready, name: str) -> Reply:
     other terms have as a name gets one after them, with their ids."""
     term = chosen(ready.onto.terms, name)
     if term is None:
-        return not_one(ready.onto, name)
+        return not_one(ready.onto.terms, name)
     try:
         lines = impact(ready.reasoned, ready.onto.base, term.id)
     except OntologyError as e:   # a missing depends-on or uses relation
@@ -332,7 +334,7 @@ server = MCPServer(name="ontology", instructions=INSTRUCTIONS, log_level="WARNIN
 
 @server.tool(name="ontology_term", description=TERM_ABOUT, annotations=READ_ONLY, structured_output=False)
 def ontology_term(name: str) -> str:
-    return answer(lambda ready: term_reply(ready.onto, name))
+    return answer(lambda ready: term_reply(ready.onto.terms, name))
 
 
 @server.tool(name="ontology_impact", description=IMPACT_ABOUT, annotations=READ_ONLY, structured_output=False)

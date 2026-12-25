@@ -31,7 +31,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from onto_load import Ontology, Term
+from onto_load import Term
 from onto_yaml import OntologyError
 
 START = "<!-- ontology:glossary:start -->"
@@ -173,9 +173,9 @@ def stale_problem(path: Path, rel: str, lines: list[str]) -> str | None:
     return None
 
 
-def glossary_problems(root: Path, onto: Ontology) -> list[str]:
+def glossary_problems(root: Path, terms: list[Term]) -> list[str]:
     """For check: one sentence per .md file under the root whose glossary is stale or broken, starting with its path."""
-    lines = glossary_lines(onto.terms)
+    lines = glossary_lines(terms)
     found: list[str] = []
     for path in md_files(root):
         rel = path.relative_to(root).as_posix()
