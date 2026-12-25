@@ -1,6 +1,6 @@
 {
   "name": "blast-radius",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "A PreToolUse hook that checks each Bash, PowerShell, Read and edit call against the repo's .claude/blast-radius.json before it runs, and refuses or asks first for the risky ones: force pushes, pushes to the default branch, protected paths, scripts that spend or post. No skill, so it adds nothing to the context.",
   "author": {
     "name": "CodeMonkey Mike"
