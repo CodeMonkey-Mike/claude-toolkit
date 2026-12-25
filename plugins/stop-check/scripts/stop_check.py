@@ -50,9 +50,10 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Required, TypedDict, TypeGuard
 
 CONFIG = ".claude/stop-check.json"
 DEFAULT_TIMEOUT_S = 180
@@ -60,6 +61,66 @@ DEFAULT_MAX_BLOCKS = 3
 OUTPUT_TAIL = 3000  # characters of each failed check's output that go back to the agent
 CHUNK = 100  # files per command line: Windows caps a command line at 32,767 characters
 STALE_S = 7 * 24 * 3600  # state files older than this are deleted
+
+
+class HookInput(TypedDict, total=False):
+    """What Claude Code sends, by the fields read here. A value can be anything until the line that uses it looks."""
+    session_id: object
+    agent_id: object
+    tool_input: object
+    stop_hook_active: object
+
+
+class Check(TypedDict, total=False):
+    """An entry of `checks`, by the keys it may have."""
+    name: object
+    files: object
+    exclude: object
+    run: object
+    timeout: object
+
+
+class Config(TypedDict, total=False):
+    """The rules file as load_config returns it: `checks` is there and is a list; nothing else has been looked at."""
+    checks: Required[list[object]]  # as written: check_repo skips an entry that isn't an object
+    timeout: object
+    max_blocks: object
+
+
+def is_hook_input(data: object) -> TypeGuard[HookInput]:
+    return isinstance(data, dict)
+
+
+def is_config(cfg: object) -> TypeGuard[Config]:
+    return isinstance(cfg, dict) and isinstance(cfg.get("checks"), list)
+
+
+def is_check(entry: object) -> TypeGuard[Check]:
+    return isinstance(entry, dict)
+
+
+# A value of the rules file as the type its use needs. One of another type raises the TypeError that Python itself
+# raises for that use, and main shows its words.
+
+
+def as_int(value: object) -> int:
+    if isinstance(value, (str, int, float)):
+        return int(value)  # a number written as text counts
+    raise TypeError("int() argument must be a string, a bytes-like object or a real number, "
+                    f"not '{type(value).__name__}'")
+
+
+def as_texts(value: object) -> list[str]:
+    if isinstance(value, Iterable):
+        return [str(item) for item in value]
+    raise TypeError(f"'{type(value).__name__}' object is not iterable")
+
+
+def joined(value: object) -> str:
+    """The items as written, with spaces between: one that isn't text raises too."""
+    if isinstance(value, Iterable):
+        return " ".join(value)
+    raise TypeError("can only join an iterable")
 
 
 def state_dir() -> Path:
@@ -70,7 +131,7 @@ def safe(name: str) -> str:
     return re.sub(r"[^A-Za-z0-9_.-]", "_", name) or "_"
 
 
-def state_files(data: dict[str, Any]) -> tuple[Path, Path]:
+def state_files(data: HookInput) -> tuple[Path, Path]:
     stem = f"{safe(str(data.get('session_id') or 'nosession'))}__{safe(str(data.get('agent_id') or 'main'))}"
     d = state_dir()
     return d / f"{stem}.txt", d / f"{stem}.blocks"
@@ -109,11 +170,11 @@ def matches(rel: str, globs: list[str]) -> bool:
 # ---------------------------------------------------------------- record
 
 
-def record(data: dict[str, Any]) -> int:
+def record(data: HookInput) -> int:
     tool_input = data.get("tool_input")
     if not isinstance(tool_input, dict):
         return 0
-    path = tool_input.get("file_path") or tool_input.get("notebook_path")
+    path: object = tool_input.get("file_path") or tool_input.get("notebook_path")
     if not path:
         return 0
     edits, _ = state_files(data)
@@ -164,12 +225,12 @@ def group_by_repo(paths: list[str]) -> dict[Path, list[str]]:
     return groups
 
 
-def load_config(root: Path) -> dict[str, Any] | None:
+def load_config(root: Path) -> Config | None:
     f = root / CONFIG
     if not f.is_file():
         return None
-    cfg = json.loads(f.read_text(encoding="utf-8"))
-    if not isinstance(cfg, dict) or not isinstance(cfg.get("checks"), list):
+    cfg: object = json.loads(f.read_text(encoding="utf-8"))
+    if not is_config(cfg):
         raise ValueError('it needs a "checks" list')
     return cfg
 
@@ -205,9 +266,9 @@ def run_batches(name: str, root: Path, run: list[str], argvs: list[list[str]], t
     return Failure(name, root, shown, tail("\n".join(outputs)) or "(no output)") if failed else None
 
 
-def run_check(root: Path, check: dict[str, Any], files: list[str], timeout_s: int) -> Failure | None:
-    name = str(check.get("name") or " ".join(check.get("run") or []))
-    run = [str(a) for a in check.get("run") or []]
+def run_check(root: Path, check: Mapping[str, object], files: list[str], timeout_s: int) -> Failure | None:
+    name = str(check.get("name") or joined(check.get("run") or []))
+    run = as_texts(check.get("run") or [])
     if not run:
         return Failure(name, root, "", f'the check has no "run" command in {CONFIG}.')
     exe = shutil.which(run[0])
@@ -217,10 +278,10 @@ def run_check(root: Path, check: dict[str, Any], files: list[str], timeout_s: in
     return run_batches(name, root, run, commands(exe, run, files), timeout_s)
 
 
-def picked_files(check: dict[str, Any], rels: list[str]) -> list[str]:
+def picked_files(check: Check, rels: list[str]) -> list[str]:
     """The files the check's `files` globs match and its `exclude` globs don't."""
-    globs = [str(g) for g in check.get("files") or []]
-    excludes = [str(g) for g in check.get("exclude") or []]
+    globs = as_texts(check.get("files") or [])
+    excludes = as_texts(check.get("exclude") or [])
     return [r for r in rels if matches(r, globs) and not matches(r, excludes)]
 
 
@@ -232,14 +293,14 @@ def check_repo(root: Path, rels: list[str]) -> list[Failure]:
     if cfg is None:
         return []
     failures: list[Failure] = []
-    timeout_s = int(cfg.get("timeout") or DEFAULT_TIMEOUT_S)
+    timeout_s = as_int(cfg.get("timeout") or DEFAULT_TIMEOUT_S)
     for check in cfg["checks"]:
-        if not isinstance(check, dict):
+        if not is_check(check):
             continue
         picked = picked_files(check, rels)
         if not picked:
             continue
-        f = run_check(root, check, picked, int(check.get("timeout") or timeout_s))
+        f = run_check(root, check, picked, as_int(check.get("timeout") or timeout_s))
         if f is not None:
             failures.append(f)
     return failures
@@ -252,7 +313,7 @@ def max_blocks(groups: dict[Path, list[str]]) -> int:
         except (ValueError, OSError):
             continue
         if cfg and cfg.get("max_blocks"):
-            return int(cfg["max_blocks"])
+            return as_int(cfg.get("max_blocks"))
     return DEFAULT_MAX_BLOCKS
 
 
@@ -276,7 +337,7 @@ def clean_stale() -> None:
         pass
 
 
-def stop(data: dict[str, Any]) -> int:
+def stop(data: HookInput) -> int:
     edits, blocks = state_files(data)
     if not data.get("stop_hook_active"):
         blocks.unlink(missing_ok=True)  # a fresh stop: the count of blocks in a row starts again
@@ -303,6 +364,14 @@ def stop(data: dict[str, Any]) -> int:
     return 2
 
 
+def read_input(raw: str) -> HookInput:
+    """The hook's input; none at all is an empty one. Anything but an object raises what reading a field of it does."""
+    data: object = json.loads(raw) if raw.strip() else {}
+    if not is_hook_input(data):
+        raise AttributeError(f"'{type(data).__name__}' object has no attribute 'get'")
+    return data
+
+
 def main(argv: list[str]) -> int:
     for stream in (sys.stdout, sys.stderr):  # a file name the console can't encode must not crash the hook
         reconfigure = getattr(stream, "reconfigure", None)
@@ -313,8 +382,7 @@ def main(argv: list[str]) -> int:
         print(__doc__, file=sys.stderr)
         return 0
     try:
-        raw = sys.stdin.read()
-        data: dict[str, Any] = json.loads(raw) if raw.strip() else {}
+        data = read_input(sys.stdin.read())
         return record(data) if mode == "record" else stop(data)
     except Exception as e:  # a broken hook must never break a session
         print(f"stop-check: the hook itself failed ({type(e).__name__}: {e}); nothing was checked.", file=sys.stderr)
