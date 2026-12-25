@@ -273,6 +273,23 @@ def test_a_chat_goes_on_review_by_a_run_window_or_since(page: Any, reg: Path, ru
                                      if why else [])
 
 
+@pytest.mark.parametrize("dated", [{}, {"created": None}, {"created": "soon"}])
+def test_a_chat_whose_date_is_missing_or_unreadable_is_not_on_review(page: Any, reg: Path,
+                                                                     dated: dict[str, object]) -> None:
+    """Neither a run window nor --since puts it there."""
+    registry(reg, runs=[RUN])
+    listing(page, {"id": "id-1", "title": "Notes", **dated})
+    result = reconcile_chats.run_reconcile(page, reg, since=datetime(2026, 1, 1, tzinfo=timezone.utc))
+    assert page.events == [*opened(reg, runs=1), listed(1), *found(reg, RECONCILED), machine(1), recorded(result, reg)]
+
+
+def test_the_first_window_that_fits_names_the_run_past_one_with_no_readable_start(page: Any, reg: Path) -> None:
+    registry(reg, runs=[{"started": "soon"}, RUN, {**RUN, "purpose": "sky"}])
+    listing(page, live(1, "Notes", IN_RUN))
+    result: Any = reconcile_chats.run_reconcile(page, reg)
+    assert [c["why"] for c in result["review_list"]] == [WHY]
+
+
 def test_review_is_newest_first_and_keeps_the_listing_order_of_a_tie(page: Any, reg: Path) -> None:
     registry(reg, runs=[RUN])
     listing(page, *[live(n, "Notes", f"2026-12-20T10:{minute}:00Z") for n, minute in [(1, 10), (2, 20), (3, 10)]],

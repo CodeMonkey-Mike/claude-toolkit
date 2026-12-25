@@ -157,6 +157,23 @@ def test_project_limits_override_the_defaults(project: Path):
     assert r.returncode == 1 and "the limit is 20" in r.stdout and "lines" not in r.stdout
 
 
+@pytest.mark.parametrize("limit, block, line", [
+    (20, "", "no `description:` in the frontmatter. Add one, at most 20 characters."),
+    (20, "description: " + "x" * 21 + "\n", "description is 21 characters, the limit is 20. Keep what the agent "
+     "produces and when to use it; move the rest into the agent's body (below the frontmatter)."),
+    (None, "", None), (None, "description: " + "x" * 201 + "\n", None),         # null: the limit is off
+], ids=["none", "too long", "off: none", "off: too long"])
+def test_an_agents_whole_line_and_none_when_its_limit_is_off(project: Path, capsys: pytest.CaptureFixture[str],
+                                                             limit: int | None, block: str, line: str | None):
+    (project / ".claude" / "harness-check.json").write_text(json.dumps({"agent_description_max_chars": limit}),
+                                                            encoding="utf-8")
+    (project / ".claude" / "agents" / "good.md").write_text(agent(block), encoding="utf-8")
+    code = hc.main(["--root", str(project)])
+    last = f"{'FAIL 1 problem(s) in' if line else 'PASS'} 2 file(s) checked ({project.resolve()})"
+    out = ([f".claude/agents/good.md: {line}"] if line else []) + [f"HARNESS-CHECK {last}"]
+    assert (code, capsys.readouterr().out.splitlines()) == (1 if line else 0, out)
+
+
 @pytest.mark.parametrize("content, needle", [
     ('{"agent_description_max": 200}', 'unknown key "agent_description_max"'),
     ('{"claude_md_max_chars": "big"}', "must be a whole number"),
