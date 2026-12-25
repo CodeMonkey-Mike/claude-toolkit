@@ -24,7 +24,7 @@ my ($l1, $l2) = (substr($T, 0, 79), "  " . substr($T, 79));   # wrapped at 80 co
 # 2 the fake gh's first call (the script is running and has hidden input, but hasn't asked for the token yet),
 # 3 the script's end (a fixed wait was too short on a busy PC, 2026-12-24: the script's own clean-up took the Enter)
 my %steps = (
-  normal        => ["me/one", [[1, 0.3, "$l1\r$l2"], [0, 0.8, "\r"], [0, 2.5, "\r"]]],
+  normal        => ["me/one", [[1, 0.3, "$l1\r$l2"], [0, 0.8, "\r"], [3, 0.5, "\r"]]],
   label_first   => ["me/one", [[1, 0.3, "Your OAuth token (valid for 1 year):\r$l1\r$l2"], [0, 1.5, "\r"]]],
   label_noenter => ["me/one", [[1, 0.3, "Your OAuth token (valid for 1 year):\r$l1\r$l2"], [0, 3.0, ""]]],
   repaste       => ["me/one", [[1, 0.3, "$l1\r$l2"], [0, 1.0, "$l1\r$l2"], [0, 1.5, "\r"]]],
