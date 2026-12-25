@@ -197,7 +197,7 @@ def three(fakes: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
           capsys: pytest.CaptureFixture[str]) -> SimpleNamespace:
     """The run, with `snapshots`: the manifest file's text at each GENERATE click and each download (None before it
     exists). The CLI's answers, in order: before chunk 1; three polls (a failed call, nothing new and done, the take);
-    before chunk 2 (a failed call); before chunk 3, and every poll after it (nothing new)."""
+    before chunk 2 (a failed call, tried once more); before chunk 3, and every poll after it (nothing new)."""
     out = start(monkeypatch, tmp_path, CHUNKS)
     manifest = out / "_manifest.json"
     snapshots: list[str | None] = []
@@ -224,7 +224,7 @@ def test_three_chunks_make_these_page_calls(fakes: Any, three: Any) -> None:
     assert fakes.page.calls == [
         SHOWN,
         *script_typed("one"), TYPED, *[("wait", 2000)] * 3, ("wait", 800),
-        *script_typed("two"), TYPED,  # no button: no polls, no 800 ms wait
+        *script_typed("two"), TYPED, ("wait", 2000),  # the listing's second try; no button: no polls, no 800 ms wait
         *script_typed("three"), TYPED, *[("wait", 2000)] * 90]
     assert fakes.connection.events == ["enter", "exit"]
 
@@ -236,7 +236,7 @@ def test_three_chunks_save_the_manifest_in_utf8_after_every_chunk(three: Any) ->
 
 
 def test_three_chunks_ask_the_cli_and_download_only_the_new_finished_take(fakes: Any, three: Any) -> None:
-    assert len(fakes.list_tts.calls) == 1 + 3 + 1 + 1 + 90
+    assert len(fakes.list_tts.calls) == 1 + 3 + 2 + 1 + 90
     assert all(c == ((), {}) for c in fakes.list_tts.calls)
     assert fakes.click.calls == [((fakes.page,), {"min_height": 0})] * 3
     assert fakes.download.calls == [((TAKE, three.out / "chunk-01.mp3"), {})]
