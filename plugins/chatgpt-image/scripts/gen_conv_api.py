@@ -7,9 +7,11 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 from error_line import first_line
 if TYPE_CHECKING:  # types only: nothing here runs, so importing this module needs no Playwright
-    from typing import Any, TypedDict, TypeGuard
+    from typing import TypedDict, TypeGuard
     from playwright.sync_api import Page
-    ConvImage = TypedDict("ConvImage", {"id": str, "size": int, "w": int | None, "h": int | None, "t": float})  # _CONV_IMAGES_JS
+    ConvImage = TypedDict("ConvImage", {"id": str, "size": int, "w": int | None, "h": int | None, "t": float})
+    ConvImages = TypedDict("ConvImages", {"images": list[ConvImage]})  # what _CONV_IMAGES_JS answers, or {"error": str}
+    Download = TypedDict("Download", {"url": str, "name": str | None})  # what _FILE_URL_JS answers, or {"error": str}
 
 _NEWEST_CONV_JS = r"""
 async () => {
@@ -104,17 +106,37 @@ def api_new_image_url(page: Page, conv_url: str | None, after_ts: float) -> str 
     return u["url"]
 
 
-def _conv_images_answer(page: Page, conv_id: str) -> dict[str, Any] | None:
+def _error_of(answer: object) -> object:
+    """The error in an answer of our JavaScript, None when it has none or is empty. Anything else that is no object
+    raises what its .get would give: the JavaScript always answers an object, so it never happens live."""
+    if not answer:
+        return None
+    if not isinstance(answer, dict):
+        raise AttributeError(f"{type(answer).__name__!r} object has no attribute 'get'")
+    return answer.get("error")
+
+
+def _lists_images(answer: object) -> TypeGuard[ConvImages]:
+    """An answer of _CONV_IMAGES_JS that is no error: that script fixes its shape."""
+    return isinstance(answer, dict) and not answer.get("error")
+
+
+def _gives_a_url(answer: object) -> TypeGuard[Download]:
+    """An answer of _FILE_URL_JS that holds a URL: that script fixes its shape."""
+    return isinstance(answer, dict) and bool(answer.get("url"))
+
+
+def _conv_images_answer(page: Page, conv_id: str) -> ConvImages | None:
     """The backend API's answer listing the conversation's images; None, with a line saying why,
     when the read raises or the answer is an error. Its "images" is the caller's to read: a
     value there that isn't a list raises as it always did, where it is iterated."""
     try:
-        r = page.evaluate(_CONV_IMAGES_JS, conv_id)
+        r: object = page.evaluate(_CONV_IMAGES_JS, conv_id)
     except Exception as e:
         print(f"   api-capture: conversation read failed ({first_line(e)[:80]})")
         return None
-    if not isinstance(r, dict) or r.get("error"):
-        print(f"   api-capture: {(r or {}).get('error')}")
+    if not _lists_images(r):
+        print(f"   api-capture: {_error_of(r)}")
         return None
     return r
 
@@ -127,17 +149,17 @@ def _newest_since(images: list[ConvImage], after_ts: float) -> ConvImage | None:
     return sorted(fresh, key=lambda x: x.get("t") or 0)[-1]
 
 
-def _download_answer(page: Page, image: ConvImage) -> dict[str, Any] | None:
+def _download_answer(page: Page, image: ConvImage) -> Download | None:
     """The backend API's answer for one image record's download URL, when it holds a URL; None,
     with a line saying why, when it doesn't. The record's "id" is read inside the try, as the
     read's argument: a record without one is a failed read ("download-url failed ('id')")."""
     try:
-        u = page.evaluate(_FILE_URL_JS, image["id"])
+        u: object = page.evaluate(_FILE_URL_JS, image["id"])
     except Exception as e:
         print(f"   api-capture: download-url failed ({first_line(e)[:80]})")
         return None
-    if not isinstance(u, dict) or not u.get("url"):
-        print(f"   api-capture: no download url ({(u or {}).get('error')})")
+    if not _gives_a_url(u):
+        print(f"   api-capture: no download url ({_error_of(u)})")
         return None
     return u
 

@@ -64,15 +64,12 @@ from error_line import first_line
 
 if TYPE_CHECKING:  # types only: nothing here runs, so importing this module stays as it was
     from collections.abc import Container
-    from typing import NotRequired, TypedDict
+    from typing import TypedDict
     from playwright.sync_api import Page
+    from registry_types import Summary as Summary
     # One conversation as _LIST_JS returns it.
     LiveChat = TypedDict("LiveChat", {"id": str, "title": str, "created": str, "updated": str, "archived": bool})
-    Window = tuple[str | None, str | None, pool.Entry]  # pool.run_windows: (started, ended or None, the run)
-    # What run_reconcile returns and records as last_reconcile; review_file and fixed only when it wrote them.
-    Summary = TypedDict("Summary", {"live": int, "dead": int, "drifted": int, "orphans": int, "review": int,
-        "queued": int, "review_list": list[dict[str, str]], "orphan_list": list[dict[str, str]],
-        "review_file": NotRequired[str], "fixed": NotRequired[dict[str, int]]})
+    Window = tuple[str | None, str | None, pool.Run]  # pool.run_windows: (started, ended or None, the run)
     Fatal = TypedDict("Fatal", {"error": str})  # run_reconcile when the account could not be listed
 
 if isinstance(sys.stdout, io.TextIOWrapper) and isinstance(sys.stderr, io.TextIOWrapper):
@@ -224,7 +221,7 @@ def run_reconcile(page: Page, reg_path: pool.RegPath = None, limit: int = 0, fix
     return summary
 
 
-def _registry_lists(reg: pool.Registry) -> tuple[list[pool.Entry], list[pool.Entry], list[pool.Entry]]:
+def _registry_lists(reg: pool.Registry) -> tuple[list[pool.Chat], list[pool.Chat], list[pool.Chat]]:
     """The registry's three lists of chats: active, retired and gate-skipped. One it does not have is empty."""
     active = reg.get("chats") or []
     retired = reg.get("retired") or []
@@ -232,18 +229,18 @@ def _registry_lists(reg: pool.Registry) -> tuple[list[pool.Entry], list[pool.Ent
     return active, retired, gate_skipped
 
 
-def _registered_ids(entries: list[pool.Entry]) -> set[str | None]:
+def _registered_ids(entries: list[pool.Chat]) -> set[str | None]:
     """The conversation ids these registry entries hold; an entry with no /c/ url adds none."""
     known_ids = {cid_of(c.get("url")) for c in entries}
     known_ids.discard(None)
     return known_ids
 
 
-def _check_active(page: Page, active: list[pool.Entry], live_by_id: dict[str, LiveChat]
-                  ) -> tuple[list[pool.Entry], list[tuple[pool.Entry, str]]]:
+def _check_active(page: Page, active: list[pool.Chat], live_by_id: dict[str, LiveChat]
+                  ) -> tuple[list[pool.Chat], list[tuple[pool.Chat, str]]]:
     """Each active entry against the live account: (the dead ones, the drifted ones with their live title)."""
-    dead: list[pool.Entry] = []
-    drifted: list[tuple[pool.Entry, str]] = []
+    dead: list[pool.Chat] = []
+    drifted: list[tuple[pool.Chat, str]] = []
     for c in active:
         cid = cid_of(c.get("url"))
         if not cid:
@@ -256,7 +253,7 @@ def _check_active(page: Page, active: list[pool.Entry], live_by_id: dict[str, Li
                 dead.append(c)
                 continue
             hit = {"title": got.get("title", "")} if got.get("status") == 200 else None
-        if hit is not None and c.get("title") and hit.get("title") != c["title"]:
+        if hit is not None and c.get("title") and hit.get("title") != c.get("title"):
             drifted.append((c, hit.get("title") or ""))
     return dead, drifted
 
@@ -285,7 +282,7 @@ def _to_review(unknown: list[LiveChat], windows: list[Window], since: datetime |
     return review
 
 
-def _print_findings(dead: list[pool.Entry], drifted: list[tuple[pool.Entry, str]], orphans: list[LiveChat],
+def _print_findings(dead: list[pool.Chat], drifted: list[tuple[pool.Chat, str]], orphans: list[LiveChat],
                     review: list[tuple[LiveChat, str]], queued: int) -> None:
     """The report: a line for each thing found, class by class, then how many retired chats are queued."""
     print()
@@ -349,7 +346,7 @@ def _save_review_list(review: list[tuple[LiveChat, str]]) -> str | None:
     return saved
 
 
-def _apply_repairs(page: Page, dead: list[pool.Entry], drifted: list[tuple[pool.Entry, str]], orphans: list[LiveChat],
+def _apply_repairs(page: Page, dead: list[pool.Chat], drifted: list[tuple[pool.Chat, str]], orphans: list[LiveChat],
                    fix_ids: Container[str | None] | None, reg_path: pool.RegPath) -> dict[str, int]:
     """The safe repairs of --fix, in this order, and how many of each were done."""
     print("\napplying --fix repairs...")
@@ -358,7 +355,7 @@ def _apply_repairs(page: Page, dead: list[pool.Entry], drifted: list[tuple[pool.
             "healed": _heal_drifted(page, reg_path) if drifted else 0}
 
 
-def _clear_dead(dead: list[pool.Entry], reg_path: pool.RegPath) -> int:
+def _clear_dead(dead: list[pool.Chat], reg_path: pool.RegPath) -> int:
     """Clear the active slot of each dead entry; returns how many."""
     cleared = 0
     for c in dead:
@@ -390,7 +387,7 @@ def _heal_drifted(page: Page, reg_path: pool.RegPath) -> int:
     return r.get("healed", 0)
 
 
-def _offer_repairs(dead: list[pool.Entry], drifted: list[tuple[pool.Entry, str]], orphans: list[LiveChat]) -> None:
+def _offer_repairs(dead: list[pool.Chat], drifted: list[tuple[pool.Chat, str]], orphans: list[LiveChat]) -> None:
     """Without --fix: say how to apply the repairs, when there is one to apply (REVIEW has none)."""
     if dead or drifted or orphans:
         print("\n(report only — re-run with --fix to apply the safe repairs)")

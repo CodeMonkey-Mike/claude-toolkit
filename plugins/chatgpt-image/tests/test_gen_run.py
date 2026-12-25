@@ -77,7 +77,7 @@ class Scripted(gen_images.Generator):
     """gen_one gives the next scripted result (an exception is raised; True writes the file first)."""
     results: list[Any]
 
-    def gen_one(self, item: dict[str, Any]) -> Any:
+    def gen_one(self, item: gen_images.Item) -> Any:
         print(f"(gen_one {item['slug']})")
         r = self.results.pop(0)
         if isinstance(r, BaseException):
@@ -194,25 +194,25 @@ def test_an_item_that_raises_ends_the_run_with_the_counts_so_far(world: Any, ste
 class Overrides(gen_images.Generator):
     """Every method run calls through self, overridden and logged."""
 
-    def out_path(self, item: dict[str, Any]) -> Path:
+    def out_path(self, item: Any) -> Path:
         return Path(item["_out"])
 
     def ensure_chat(self) -> None:
         print("(ensure_chat)")
 
-    def gen_one(self, item: dict[str, Any]) -> Any:
+    def gen_one(self, item: gen_images.Item) -> Any:
         print(f"(gen_one {item['slug']})")
         return True
 
-    def gen_one_fake(self, item: dict[str, Any]) -> Any:
+    def gen_one_fake(self, item: gen_images.Item) -> Any:
         print(f"(gen_one_fake {item['slug']})")
         return False
 
-    def _after_limit(self, item: dict[str, Any], r: Any) -> Any:
+    def _after_limit(self, item: gen_images.Item, r: Any) -> Any:
         print(f"(_after_limit {item['slug']} {r})")
         return r
 
-    def _emit(self, item: dict[str, Any], r: Any) -> None:
+    def _emit(self, item: gen_images.Item, r: Any) -> None:
         print(f"(_emit {item['slug']} {r})")
 
 

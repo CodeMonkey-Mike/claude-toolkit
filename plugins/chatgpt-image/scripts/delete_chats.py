@@ -53,9 +53,15 @@ import project_folders            # noqa: E402
 from error_line import first_line
 
 if TYPE_CHECKING:  # types only: nothing here runs, so importing this module stays as it was
+    from collections.abc import Collection
     from playwright.sync_api import Page
+
+    class Planned(pool.Chat):
+        """A chat of the plan: a copy, with why it is deleted."""
+        why: str
+
     # build_plan: (every chat to delete, with its why), (active chats to retire first, why), the active chats kept
-    Plan = tuple[list[pool.Entry], list[tuple[pool.Entry, str]], list[pool.Entry]]
+    Plan = tuple[list[Planned], list[tuple[pool.Chat, str]], list[pool.Chat]]
 
 if isinstance(sys.stdout, io.TextIOWrapper) and isinstance(sys.stderr, io.TextIOWrapper):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -63,9 +69,7 @@ if isinstance(sys.stdout, io.TextIOWrapper) and isinstance(sys.stderr, io.TextIO
 
 TERMINAL = {"completed", "archived"}
 
-if TYPE_CHECKING:  # types only, for the functions split out below (order T16): parsed JSON, and the browser session
-    from typing import Any
-
+if TYPE_CHECKING:  # types only, for the functions split out below (order T16): the browser session
     from playwright.sync_api import BrowserContext, Playwright
 
 
@@ -87,7 +91,7 @@ def batch_status_map() -> dict[str, object]:
 
 def build_plan(reg: pool.Registry, statuses: dict[str, object], retire_purposes: set[str]) -> Plan:
     plan = _previously_retired(reg.get("retired") or []) + _healable(reg.get("title_gate_skipped") or [])
-    to_retire: list[tuple[pool.Entry, str]] = []
+    to_retire: list[tuple[pool.Chat, str]] = []
     for c in reg.get("chats") or []:
         why = _retire_reason(c, statuses, retire_purposes)
         if why is not None:
@@ -98,37 +102,37 @@ def build_plan(reg: pool.Registry, statuses: dict[str, object], retire_purposes:
     return plan, to_retire, kept
 
 
-def _previously_retired(retired: list[pool.Entry]) -> list[pool.Entry]:
+def _previously_retired(retired: list[pool.Chat]) -> list[Planned]:
     """The plan's first source: each chat already on the retired list, as a copy with its reason as the why."""
-    plan: list[pool.Entry] = []
+    plan: list[Planned] = []
     for c in retired:
         plan.append({**c, "why": c.get("reason") or "previously retired"})
     return plan
 
 
-def _healable(skipped: list[pool.Entry]) -> list[pool.Entry]:
+def _healable(skipped: list[pool.Chat]) -> list[Planned]:
     """The plan's second source: each gate-skipped chat whose recorded title passes the gate (our verified rename,
     which the sweep heals back before it deletes), as a copy with its why."""
-    plan: list[pool.Entry] = []
+    plan: list[Planned] = []
     for c in skipped:
-        if c.get("title") and pool.TITLE_GATE_RE.match(c["title"]):
+        if c.get("title") and "title" in c and pool.TITLE_GATE_RE.match(c["title"]):
             plan.append({**c, "why": "gate-skipped, healable (title drifted off the "
                                      "verified rename)"})
     return plan
 
 
-def _retire_reason(c: pool.Entry, statuses: dict[str, object], retire_purposes: set[str]) -> str | None:
+def _retire_reason(c: pool.Chat, statuses: dict[str, object], retire_purposes: set[str]) -> str | None:
     """The plan's third source: why an active chat retires now (its batch is completed or archived, or its purpose was
     asked for with --retire), or None: it is kept."""
     st = statuses.get(str(c.get("batch")).lower()) if c.get("batch") else None
-    if c.get("batch") and st in TERMINAL:
+    if c.get("batch") and "batch" in c and st in TERMINAL:
         return f"batch {c['batch']} {st}"
     elif c.get("purpose") in retire_purposes:
         return "retired on request (--retire)"
     return None
 
 
-def print_last_reconcile(lr: pool.Entry | None) -> None:
+def print_last_reconcile(lr: pool.LastReconcile | None) -> None:
     if not lr:
         print("  last reconcile: never run — a live cleanup (or reconcile_chats.py) "
               "runs it")
@@ -160,8 +164,9 @@ def approved_deletes(page: Page, path: str, reg_path: pool.RegPath = None) -> tu
     stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     gated = f"social: approved-delete {stamp}"
     ok = fail = 0
-    print(f"\n[approved] {len(items or [])} chat(s) approved by Mike ({path})")
-    for u in items or []:
+    listed = _listed(items)
+    print(f"\n[approved] {len(listed)} chat(s) approved by Mike ({path})")
+    for u in listed:
         if _delete_approved_item(page, u, stamp, gated, reg_path):
             ok += 1
         else:
@@ -170,13 +175,23 @@ def approved_deletes(page: Page, path: str, reg_path: pool.RegPath = None) -> tu
     return ok, fail
 
 
-def _read_approved(path: str) -> Any:
+def _read_approved(path: str) -> object:
     """What the approved file lists, as parsed: its "approved" when the file holds an object, else the whole file."""
-    raw = json.loads(Path(path).read_text(encoding="utf-8"))
+    raw: object = json.loads(Path(path).read_text(encoding="utf-8"))
     return raw.get("approved") if isinstance(raw, dict) else raw
 
 
-def _delete_approved_item(page: Page, u: Any, stamp: str, gated: str, reg_path: pool.RegPath) -> bool:
+def _listed(items: object) -> Collection[object]:
+    """The approved items, to count and go through: a list's own, an object's keys or a text's characters; none when
+    there is nothing. A number has no length: the error is the one len() gives."""
+    if not items:
+        return []
+    if not isinstance(items, (list, dict, str)):
+        raise TypeError(f"object of type {type(items).__name__!r} has no len()")
+    return items
+
+
+def _delete_approved_item(page: Page, u: object, stamp: str, gated: str, reg_path: pool.RegPath) -> bool:
     """One approved item, from its chat id to the delete: True when the chat is gone, False when it was skipped, failed
     a check, or its delete failed. Only a delete that was tried is followed by the pace."""
     cid = _chat_id(u)
@@ -203,9 +218,9 @@ def _delete_approved_item(page: Page, u: Any, stamp: str, gated: str, reg_path: 
     return deleted
 
 
-def _chat_id(u: Any) -> str | None:
+def _chat_id(u: object) -> str | None:
     """The chat id of one approved item: from its /c/ url, else the item itself when it is a bare id."""
-    return reconcile_chats.cid_of(u) or (str(u) if re.fullmatch(r"[a-z0-9-]{8,}", str(u))
+    return reconcile_chats.cid_of(str(u)) or (str(u) if re.fullmatch(r"[a-z0-9-]{8,}", str(u))
                                          else None)
 
 
@@ -300,7 +315,7 @@ def _parser() -> argparse.ArgumentParser:
     return ap
 
 
-def _print_plan(plan: list[pool.Entry], kept: list[pool.Entry], dry_run: bool) -> None:
+def _print_plan(plan: list[Planned], kept: list[pool.Chat], dry_run: bool) -> None:
     """The plan as printed: each chat to delete (its purpose, why and url), then how many active chats are kept."""
     if not plan:
         print(f"  No chats to delete. ({len(kept)} active chat(s) kept.)")
