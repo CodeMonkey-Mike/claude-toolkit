@@ -17,6 +17,8 @@ from __future__ import annotations
 
 import getopt
 import re
+import shlex
+from itertools import dropwhile
 from typing import Callable
 
 from shell_words import Simple, parse
@@ -41,12 +43,19 @@ FISH_SHORT = "c:C:d:D:f:o:p:hilnNPv"
 FISH_LONG = ["command=", "init-command=", "debug=", "debug-stack-frames=", "features=", "debug-output=", "profile=",
              "profile-startup=", "help", "interactive", "login", "no-execute", "no-config", "private",
              "print-rusage-self", "print-debug-categories", "version"]
-# cmd's switch in front of the command it runs, as typed: is its stdin (a heredoc or here-string, so only in bash) run
-# too? One slash and two differ, because Git Bash rewrites the word on its way to cmd:
-# - `//c` arrives as `/c`: cmd runs the command and exits. `//k` arrives as `/k`: it runs the command, then its stdin
-# - `/c` arrives as the path `C:\`: cmd sees no switch and runs its stdin. The command is read all the same, because the
-#   `/c` arrives as typed from PowerShell, and from Git Bash with MSYS_NO_PATHCONV set
-CMD_SWITCHES = {"/c": True, "/r": True, "/k": True, "//c": False, "//r": False, "//k": True}
+# cmd's switch in front of the command it runs, as typed: (does cmd run its stdin too?, the later switches it may obey
+# instead). The stdin is a heredoc or here-string, so only in bash. One slash and two differ, because Git Bash rewrites
+# the word on its way to cmd. From PowerShell, and from Git Bash with MSYS_NO_PATHCONV set, it arrives as typed:
+# - `//c` rewritten is `/c`: cmd runs the command and exits. `//k` is `/k`: it runs the command, then its stdin.
+#   As typed neither is a switch: cmd skips it and obeys the next one with a single slash, so what follows that is read
+#   too. When there is none cmd runs its stdin, which after `//c` isn't read (README, "What it does not catch")
+# - `/c` rewritten is the path `C:\`: cmd sees no switch and runs its stdin. As typed it is the switch, so the command
+#   is read all the same
+ONE_SLASH = frozenset({"/c", "/r", "/k"})
+CMD_SWITCHES: dict[str, tuple[bool, frozenset[str]]] = {
+    **dict.fromkeys(ONE_SLASH, (True, frozenset[str]())),
+    "//c": (False, ONE_SLASH), "//r": (False, ONE_SLASH), "//k": (True, ONE_SLASH),
+}
 PS_VALUE_PARAMS = frozenset({"-executionpolicy", "-ex", "-ep", "-windowstyle", "-w", "-inputformat", "-if",
                              "-outputformat", "-of", "-workingdirectory", "-wd", "-configurationname", "-config",
                              "-version", "-v", "-settingsfile", "-custompipename"})
@@ -222,10 +231,15 @@ def powershell_script(args: list[str], stdin: str | None) -> tuple[str, bool] | 
 
 def cmd_script(args: list[str], stdin: str | None) -> tuple[str, bool] | None:
     for i, a in enumerate(args):
-        reads_stdin = CMD_SWITCHES.get(a.lower())
-        if reads_stdin is not None:
-            command = " ".join(args[i + 1:])
-            return (f"{command}\n{stdin}" if reads_stdin and stdin is not None else command), False
+        if a.lower() in CMD_SWITCHES:
+            reads_stdin, instead = CMD_SWITCHES[a.lower()]
+            later = list(dropwhile(lambda word: word.lower() not in instead, args[i + 1:]))
+            # `later` is a cmd call of its own, quoted: an open quote in it or in the command can't hide the other
+            lines = [shlex.join(["cmd", *later])] if later else []
+            lines.append(" ".join(args[i + 1:]))
+            if reads_stdin and stdin is not None:
+                lines.append(stdin)
+            return "\n".join(lines), False
     return (stdin, False) if stdin is not None else None  # no switch: cmd <<'EOF' ... EOF runs the heredoc
 
 

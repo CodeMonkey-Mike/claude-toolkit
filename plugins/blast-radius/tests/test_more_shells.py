@@ -65,10 +65,46 @@ def test_two_slashes_are_read_in_powershell_too() -> None:
     f"cmd //c 'echo \"{PUSH}\"'",
     f'git commit -m "read cmd //c {PUSH}"',
     f'grep -rn //c "{PUSH}" .',
-    f"cmd //c echo /k {PUSH}",  # the first switch is cmd's; the rest is echo's text
 ])
 def test_a_harmless_cmd_with_two_slashes_passes(command: str) -> None:
     assert decision(command) == ""
+
+
+@pytest.mark.parametrize("tool", ["Bash", "PowerShell"])
+@pytest.mark.parametrize("command", [
+    f"cmd //c echo /k {PUSH}",
+    f'cmd //c /c "{PUSH}"',
+    f"cmd //r echo /R {PUSH}",
+    f"cmd //k echo /c {PUSH}",
+    f"cmd.exe //d //c echo //c /k {PUSH}",
+    f"cmd //c \"echo it's\" /k {PUSH}",  # an open quote in one reading hides nothing in the other
+    f"cmd //c \"{PUSH}\" /k \"echo it's\"",
+])
+def test_a_single_slash_switch_after_one_with_two_is_read_too(command: str, tool: str) -> None:
+    """Where Git Bash rewrites no word (from PowerShell, or with MSYS_NO_PATHCONV set), `//c` is no switch: cmd skips it
+    and obeys the next one that has a single slash (seen with echo, 2026-12-25)."""
+    assert decision(command, tool=tool) == "deny"
+
+
+def test_it_is_read_with_msys_no_pathconv_in_front() -> None:
+    assert decision(f"MSYS_NO_PATHCONV=1 cmd //c echo /k {PUSH}") == "deny"
+
+
+@pytest.mark.parametrize("tool", ["Bash", "PowerShell"])
+@pytest.mark.parametrize("command", [
+    "cmd //c echo /k dir",
+    "cmd //c dir /c",
+    'cmd //c "git status" /k "git push -u origin kitchen/x"',
+    'cmd //c findstr /c:"git push -f" notes.txt',  # findstr's own option: cmd takes it for a label, and runs nothing
+    f'cmd //c findstr /i /c:"{PUSH}" notes.txt',
+])
+def test_a_harmless_later_switch_passes(command: str, tool: str) -> None:
+    assert decision(command, tool=tool) == ""
+
+
+def test_a_later_switch_does_not_bring_the_stdin_in() -> None:
+    assert decision(heredoc("cmd //c dir /c", PUSH)) == ""
+    assert decision(heredoc("cmd //c dir /c", PUSH).replace("//c", "//k")) == "deny"  # //k's own stdin, as before
 
 
 # ---------------------------------------------------------------- cmd fed on stdin
