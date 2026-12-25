@@ -427,6 +427,12 @@ def test_an_answer_that_is_no_list_of_jobs_is_a_failed_call(
     assert gm.list_tts() is None
 
 
+@pytest.mark.parametrize("answer", [None, "tts", [None], [{}, "tts"], {"items": 5}, {"jobs": [1]}])
+def test_only_a_list_of_objects_is_taken_as_jobs(answer: object) -> None:
+    with pytest.raises(TypeError):
+        gm.jobs_listed(answer)
+
+
 def test_a_cli_that_fails_is_none_and_a_bad_byte_in_its_answer_is_not(monkeypatch: pytest.MonkeyPatch, stub: Any) -> None:
     def fail(*_: object, **__: object) -> None:
         raise OSError("no such command")
