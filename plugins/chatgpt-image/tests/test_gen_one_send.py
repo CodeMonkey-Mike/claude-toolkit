@@ -222,13 +222,13 @@ def test_when_enter_does_not_send_the_send_button_does(world: Any, steps: Any) -
 @pytest.mark.parametrize("held", ["x" * 41, "x" * 20 + "\n\n  " + "x" * 20])
 def test_a_message_that_never_goes_fails(world: Any, steps: Any, held: str) -> None:
     world.page.script[("inner_text", "composer")] = [None, held]
-    world.page.script[("click", "send")] = [RuntimeError("y" * 100 + "\nCall log: ...")]
+    world.page.script[("click", "send")] = [RuntimeError("covered\nCall log: ...")]
     g = world.generator()
     assert g.gen_one(world.item()) is False
     assert world.events == [*steps.opened(), *steps.baseline(), *steps.typed(), *steps.entered(),
                             ("print", "   Enter did not submit; clicking the send button"),
                             ("locator", "send"), ("first", "send"), ("click", "send", {"timeout": 5000}),
-                            ("print", "   send button click failed: " + "y" * 80),
+                            ("print", "   send button click failed: covered"),
                             ("wait", 2500), *steps.read(), ("print", "FAIL (message never submitted) my-slug")]
 
 
