@@ -164,11 +164,11 @@ The way a shell runs it, not as text (`scripts/shell_words.py`, `scripts/shell_c
   - A shell pattern follows bash: its `*` and `?` don't match a name that starts with `.`, so `ls *` and
     `grep -n TODO *` don't reach `.env`.
 - **Runs.** The script after `python` (`python3.12` too), `py`, `node`, `bash`, `sh`, `fish`, `tsx`, `ts-node`,
-  `bun`, `deno`, `ruby`, `perl`, `source` or `.`, and after `bun run`, `deno run` and `tsx watch`; after `npx`, `uv run`,
-  `poetry run` and the like in front of those; `pytest`'s files (`python -m pytest` too); `powershell -File`; or a
-  script run by its own path (`./scripts/example.sh`). `python -c` and `python -m <module>` run no file. After `bun` or
-  `deno` a word is the script only when it looks like a file (a script's extension, or a folder in it): `bun run
-  build`, `bun install` and `deno task x` run a package script or a command of their own, not a file, and so does
+  `bun`, `deno`, `ruby`, `perl`, `source` or `.`, and after `bun run`, `deno run` and `tsx watch`; after `npx`,
+  `uv run`, `poetry run` and the like in front of those; `pytest`'s files (`python -m pytest` too); `powershell -File`;
+  or a script run by its own path (`./scripts/example.sh`). `python -c` and `python -m <module>` run no file. After
+  `bun` or `deno` a word is the script only when it looks like a file (a script's extension, or a folder in it): `bun
+  run build`, `bun install` and `deno task x` run a package script or a command of their own, not a file, and so does
   `npm run build`. Write `**/name.py`, so a `cd` into its folder first still matches.
 - **Commands.** The normalized text: the bare program name, then its words. For git, the options before the
   subcommand are dropped, so `git rebase*` catches `git -C . rebase -i`. For any other program they stay (below).
