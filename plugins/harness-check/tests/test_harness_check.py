@@ -158,11 +158,12 @@ def test_project_limits_override_the_defaults(project: Path):
 
 
 @pytest.mark.parametrize("limit, block, line", [
-    (20, "", "no `description:` in the frontmatter. Add one, at most 20 characters."),
-    (20, "description: " + "x" * 21 + "\n", "description is 21 characters, the limit is 20. Keep what the agent "
-     "produces and when to use it; move the rest into the agent's body (below the frontmatter)."),
+    (1000, "", "no `description:` in the frontmatter. Add one, at most 1000 characters."),
+    (1000, "description: " + "é" * 1001 + "\n", "description is 1001 characters, the limit is 1000. Keep what the "
+     "agent produces and when to use it; move the rest into the agent's body (below the frontmatter)."),
+    (1000, "description: " + "é" * 1000 + "\n", None),                           # characters count, not bytes
     (None, "", None), (None, "description: " + "x" * 201 + "\n", None),         # null: the limit is off
-], ids=["none", "too long", "off: none", "off: too long"])
+], ids=["none", "too long", "at the limit", "off: none", "off: too long"])
 def test_an_agents_whole_line_and_none_when_its_limit_is_off(project: Path, capsys: pytest.CaptureFixture[str],
                                                              limit: int | None, block: str, line: str | None):
     (project / ".claude" / "harness-check.json").write_text(json.dumps({"agent_description_max_chars": limit}),

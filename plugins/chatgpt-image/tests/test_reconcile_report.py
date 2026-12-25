@@ -259,6 +259,13 @@ def test_a_get_that_raises_stops_before_the_next_one(page: Any, reg: Path, answe
     (OPEN_RUN, "2026-12-20T16:02:01", None, None), ({"started": "soon"}, IN_RUN, None, None),
     (RUN, "2026-12-21T00:00:00Z", "2026-12-21", "created on/after --since 2026-12-21"),
     (RUN, "2026-12-20T23:59:59Z", "2026-12-21", None), (RUN, IN_RUN, "2026-12-01", WHY), (RUN, "", "2026-12-01", None),
+    (RUN, "2026-12-23T00:00:00Z", "2026-12-21", "created on/after --since 2026-12-21"),
+    (RUN, "2026-12-21T11:59:59Z", "2026-12-21T12:00:00", None),
+    # A run with no batch (journal_start writes null), one with no purpose, and an end that can't be read: still open.
+    ({**RUN, "batch": None}, IN_RUN, None, "created during run city started 2026-12-20T10:00Z"),
+    ({**RUN, "purpose": None}, IN_RUN, None, "created during run ?/B-1 started 2026-12-20T10:00Z"),
+    ({**RUN, "purpose": "", "batch": ""}, IN_RUN, None, "created during run ? started 2026-12-20T10:00Z"),
+    ({**RUN, "ended": "soon"}, "2026-12-20T16:02:00Z", None, WHY),
 ])
 def test_a_chat_goes_on_review_by_a_run_window_or_since(page: Any, reg: Path, run: object, created: str,
                                                         since: str | None, why: str | None) -> None:
@@ -283,8 +290,9 @@ def test_a_chat_whose_date_is_missing_or_unreadable_is_not_on_review(page: Any, 
     assert page.events == [*opened(reg, runs=1), listed(1), *found(reg, RECONCILED), machine(1), recorded(result, reg)]
 
 
-def test_the_first_window_that_fits_names_the_run_past_one_with_no_readable_start(page: Any, reg: Path) -> None:
-    registry(reg, runs=[{"started": "soon"}, RUN, {**RUN, "purpose": "sky"}])
+def test_the_first_window_that_fits_names_the_run_past_one_unreadable_and_one_over(page: Any, reg: Path) -> None:
+    over = {"started": "2026-12-19T10:00:00.000Z", "ended": "2026-12-19T10:30:00.000Z", "purpose": "sea"}
+    registry(reg, runs=[{"started": "soon"}, over, RUN, {**RUN, "purpose": "sky"}])
     listing(page, live(1, "Notes", IN_RUN))
     result: Any = reconcile_chats.run_reconcile(page, reg)
     assert [c["why"] for c in result["review_list"]] == [WHY]

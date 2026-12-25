@@ -202,8 +202,10 @@ def test_an_empty_last_reconcile_was_never_run(page: Any, monkeypatch: pytest.Mo
 
 
 @pytest.mark.parametrize(("last", "age"), [
+    ({"at": "2026-12-21T11:36:00Z"}, "2026-12-21T11:36Z, 12h ago"),  # 12.4 h
     ({"at": "2026-12-20T00:00:00Z"}, "2026-12-20T00:00Z, 48h ago"),  # a millisecond short of 48 h
     ({"at": "2026-12-19T23:59:59.999Z", "review_list": None}, "2026-12-19T23:59Z, 2d ago"),  # 48 h: days from here
+    ({"at": "2026-11-21T18:00:00Z"}, "2026-11-21T18:00Z, 30d ago"),  # 30 days and 6 hours
     ({"at": "soon", "review_list": []}, "soonZ, "),
 ])
 def test_a_last_reconcile_with_no_counts_and_nothing_to_review(page: Any, monkeypatch: pytest.MonkeyPatch,
@@ -216,7 +218,7 @@ def test_a_last_reconcile_with_no_counts_and_nothing_to_review(page: Any, monkey
     (1, 1, []), (20, 20, []), (21, 20, [("print", "    ... 1 more on the registry's last_reconcile.review_list")])])
 def test_twenty_reviews_are_shown_and_the_rest_counted(page: Any, monkeypatch: pytest.MonkeyPatch, listed: int,
                                                        shown: int, more: list[Event]) -> None:
-    said = shows(page, monkeypatch, {"at": None, "review_list": [{"id": f"r{n}"} for n in range(listed)]})
+    said = shows(page, monkeypatch, {"review_list": [{"id": f"r{n}"} for n in range(listed)]})
     assert said[1:] == [
         *[("print", f"    REVIEW  \"None\" https://chatgpt.com/c/r{n} (None)") for n in range(shown)], *more,
         ("print", "    (review items are never auto-deleted: approve per URL with --approved-file <json>)")]

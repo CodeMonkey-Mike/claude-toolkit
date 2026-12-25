@@ -68,9 +68,9 @@ def clicked(steps: Any) -> list[tuple[object, ...]]:
 
 def diag(world: Any, tag: str, text: str) -> list[tuple[object, ...]]:
     """The look at a covered composer: a screenshot, the page's text, and the line printed for each."""
-    name = f"<%Y%m%d-%H%M%S>-x-tweets-my-slug-{tag}.png"
-    return [("screenshot", name), ("locator", "body"), ("inner_text", "body", {"timeout": 3000}),
-            ("print", f"   diag screenshot: {world.tmp / 'pc' / 'diag' / name}"),
+    shot = str(world.tmp / "pc" / "diag" / f"<%Y%m%d-%H%M%S>-x-tweets-my-slug-{tag}.png")
+    return [("screenshot", shot), ("locator", "body"), ("inner_text", "body", {"timeout": 3000}),
+            ("print", f"   diag screenshot: {shot}"),
             ("print", f"   diag page text: {text}")]
 
 
@@ -82,9 +82,14 @@ def reloaded(steps: Any) -> list[tuple[object, ...]]:
 
 @pytest.fixture
 def diag_dir(world: Any) -> Any:
-    """Where the screenshots go: a folder of this test's, not there yet (the real one is in this PC's temp folder)."""
+    """Where the screenshots go: a folder of this test's, not there yet (the real one is in this PC's temp folder).
+    The page logs the whole path it is told to save to: a screenshot anywhere else could end up in a public repo."""
+    def screenshot(path: str) -> None:
+        world.log("screenshot", path)
+
     folder = world.tmp / "pc" / "diag"
     world.monkeypatch.setattr(gen_images, "DIAG_DIR", folder)
+    world.monkeypatch.setattr(world.page, "screenshot", screenshot)
     return folder
 
 
@@ -104,6 +109,7 @@ def test_a_composer_covered_twice_is_screenshot_twice_and_sends_nothing(world: A
     world.page.script[("click", "composer")] = [COVERED]
     world.page.script[("inner_text", "body")] = ["Too many requests", RuntimeError("detached")]
     g = world.generator()
+    g.purpose = "city"  # gen_batch's own, not its prefix: the screenshot is named after the prefix
     assert g.gen_one(world.item()) is False
     assert world.events == [*clicked(steps), ("print", "   composer click timed out (covered)"),
                             *diag(world, "composer-1", "Too many requests"), *reloaded(steps),
@@ -114,16 +120,19 @@ def test_a_composer_covered_twice_is_screenshot_twice_and_sends_nothing(world: A
 
 
 @pytest.mark.usefixtures("diag_dir")
-def test_a_screenshot_that_raises_is_said_and_the_second_click_still_comes(world: Any, steps: Any) -> None:
+@pytest.mark.parametrize(("error", "said"), [("y" * 100 + "\nCall log: ...", "y" * 80),
+                                             ("disk full\nCall log: ...", "disk full")])
+def test_a_screenshot_that_raises_is_said_and_the_second_click_still_comes(world: Any, steps: Any, error: str,
+                                                                           said: str) -> None:
     def screenshot(path: str) -> None:
-        raise RuntimeError("y" * 100 + "\nCall log: ...")
+        raise RuntimeError(error)
 
     world.monkeypatch.setattr(world.page, "screenshot", screenshot)
     world.page.script[("click", "composer")] = [COVERED, None]
     g = world.generator()
     assert g.gen_one(world.item()) is True
     assert world.events == [*clicked(steps), ("print", "   composer click timed out (covered)"),
-                            ("print", "   diag screenshot failed: " + "y" * 80), *reloaded(steps),
+                            ("print", f"   diag screenshot failed: {said}"), *reloaded(steps),
                             ("print", "   composer click OK after the cool-down"),
                             *steps.sent()[len(clicked(steps)):], *steps.caught()]
 
