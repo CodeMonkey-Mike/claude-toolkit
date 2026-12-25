@@ -68,9 +68,13 @@ def transcribe(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Transcribe:
     # a time that is missing or null is 0, and one written as text counts
     ({"segments": [{"text": "a"}, {"text": "b", "start": None, "end": "2.345678"}]},
      [{"start": 0.0, "end": 0.0, "text": "a"}, {"start": 0.0, "end": 2.35, "text": "b"}]),
+    # so is one that is empty, whatever its type
+    ({"segments": [{"text": "a", "start": "", "end": []}]}, [{"start": 0.0, "end": 0.0, "text": "a"}]),
     # a segment with no text is left out, whatever its times are
     ({"segments": [{"start": 1, "end": 2}, {"text": None}, {"text": ""}, {"text": " \n", "start": "soon"}, FINE]},
      [{"start": 0.0, "end": 1.0, "text": "Fine"}]),
+    # and so is one whose text is empty or 0, whatever its type
+    ({"segments": [{"text": 0}, {"text": []}, FINE]}, [{"start": 0.0, "end": 1.0, "text": "Fine"}]),
     # with no segment to use, the whole text is one segment at 0
     ({"text": " All of it. "}, [{"start": 0.0, "end": 0.0, "text": "All of it."}]),
     ({"segments": None, "text": "All"}, [{"start": 0.0, "end": 0.0, "text": "All"}]),
