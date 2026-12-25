@@ -78,10 +78,19 @@ Each rule has exactly one of `builtin`, `paths`, `runs` and `commands`.
 | `no-verify` | `--no-verify` on any git command; `git commit -n` (and `-anm x`); `git -c core.hooksPath=...`. `git push -n` is a dry run, not this |
 | `discard-work` | `git reset --hard`, `git clean` with `-f`, any `git stash` except `list` and `show`. `git clean -n` and `git reset --soft` pass |
 
-git accepts a long option cut short (`--force-w`); the checks do too, for the options they look at. The current
-branch costs the hook's only git call (`git branch --show-current`, in the folder `-C` names), and only when a push
-names no branch. A destination the hook can't read (`$branch`) blocks nothing, except a delete: nothing shows that
-it matches `allow`, so it is refused.
+git accepts a long option cut short (`--force-w`); the checks do too, for the options they look at. A destination the
+hook can't read (`$branch`) blocks nothing, except a delete: nothing shows that it matches `allow`, so it is refused.
+
+The current branch costs the hook's only git calls, and only when a push names no branch: `git branch --show-current`,
+in the repo that `-C`, `--git-dir` and `--work-tree` name. A command that pushes from two repos
+(`git push && git -C ../other push`) gets each one's own branch, read once per repo however many pushes and rules ask
+for it (a repo spelled two ways, `-C ../other` and `-C ../other/`, is read twice). A branch written as
+`"$(git branch --show-current)"` is the one of the call's own folder, also in `git -C ../other push origin "$(...)"`:
+the shell runs the `$(...)` there, before the push. All the git calls of one hook run share 5 seconds, half of the 10
+that Claude Code gives the hook. A git that hasn't answered by then is stopped and not waited for (with
+`Git\cmd\git.exe` first on the PATH, only that wrapper is stopped: the real git behind it stays until its folder
+answers). Its repo, and one whose turn comes after that, has no known branch, and a bare push from it is let through
+(What it does not catch).
 
 ### How a command is read
 
@@ -96,10 +105,28 @@ The way a shell runs it, not as text (`scripts/shell_words.py`, `scripts/shell_c
   `kitchen/x`.
 - **Quotes are honoured**, so text is not a command: `git commit -m "why git push --force is banned"` and
   `echo "git push --force"` pass. A heredoc is the stdin of the program that owns it: data for `cat` or `gh pr create
-  --body-file -`, commands for `bash`. The usual commit form, `git commit -m "$(cat <<'EOF' ... EOF)"`, passes.
+  --body-file -`, commands for `bash` or `cmd`. The usual commit form, `git commit -m "$(cat <<'EOF' ... EOF)"`,
+  passes.
+- **An unfinished `<<`** at the end of a command (`cat <<`, with no delimiter after it) hides nothing: bash runs the
+  lines before it, so they are judged as usual. Commands on the `<<`'s own line are judged too, though bash refuses
+  that whole line.
 - **Inside:** `bash -c "..."`, `sh -c`, a shell fed a heredoc (`bash <<'EOF'`) or a here-string, `powershell
   -Command` / `pwsh -c`, `cmd /c`, `eval` and `Invoke-Expression` are read too, and so are `$(...)` and backticks
   (and the substitutions in an unquoted heredoc, which bash runs).
+  - **`cmd`**: `/c`, `/k` and `/r`, also with the two slashes Git Bash needs (`cmd //c "..."`), in any case. `cmd`
+    without one of them runs its heredoc or here-string. With one, the slashes decide what is read:
+    - **One slash** (`cmd /c dir <<'EOF'`): the command and the stdin are both read. Git Bash turns the `/c` into
+      `C:\`, so `cmd` sees no switch and runs the stdin (seen 2026-12-25); with `MSYS_NO_PATHCONV` set it runs the
+      command instead.
+    - **Two slashes:** Git Bash turns `//c` into `/c`. After `//c` or `//r` `cmd` then runs the command and exits, so
+      its stdin is not read. After `//k` it runs the command and then the stdin, so both are read. From PowerShell, or
+      with `MSYS_NO_PATHCONV` set, the `//c` stays as typed and is no switch: `cmd` skips it and obeys the next one with
+      a single slash (seen 2026-12-25). So what follows that is read too, and `cmd //c echo /k git push -f` is a force
+      push.
+    - **Each text on its own:** an open quote in the command, or a `\` at its end, hides nothing in the stdin
+      (`cmd /c dir 'C:\' <<'EOF'`), nor the other way round.
+  - **`fish`**: `-c` and `--command`, `-C` and `--init-command` (joined and repeated ones too), and a heredoc or
+    here-string when it is given no `-c` and no script file.
 - **git's own options** before the subcommand are read: `-C <dir>`, `-c x=y`, `--git-dir`, `--work-tree`,
   `--no-pager`. So `git -C . push --force` and `cd x && GIT_TRACE=1 git push -f` are both a force push.
 - **bash and PowerShell differ.** In bash `\` escapes, except before a letter, digit, `.` or `_`, where it stays, so an
@@ -162,12 +189,12 @@ The way a shell runs it, not as text (`scripts/shell_words.py`, `scripts/shell_c
     names that message read as a path (a folder `update app`, then `.env`).
   - A shell pattern follows bash: its `*` and `?` don't match a name that starts with `.`, so `ls *` and
     `grep -n TODO *` don't reach `.env`.
-- **Runs.** The script after `python` (`python3.12` too), `py`, `node`, `bash`, `sh`, `tsx`, `ts-node`, `bun`,
-  `deno`, `ruby`, `perl`, `source` or `.`, and after `bun run`, `deno run` and `tsx watch`; after `npx`, `uv run`,
-  `poetry run` and the like in front of those; `pytest`'s files (`python -m pytest` too); `powershell -File`; or a
-  script run by its own path (`./scripts/example.sh`). `python -c` and `python -m <module>` run no file. After `bun` or
-  `deno` a word is the script only when it looks like a file (a script's extension, or a folder in it): `bun run
-  build`, `bun install` and `deno task x` run a package script or a command of their own, not a file, and so does
+- **Runs.** The script after `python` (`python3.12` too), `py`, `node`, `bash`, `sh`, `fish`, `tsx`, `ts-node`,
+  `bun`, `deno`, `ruby`, `perl`, `source` or `.`, and after `bun run`, `deno run` and `tsx watch`; after `npx`,
+  `uv run`, `poetry run` and the like in front of those; `pytest`'s files (`python -m pytest` too); `powershell -File`;
+  or a script run by its own path (`./scripts/example.sh`). `python -c` and `python -m <module>` run no file. After
+  `bun` or `deno` a word is the script only when it looks like a file (a script's extension, or a folder in it): `bun
+  run build`, `bun install` and `deno task x` run a package script or a command of their own, not a file, and so does
   `npm run build`. Write `**/name.py`, so a `cd` into its folder first still matches.
 - **Commands.** The normalized text: the bare program name, then its words. For git, the options before the
   subcommand are dropped, so `git rebase*` catches `git -C . rebase -i`. For any other program they stay (below).
@@ -179,8 +206,8 @@ The way a shell runs it, not as text (`scripts/shell_words.py`, `scripts/shell_c
   on stderr. A single rule of the wrong shape (an unknown size or builtin, no kind, two kinds) is skipped, with the
   warning, and the others still apply.
 - An error inside the hook: the call goes through, with one warning line. Input that isn't a tool call passes.
-- It is fast: no network, no `gh`, at most one `git` call, and at most 0.2 seconds of looking through folders that a
-  command deletes.
+- It is fast: no network, no `gh`, and no `git` call unless a push names no branch; then one for each repo, 5 seconds
+  for all of them together. Looking through the folders that a command deletes takes 0.2 seconds at most.
 
 ## Which repo's rules apply
 
@@ -268,16 +295,39 @@ read, and no list of holes can be complete: the ones below are examples of that,
 mistakes, not against an agent set on getting around it.
 
 - **`cd` inside a command.** `cd sub && git push` reads the current branch, and `cd sub && rm x` reads the path, from
-  the call's own folder. (The Bash tool's folder does follow a `cd` between calls: the hook is given it.) So a short
-  path after a `cd` into a stand-in repo is read in the call's own checkout: `cd "$S" && cat > .claude/settings.json`
-  is answered as a write to the repo's own `.claude/settings.json`. Build a stand-in repo by full path (`cat >
+  the call's own folder. (The Bash tool's folder does follow a `cd` between calls: the hook is given it.) So `-C ..`
+  after a `cd sub` is the parent of the call's own folder, and `cd sub && git -C .. push` may be refused for another
+  repo's branch. Each repo's branch is also read before the command runs, so a switch inside it isn't seen:
+  `git push && git -C inner switch -c kitchen/q && git -C inner push -u origin HEAD` with `inner` on master is refused,
+  as that last push alone is, and `git switch master && git push` from a kitchen branch passes. And a short path after
+  a `cd` into a stand-in repo is read in the call's own checkout: `cd "$S" && cat > .claude/settings.json` is answered
+  as a write to the repo's own `.claude/settings.json`. Build a stand-in repo by full path (`cat >
   "$S/.claude/settings.json"`) or from Python, not with `cd <stand-in>` and a short path.
+- **Bare pushes from many repos.** The hook gives git 5 seconds in all to name the current branches of the repos that
+  one command pushes from. When that runs out (a folder on a network drive that doesn't answer, or very many repos
+  in one command: one read took about 0.05 s on Mike's PC), the branches still unread stay unknown, and a bare push
+  from those repos is let through.
 - **Git Bash's `/tmp`.** Git Bash maps `/tmp` to the Windows temp folder, and the hook reads a `/tmp/...` path as
   written, so a repo under the temp folder isn't matched by its `/tmp` spelling: `rm -rf /tmp/<repo>/.claude` isn't
   read as that repo's `.claude`.
 - **A `<<\EOF` heredoc.** The reader keeps the backslash in the delimiter, so the heredoc never ends and the rest of
   the command is read as its body: a later command isn't seen. With `cat <<\EOF`, a line, `EOF`, and then
   `git push -f` on the next line, the push isn't read (`<<'EOF'` and `<<"EOF"` are read).
+- **A heredoc after `cmd //c` or `cmd //r`**, by choice: in plain Git Bash `cmd` exits without reading it, so a
+  `git push -f` in there isn't refused. It does run with `MSYS_NO_PATHCONV` set, where `cmd` sees no switch
+  (`MSYS_NO_PATHCONV=1 cmd //c dir <<'EOF'`), and when the command is itself a shell that reads it:
+  `cmd //c cmd <<'EOF'`, and `bash -c bash <<'EOF'` likewise.
+- **A switch that `cmd` finds and the hook doesn't.** With its command in one word, `cmd //cgit push -f` runs the push
+  and isn't seen. Nor is the one after a later `//k` or `//c` when the first switch has one slash
+  (`cmd /c echo //k git push -f`): plain Git Bash hides the `/c`, so `cmd` obeys the `//k`.
+- **What `cmd` and `fish` write their own way.** Their text is read by bash's rules. So `@git push -f` and a line after
+  `echo it's` (to bash, an open quote) in a heredoc for `cmd` aren't seen, nor is the push in
+  `fish -c "git status; and git push -f"` (`or` and `not` too). A heredoc line for `cmd` that ends in `\`
+  (`cd C:\work\`) hides the next line. It also refuses too much: `cmd` only prints `echo see (git push -f)`, but bash's
+  rules read a command in those brackets.
+- **Shells nested too deep.** Four shells inside one another are read, a fifth isn't. Two kinds of text count as two
+  shells each: the stdin of a `cmd` that has a switch, and the command after `//c`, `//k` or `//r` when a `/c`, `/k`
+  or `/r` follows in it. So `cmd //k dir <<< 'cmd //c cmd //c cmd //c git push -f'` isn't seen.
 - **A main checkout made with `git init --separate-git-dir`** and its worktrees don't find each other: its `.git` is
   a file that names no `worktrees` folder, and its git folder isn't named `.git`. So the main checkout's relative
   rules don't reach its worktrees, nor theirs the main checkout (the worktrees still find one another).
@@ -346,7 +396,9 @@ real `git worktree add` worktrees. No test starts `claude` or touches the networ
 | File | What it tests |
 |---|---|
 | `tests/test_shell_reading.py` | Splitting, quotes, comments, heredocs, substitutions, the shells inside a command, and the script a command runs |
+| `tests/test_more_shells.py` | `cmd` with two slashes and fed on stdin, `fish`, and an unfinished `<<`, each beside harmless ones that look like it; on generated `cmd` calls, that no command is lost that was found before `//c` and the stdin were read |
 | `tests/test_git_builtins.py` | The six builtins: every spelling the order lists, and the false alarms it lists |
+| `tests/test_push_from_two_repos.py` | One command that pushes from more than one repo: each repo's own branch, the call's own for a `$(git branch --show-current)` (in a push that stands alone too), the harmless look-alikes, one git call per repo, none for a push that names its branch, the 5 seconds they share, and a git whose child keeps the pipe open |
 | `tests/test_paths_runs_commands.py` | `paths` (the file tools, shell writes, the D: forms, PowerShell's parameters, `sed -i`, `except`), `runs` and `commands` |
 | `tests/test_deletes_reach.py` | What a delete reaches: `/` and `/*`, every alternative of a `{a,b}` glob, what a folder holds on disk for a `**/` glob, the bound on that look (a stand-in clock, counted reads, no drive's root, no link), and the harmless twins of each |
 | `tests/test_checkouts.py` | Every checkout of the repo: finding them from any of them with no git call (relative gitdirs, a bare repo, what can't be read, a stale entry, a root not on disk), a relative rule across them from a worktree and from the main checkout (with prompts off too), the nearest checkout, deleting a folder, a path outside all of them |

@@ -54,6 +54,7 @@ import re
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING
+from error_line import first_line
 if TYPE_CHECKING:  # types only: nothing here runs, so importing this module stays as it was
     from collections.abc import Generator, Mapping
     from typing import Any, NotRequired, TypedDict
@@ -106,7 +107,7 @@ def load(reg_path: RegPath = None) -> Registry:
     except Exception as e:
         if p.exists():
             _warn_once("unreadable", f"  [chat-pool] WARNING: could not read the chat registry {p} "
-                                     f"({str(e).splitlines()[0][:80]}): treating it as empty")
+                                     f"({first_line(e)[:80]}): treating it as empty")
         return {"cap": 25, "chats": [], "retired": []}
 
 
@@ -257,7 +258,7 @@ def confirm_and_register(page: Page, purpose: str, batch: str | None = None,
     try:
         r = page.evaluate(_CONFIRM_JS, title)
     except Exception as e:
-        print(f'  [chat-pool] confirmAndRegister failed for "{purpose}": {str(e).splitlines()[0]}')
+        print(f'  [chat-pool] confirmAndRegister failed for "{purpose}": {first_line(e)}')
         return None
     if not r or (r.get("error") and not r.get("id")) or not r.get("id"):
         print(f'  [chat-pool] confirmAndRegister failed for "{purpose}": '
@@ -449,7 +450,7 @@ def probe_session(name: str, reg_path: RegPath = None) -> Generator[Page]:
                     retire_url(reg["url"], "probe session ended", reg_path)
                 chat_delete.sweep_retired(page, reg_path)
             except Exception as e:
-                print("  [probe] exit cleanup error: " + str(e).splitlines()[0])
+                print("  [probe] exit cleanup error: " + first_line(e))
             journal_end(rid, reg_path)
             try:
                 ctx.close()

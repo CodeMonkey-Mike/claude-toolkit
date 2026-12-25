@@ -259,6 +259,13 @@ def test_a_get_that_raises_stops_before_the_next_one(page: Any, reg: Path, answe
     (OPEN_RUN, "2026-12-20T16:02:01", None, None), ({"started": "soon"}, IN_RUN, None, None),
     (RUN, "2026-12-21T00:00:00Z", "2026-12-21", "created on/after --since 2026-12-21"),
     (RUN, "2026-12-20T23:59:59Z", "2026-12-21", None), (RUN, IN_RUN, "2026-12-01", WHY), (RUN, "", "2026-12-01", None),
+    (RUN, "2026-12-23T00:00:00Z", "2026-12-21", "created on/after --since 2026-12-21"),
+    (RUN, "2026-12-21T11:59:59Z", "2026-12-21T12:00:00", None),
+    # A run with no batch (journal_start writes null), one with no purpose, and an end that can't be read: still open.
+    ({**RUN, "batch": None}, IN_RUN, None, "created during run city started 2026-12-20T10:00Z"),
+    ({**RUN, "purpose": None}, IN_RUN, None, "created during run ?/B-1 started 2026-12-20T10:00Z"),
+    ({**RUN, "purpose": "", "batch": ""}, IN_RUN, None, "created during run ? started 2026-12-20T10:00Z"),
+    ({**RUN, "ended": "soon"}, "2026-12-20T16:02:00Z", None, WHY),
 ])
 def test_a_chat_goes_on_review_by_a_run_window_or_since(page: Any, reg: Path, run: object, created: str,
                                                         since: str | None, why: str | None) -> None:
@@ -271,6 +278,24 @@ def test_a_chat_goes_on_review_by_a_run_window_or_since(page: Any, reg: Path, ru
                            recorded(result, reg)]  # REVIEW alone has no repair to offer
     assert result["review_list"] == ([{"id": "id-1", "title": "Notes", "created": created[:19], "why": why}]
                                      if why else [])
+
+
+@pytest.mark.parametrize("dated", [{}, {"created": None}, {"created": "soon"}])
+def test_a_chat_whose_date_is_missing_or_unreadable_is_not_on_review(page: Any, reg: Path,
+                                                                     dated: dict[str, object]) -> None:
+    """Neither a run window nor --since puts it there."""
+    registry(reg, runs=[RUN])
+    listing(page, {"id": "id-1", "title": "Notes", **dated})
+    result = reconcile_chats.run_reconcile(page, reg, since=datetime(2026, 1, 1, tzinfo=timezone.utc))
+    assert page.events == [*opened(reg, runs=1), listed(1), *found(reg, RECONCILED), machine(1), recorded(result, reg)]
+
+
+def test_the_first_window_that_fits_names_the_run_past_one_unreadable_and_one_over(page: Any, reg: Path) -> None:
+    over = {"started": "2026-12-19T10:00:00.000Z", "ended": "2026-12-19T10:30:00.000Z", "purpose": "sea"}
+    registry(reg, runs=[{"started": "soon"}, over, RUN, {**RUN, "purpose": "sky"}])
+    listing(page, live(1, "Notes", IN_RUN))
+    result: Any = reconcile_chats.run_reconcile(page, reg)
+    assert [c["why"] for c in result["review_list"]] == [WHY]
 
 
 def test_review_is_newest_first_and_keeps_the_listing_order_of_a_tie(page: Any, reg: Path) -> None:
@@ -350,15 +375,15 @@ def test_each_name_is_looked_up_when_it_is_called(page: Any, reg: Path, monkeypa
     def cid_of(given: object) -> object:
         return page.act("cid_of", given)
 
-    def review_reason(chat: dict[str, object], *args: object) -> object:
-        return page.act("review_reason", chat["id"], *args)
+    def review_reason(created: object, *args: object) -> object:
+        return page.act("review_reason", created, *args)
 
     monkeypatch.setattr(reconcile_chats, "list_live", list_live)
     monkeypatch.setattr(reconcile_chats, "cid_of", cid_of)
     monkeypatch.setattr(reconcile_chats, "review_reason", review_reason)
     monkeypatch.setattr(chat_pool, "TITLE_GATE_RE", re.compile("mine"))
     page.answers.update({("cid_of", url(1)): ["id-9"], ("api_get_chat", "id-9"): [{"status": 404}],
-                         ("review_reason", "id-2"): ["because"]})
+                         ("review_reason", ""): ["because"]})
     registry(reg, chats=[entry(1)], runs=[RUN])
     result = reconcile_chats.run_reconcile(page, reg, 7, since=since)
     windows = [(RUN["started"], RUN["ended"], RUN)]
@@ -366,8 +391,8 @@ def test_each_name_is_looked_up_when_it_is_called(page: Any, reg: Path, monkeypa
         ("pool", "status", reg), ("cid_of", url(1)),
         *printed("registry: 1 active · 0 retired (delete-queued) · 0 gate-skipped · 1 journaled run(s)"),
         ("list_live", 7), listed(3, " — partial read: partly"), ("cid_of", url(1)), ("api_get_chat", "id-9"),
-        ("pool", "run_windows", reg), ("review_reason", "id-2", windows, since),
-        ("review_reason", "id-3", windows, since),
+        ("pool", "run_windows", reg), ("review_reason", "", windows, since),
+        ("review_reason", BEFORE, windows, since),
         *printed("", f"DEAD    p1: {url(1)} (live 404)", f"ORPHAN  live \"mine: a\" {url(1)} (created 2026-01-02)",
                  f"REVIEW  \"Notes\" {url(2)} (created ; because)", note(1)),
         machine(3, 1, 0, 1, 1), *printed(REPORT_ONLY), recorded(result, reg)]
