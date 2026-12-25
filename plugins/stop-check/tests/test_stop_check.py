@@ -435,6 +435,7 @@ BROKE = "stop-check: the hook itself failed ({}); nothing was checked.\n"
 NOT_INT = "TypeError: int() argument must be a string, a bytes-like object or a real number, not "
 PY_FILES: dict[str, object] = {"name": "n", "files": ["*.py"], "run": ["no-such-program-xyz"]}
 PASSES: dict[str, object] = {**PY_FILES, "run": ["python", "-c", "pass"]}
+SLEEPS: dict[str, object] = {**PY_FILES, "run": ["python", "-c", "import time; time.sleep(30)"]}
 
 
 @pytest.mark.parametrize("raw, stderr", [
@@ -476,20 +477,24 @@ def test_stop_hook_active_counts_by_its_truth(repo: Path, state: Path) -> None:
     ({"checks": ["stray", None, 5, {}, {**PY_FILES, "files": None}]}, 0, ""),
     ({"checks": [{**PY_FILES, "files": 5}]}, 0, BROKE.format("TypeError: 'int' object is not iterable")),
     ({"checks": [{**PY_FILES, "files": "*"}]}, 2, "couldn't start `no-such-program-xyz`"),  # a glob per letter
+    ({"checks": [{**PY_FILES, "files": [5, "*.py"], "exclude": [None]}]}, 2, "couldn't start `no-such-program-xyz`"),
     ({"checks": [{**PY_FILES, "exclude": True}]}, 0, BROKE.format("TypeError: 'bool' object is not iterable")),
     ({"checks": [{**PY_FILES, "run": 5}]}, 0, BROKE.format("TypeError: 'int' object is not iterable")),
     ({"checks": [{**PY_FILES, "run": 5, "name": ""}]}, 0, BROKE.format("TypeError: can only join an iterable")),
     ({"checks": [{**PY_FILES, "run": "\u00a7z", "name": None}]}, 2, "== \u00a7 z (in repo)\n$ \u00a7 z\n"),
     ({"checks": [{**PY_FILES, "timeout": [5]}]}, 0, BROKE.format(NOT_INT + "'list'")),
+    ({"checks": [{**PY_FILES, "timeout": "5.5"}]}, 0,
+     BROKE.format("ValueError: invalid literal for int() with base 10: '5.5'")),
     ({"checks": [], "timeout": {"s": 5}}, 0, BROKE.format(NOT_INT + "'dict'")),
-    ({"checks": [{**PASSES, "timeout": "0"}], "timeout": 60}, 2, "it ran longer than 0 s"),  # a number as text is read
-    ({"checks": [PASSES], "timeout": 0.9}, 2, "it ran longer than 0 s"),  # cut to a whole number
+    ({"checks": [{**SLEEPS, "timeout": "0"}], "timeout": 60}, 2, "it ran longer than 0 s"),  # a number as text is read
+    ({"checks": [SLEEPS], "timeout": 0.9}, 2, "it ran longer than 0 s"),  # cut to a whole number
     ({"checks": [{**PASSES, "timeout": None}], "timeout": 0}, 0, ""),  # 0 is no timeout given: the default
     ({"checks": [PY_FILES], "max_blocks": [1]}, 0, BROKE.format(NOT_INT + "'list'")),
     ({"checks": [PY_FILES], "max_blocks": "0"}, 0, ""),  # the first block is one too many
 ])
 def test_rules_of_the_wrong_type(repo: Path, state: Path, rules: object, code: int, stderr: str) -> None:
-    (repo / ".claude" / "stop-check.json").write_text(json.dumps(rules) if rules != "" else "", encoding="utf-8")
+    text = json.dumps(rules, ensure_ascii=False) if rules != "" else ""  # "\u00a7" is written as UTF-8, not as an escape
+    (repo / ".claude" / "stop-check.json").write_text(text, encoding="utf-8")
     edit(repo / "a.py", "x\n", state)
     r = stop(state)
     assert r.returncode == code and (stderr in r.stderr if code else r.stderr == stderr)
