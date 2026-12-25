@@ -62,11 +62,8 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 if TYPE_CHECKING:  # types only: nothing here runs, so importing this module stays as it was
-    from typing import Any, Literal, TypedDict
     from playwright.sync_api import Page
-    Item = dict[str, Any]  # one image to make: an item of a --list file is parsed JSON (gen_batch adds "_out")
-    GenResult = bool | Literal["skip", "limited"]  # what gen_one returns ("limited" = ChatGPT's image cap)
-    GenSummary = TypedDict("GenSummary", {"ok": int, "skip": int, "fail": int})  # what run() returns
+    from gen_types import GenResult as GenResult, GenSummary as GenSummary, Item as Item  # callers take them from here
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import chat_pool as pool  # noqa: E402
@@ -221,7 +218,7 @@ class Generator:
         self.navigated_url, self.pending_fresh = active, False
         print(f"  reusing pool chat ({pool.count_for(self.purpose, self.reg)}/{pool.cap(self.reg)}): {active}")
 
-    def _diag_shot(self, slug: str, tag: str) -> None:
+    def _diag_shot(self, slug: object, tag: str) -> None:
         """Screenshot + the first visible text, so a covered composer can be SEEN next
         time instead of guessed at. Written to %TEMP% (the repo is public). Never raises."""
         try:
@@ -315,14 +312,17 @@ class Generator:
         page.wait_for_timeout(600)
         # Upload the ref FIRST, THEN snapshot: the ref must be part of the `before`
         # baseline or it looks like a brand-new file_id and gets captured as the result.
-        if item.get("ref") and not attach_refs(page, item["ref"]):
+        if (ref := item.get("ref")) and not attach_refs(page, ref):
             # never send a prompt whose references did not attach: ChatGPT either asks for them (no image)
             # or invents the marks. False = the caller's one retry, then the row fails loudly.
             print(f"FAIL (reference upload) {item['slug']}: prompt NOT sent")
             return False
         before = {file_id(s) for s in get_gen_imgs(page)}
         asst_before = len(self._assistant_texts())    # only replies AFTER this send can be a cap reply
-        if not type_prompt(page, item["prompt"]):
+        prompt = item["prompt"]
+        if not isinstance(prompt, str):
+            raise AttributeError(f"{type(prompt).__name__!r} object has no attribute 'split'")  # as in type_prompt
+        if not type_prompt(page, prompt):
             print(f"FAIL (composer never held the full prompt) {item['slug']}")
             return False
         send_time = send_prompt(page)

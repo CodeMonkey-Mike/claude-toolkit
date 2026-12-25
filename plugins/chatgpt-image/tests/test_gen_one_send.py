@@ -47,7 +47,7 @@ def test_with_no_page_and_no_file_it_stops_on_the_page_check(world: Any) -> None
 
 
 class NoComposer(gen_images.Generator):
-    def _click_composer(self, item: dict[str, Any]) -> bool:
+    def _click_composer(self, item: gen_images.Item) -> bool:
         print(f"(no composer for {item['slug']})")
         return False
 

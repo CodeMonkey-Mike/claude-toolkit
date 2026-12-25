@@ -80,9 +80,9 @@ def normalize_items(raw: list[Item], outdir: Path, prefix: str) -> list[Item]:
     shared = project_folders.folder("shared_assets") or Path.cwd()
     for i, it in enumerate(raw):
         if "file" in it:
-            f = Path(it["file"])
+            f = project_folders.as_path(it["file"])
             out = f if f.is_absolute() else (shared / f).resolve()
-            item = {
+            item: Item = {
                 "image_id": it.get("image_id") or f"file{i + 1}",
                 "slug": it.get("slug") or _slug_from_file(out),
                 "prompt": it["prompt"],
@@ -90,10 +90,18 @@ def normalize_items(raw: list[Item], outdir: Path, prefix: str) -> list[Item]:
                 "_out": out,
             }
         else:
-            item = dict(it)
-            item["_out"] = outdir / f"{prefix}-{it['image_id']}-{it['slug']}.png"
+            dict(it)  # an item that is no object stops here, with what dict() says about it
+            out = outdir / f"{prefix}-{it['image_id']}-{it['slug']}.png"
+            item = {**it, "_out": out}
         items.append(item)
     return items
+
+
+def _out_of(item: Item) -> Path:
+    """The item's own out path (normalize_items puts it there); one without it is a KeyError."""
+    if "_out" not in item:
+        raise KeyError("_out")
+    return Path(item["_out"])
 
 
 class BatchGenerator(Generator):
@@ -110,7 +118,7 @@ class BatchGenerator(Generator):
         self.chat_url = chat_url                 # pinned /c/ chat (no registration)
 
     def out_path(self, item: Item) -> Path:
-        return Path(item["_out"])
+        return _out_of(item)
 
     def ensure_chat(self) -> None:
         if self.chat_url:
@@ -198,7 +206,7 @@ def _refuse_broll_under_shared_assets(items: list[Item]) -> None:
     shared = project_folders.folder("shared_assets")
     root = shared.resolve() if shared else None
     for it in items:
-        out = Path(it["_out"]).resolve()
+        out = _out_of(it).resolve()
         if root and (out == root or root in out.parents):
             sys.exit(f"ERROR: refusing to write b-roll under the shared assets "
                      f"tree ({out}). Use --batch or --outdir at the project "
@@ -218,7 +226,7 @@ def main() -> None:
         _refuse_broll_under_shared_assets(items)
 
     for it in items:                     # the JS mkdir'd each item's parent
-        Path(it["_out"]).parent.mkdir(parents=True, exist_ok=True)
+        _out_of(it).parent.mkdir(parents=True, exist_ok=True)
 
     purpose = args.purpose or ("broll" if _is_broll(args.prefix) else args.prefix)
     g = BatchGenerator(args.prefix, outdir, purpose=purpose,

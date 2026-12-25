@@ -56,16 +56,11 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 from error_line import first_line
 if TYPE_CHECKING:  # types only: nothing here runs, so importing this module stays as it was
-    from collections.abc import Generator, Mapping
-    from typing import Any, NotRequired, TypedDict
+    from collections.abc import Generator
     from playwright.sync_api import BrowserContext, Page, Playwright
-    RegPath = str | Path | None  # a registry file (gen_batch passes --registry as a str); None = REG
-    Entry = dict[str, Any]  # one record of the registry file (a chat, a run, last_reconcile): parsed JSON
-    ManualDelete = TypedDict("ManualDelete", {"url": str, "title": str, "at": str})
-    Registered = TypedDict("Registered", {"url": str, "title": str, "unverified": NotRequired[bool]})
-    Registry = TypedDict("Registry", {"cap": NotRequired[int], "chats": list[Entry], "retired": list[Entry],
-        "title_gate_skipped": NotRequired[list[Entry]], "runs": NotRequired[list[Entry]],
-        "last_reconcile": NotRequired[Entry], "manual_deletes": NotRequired[list[ManualDelete]]})
+    from registry_types import (  # "x as x": the scripts take the types from here, as pool.x
+        Chat as Chat, Entry as Entry, ManualDelete as ManualDelete, Registered as Registered, Registry as Registry,
+        RegPath as RegPath, Run as Run, Summary)
 
 # %LOCALAPPDATA%\Google\Chrome\: the ONE chatgpt profile, and the registry beside it.
 CHROME_DIR = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / "Google" / "Chrome"
@@ -136,7 +131,7 @@ def count_for(purpose: str, reg_path: RegPath = None) -> int:
     return (c.get("count") or 0) if c else 0
 
 
-def _push_retired(d: Registry, chat: Entry, reason: str) -> None:
+def _push_retired(d: Registry, chat: Chat, reason: str) -> None:
     if not chat or not chat.get("url"):
         return
     if any(x.get("url") == chat["url"] for x in d["retired"]):
@@ -162,7 +157,7 @@ def register_new_chat(purpose: str, url: str, batch: str | None = None, title: s
     for old in [x for x in d["chats"] if x.get("purpose") == purpose]:
         _push_retired(d, old, "rotated: replaced by a fresh chat")
     d["chats"] = [x for x in d["chats"] if x.get("purpose") != purpose]
-    entry = {"purpose": purpose, "url": url, "count": 0, "created_at": now_iso_z()}
+    entry: Chat = {"purpose": purpose, "url": url, "count": 0, "created_at": now_iso_z()}
     if batch:
         entry["batch"] = batch
     if title:
@@ -381,18 +376,20 @@ def journal_end(rid: str | None, reg_path: RegPath = None, **fields: object) -> 
     for r in d.get("runs", []):
         if r.get("id") == rid:
             r["ended"] = now_iso_z()
-            r.update({k: v for k, v in fields.items() if v is not None})
+            for name, value in fields.items():
+                if value is not None:
+                    r[name] = value
             save(d, reg_path)
             return
 
 
-def run_windows(reg_path: RegPath = None) -> list[tuple[str | None, str | None, Entry]]:
+def run_windows(reg_path: RegPath = None) -> list[tuple[str | None, str | None, Run]]:
     """[(started, ended|None, run)] for the reconcile REVIEW class."""
     return [(r.get("started"), r.get("ended"), r) for r in load(reg_path).get("runs", [])
             if r.get("started")]
 
 
-def set_last_reconcile(summary: Mapping[str, object], reg_path: RegPath = None) -> None:
+def set_last_reconcile(summary: Summary, reg_path: RegPath = None) -> None:
     """Persist the latest reconcile counts (+ the review list) so cleanup's dry-run can
     show them without opening a browser."""
     d = load(reg_path)
@@ -458,7 +455,7 @@ def probe_session(name: str, reg_path: RegPath = None) -> Generator[Page]:
                 pass
 
 
-def get_retired(reg_path: RegPath = None) -> list[Entry]:
+def get_retired(reg_path: RegPath = None) -> list[Chat]:
     return load(reg_path)["retired"]
 
 
@@ -470,7 +467,7 @@ def remove_retired(url: str, reg_path: RegPath = None) -> None:
         save(d, reg_path)
 
 
-def record_gate_skip(chat: Entry, note: str | None, reg_path: RegPath = None) -> None:
+def record_gate_skip(chat: Chat, note: str | None, reg_path: RegPath = None) -> None:
     """A retired chat the title gate refused: off the retired queue (retry can never
     succeed) but kept on record for a human."""
     d = load(reg_path)
@@ -489,7 +486,9 @@ def requeue_gate_skipped(url: str, reg_path: RegPath = None) -> bool:
     if not hit:
         return False
     d["title_gate_skipped"] = [x for x in d.get("title_gate_skipped", []) if x.get("url") != url]
-    chat = {k: v for k, v in hit.items() if k not in ("gate_skipped_at", "gate_note")}
+    chat = hit.copy()
+    chat.pop("gate_skipped_at", None)
+    chat.pop("gate_note", None)
     _push_retired(d, chat, "requeued: live title healed back to the gated title")
     save(d, reg_path)
     return True

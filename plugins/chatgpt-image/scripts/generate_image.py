@@ -104,7 +104,7 @@ def main() -> None:
 
     base = Path(args.images_base) if args.images_base else gen_images.default_images_base()
     outdir = base / (args.subdir or gen_images.subdir_for(args.prefix))
-    item = {
+    item: gen_images.Item = {
         "image_id": args.image_id, "slug": args.slug, "prompt": prompt,
         "ref": refs or None,
         "_out": outdir / f"{args.prefix}-{args.image_id}-{args.slug}.png",

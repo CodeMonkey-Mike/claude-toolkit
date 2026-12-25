@@ -43,10 +43,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, overload
 
 if TYPE_CHECKING:  # types only: nothing here runs
-    from typing import Any
-
-    # (project root, the settings file's parsed JSON); (None, {}) when the project has no file.
-    Loaded = tuple[Path | None, dict[str, Any]]
+    # (project root, the settings file's parsed JSON, whatever it holds); (None, {}) when the project has no file.
+    Loaded = tuple[Path | None, object]
 
 ENV = "CHATGPT_IMAGE_SETTINGS"
 FILE_NAME = "chatgpt-image.json"
@@ -86,9 +84,31 @@ def _settings() -> tuple[Path | None, Loaded]:
     return f, _loaded[f]
 
 
-def _resolve(root: Path | None, value: str, fmt: dict[str, object] | None) -> Path:
+def _value_of(data: object, key: str) -> object:
+    """The settings' value for `key`, or None. Settings that are no object: the error their .get would give."""
+    if not isinstance(data, dict):
+        raise AttributeError(f"{type(data).__name__!r} object has no attribute 'get'")
+    return data.get(key)
+
+
+def as_path(value: object) -> Path:
+    """The path that a value of somebody's JSON file names. One that is not text: the error Path itself gives."""
+    if not isinstance(value, (str, Path)):
+        raise TypeError("argument should be a str or an os.PathLike object where __fspath__ returns a str, "
+                        f"not {type(value).__name__!r}")
+    return Path(value)
+
+
+def _filled(value: object, fmt: dict[str, object]) -> str:
+    """The value with its placeholders filled. One that is not text: the error its .format would give."""
+    if not isinstance(value, str):
+        raise AttributeError(f"{type(value).__name__!r} object has no attribute 'format'")
+    return value.format(**fmt)
+
+
+def _resolve(root: Path | None, value: object, fmt: dict[str, object] | None) -> Path:
     assert root is not None  # a value is only ever read from a settings file, so root is its project
-    p = Path(value.format(**fmt) if fmt else value)
+    p = as_path(_filled(value, fmt) if fmt else value)
     return p if p.is_absolute() else root / p
 
 
@@ -101,7 +121,7 @@ def folder(key: str, flag: str | None = None, **fmt: object) -> Path | None:
     With `flag` (the command-line option that can stand in for it), a missing key stops the run
     with a message saying how to fix it. `fmt` fills placeholders such as {batch}."""
     f, (root, data) = _settings()
-    value = data.get(key)
+    value = _value_of(data, key)
     if not value:
         if flag:
             found = f"the settings file in force is {f}" if f else \
@@ -115,7 +135,9 @@ def folder(key: str, flag: str | None = None, **fmt: object) -> Path | None:
 def folders(key: str) -> list[Path]:
     """A list setting (reference_dirs) as absolute paths; [] when the project names none."""
     _, (root, data) = _settings()
-    value = data.get(key) or []
+    value = _value_of(data, key) or []
     if isinstance(value, str):
         value = [value]
+    if not isinstance(value, (list, dict)):  # an object gives its keys
+        raise TypeError(f"{type(value).__name__!r} object is not iterable")
     return [_resolve(root, v, None) for v in value]

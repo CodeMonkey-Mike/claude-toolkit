@@ -317,14 +317,15 @@ def heal_titles(page: Page, reg_path: pool.RegPath = None) -> HealResult:
     return {"healed": healed, "failed": failed}
 
 
-def _with_provenance(groups: list[tuple[list[pool.Entry], bool, str]]
-                     ) -> Iterator[tuple[pool.Entry, re.Match[str], bool, str]]:
+def _with_provenance(groups: list[tuple[list[pool.Chat], bool, str]]
+                     ) -> Iterator[tuple[pool.Chat, re.Match[str], bool, str]]:
     """The entries heal_titles may touch, in turn, each with the match of its /c/ id, whether a heal requeues it, and
     its group's tag. Provenance is a recorded title that passes the gate; an entry without one, or without a /c/ url,
     is never touched."""
     for lst, requeue, tag in groups:
         for c in lst:
-            if not c.get("title") or not pool.TITLE_GATE_RE.match(c["title"]):
+            title = c.get("title")
+            if not title or not pool.TITLE_GATE_RE.match(title):
                 continue  # no provenance — never touch
             m = CHAT_ID_RE.search(str(c.get("url") or ""))
             if not m:
@@ -339,24 +340,24 @@ def _title_drifted(live: ChatStatus) -> bool:
     return not pool.TITLE_GATE_RE.match(live.get("title") or "")  # matched: compliant, nothing to heal
 
 
-def _rename_back(page: Page, m: re.Match[str], c: pool.Entry) -> RenameResult:
+def _rename_back(page: Page, m: re.Match[str], c: pool.Chat) -> RenameResult:
     """Put the entry's recorded title back on the live chat (_RENAME_JS reads it back). An error is a failed rename,
     its first line the note."""
     try:
-        return page.evaluate(_RENAME_JS, {"cid": m.group(1), "title": c["title"]})
+        return page.evaluate(_RENAME_JS, {"cid": m.group(1), "title": c.get("title")})
     except Exception as e:
         return {"ok": False, "note": first_line(e)}
 
 
-def _report_healed(c: pool.Entry, live: ChatStatus, tag: str, requeue: bool, reg_path: pool.RegPath) -> None:
+def _report_healed(c: pool.Chat, live: ChatStatus, tag: str, requeue: bool, reg_path: pool.RegPath) -> None:
     """Say the entry was healed; a gate-skipped one is requeued for deletion, and that is said too."""
     print(f"  [heal] {tag} {c.get('purpose', '?')}: live title "
-          f"{(live.get('title') or '')!r} -> {c['title']!r}")
+          f"{(live.get('title') or '')!r} -> {c.get('title')!r}")
     if requeue and pool.requeue_gate_skipped(c["url"], reg_path):
         print("         requeued for deletion (was title_gate_skipped)")
 
 
-def _report_failed(c: pool.Entry, r: RenameResult, tag: str) -> None:
+def _report_failed(c: pool.Chat, r: RenameResult, tag: str) -> None:
     print(f"  [heal] FAILED {tag} {c.get('purpose', '?')}: {c.get('url')} "
           f"- {r and r.get('note')}")
 
