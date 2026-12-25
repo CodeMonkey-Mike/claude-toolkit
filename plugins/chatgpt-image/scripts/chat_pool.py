@@ -60,8 +60,8 @@ if TYPE_CHECKING:  # types only: nothing here runs, so importing this module sta
     from collections.abc import Generator
     from playwright.sync_api import BrowserContext, Page, Playwright
     from registry_types import (  # "x as x": the scripts take the types from here, as pool.x
-        Chat as Chat, Entry as Entry, ManualDelete as ManualDelete, Registered as Registered, Registry as Registry,
-        RegPath as RegPath, Run as Run, Summary)
+        Chat as Chat, LastReconcile as LastReconcile, ManualDelete as ManualDelete, Registered as Registered,
+        Registry as Registry, RegPath as RegPath, Run as Run, Summary)
 
 # %LOCALAPPDATA%\Google\Chrome\: the ONE chatgpt profile, and the registry beside it.
 CHROME_DIR = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / "Google" / "Chrome"

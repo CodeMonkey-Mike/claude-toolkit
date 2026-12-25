@@ -29,7 +29,7 @@ NAMES = {"datetime": datetime.datetime, "timezone": datetime.timezone, "Path": p
 FUNCTIONS = {
     "batch_status_map": "() -> 'dict[str, object]'",
     "build_plan": "(reg: 'pool.Registry', statuses: 'dict[str, object]', retire_purposes: 'set[str]') -> 'Plan'",
-    "print_last_reconcile": "(lr: 'pool.Entry | None') -> 'None'",
+    "print_last_reconcile": "(lr: 'pool.LastReconcile | None') -> 'None'",
     "approved_deletes": "(page: 'Page', path: 'str', reg_path: 'pool.RegPath' = None) -> 'tuple[int, int]'",
     "main": "() -> 'None'",
 }

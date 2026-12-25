@@ -71,9 +71,6 @@ if TYPE_CHECKING:  # Python 3.12's own TypedDict does not know extra_items (PEP 
         ended: str | None  # None while it runs, and for good when it was killed
 
 
-Entry = Chat | LastReconcile  # one record that is no run, as delete_chats.print_last_reconcile takes it
-
-
 class Registry(TypedDict):
     """The file."""
     cap: NotRequired[int]

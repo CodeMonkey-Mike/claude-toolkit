@@ -132,7 +132,7 @@ def _retire_reason(c: pool.Chat, statuses: dict[str, object], retire_purposes: s
     return None
 
 
-def print_last_reconcile(lr: pool.Entry | None) -> None:
+def print_last_reconcile(lr: pool.LastReconcile | None) -> None:
     if not lr:
         print("  last reconcile: never run — a live cleanup (or reconcile_chats.py) "
               "runs it")
