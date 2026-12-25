@@ -87,8 +87,10 @@ in the repo that `-C`, `--git-dir` and `--work-tree` name. A command that pushes
 for it (a repo spelled two ways, `-C ../other` and `-C ../other/`, is read twice). A branch written as
 `"$(git branch --show-current)"` is the one of the call's own folder, also in `git -C ../other push origin "$(...)"`:
 the shell runs the `$(...)` there, before the push. All the git calls of one hook run share 5 seconds, half of the 10
-that Claude Code gives the hook. A git that hasn't answered by then is stopped and not waited for. Its repo, and one
-whose turn comes after that, has no known branch, and a bare push from it is let through (What it does not catch).
+that Claude Code gives the hook. A git that hasn't answered by then is stopped and not waited for (with
+`Git\cmd\git.exe` first on the PATH, only that wrapper is stopped: the real git behind it stays until its folder
+answers). Its repo, and one whose turn comes after that, has no known branch, and a bare push from it is let through
+(What it does not catch).
 
 ### How a command is read
 
