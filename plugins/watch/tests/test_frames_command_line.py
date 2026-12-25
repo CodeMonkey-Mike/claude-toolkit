@@ -77,10 +77,16 @@ def ffmpeg_command(folder: Path, picture: str, max_frames: str, *time_range: str
     # each option alone
     (("--fps", "0.5"), "fps=0.5,scale=512:-2", "100", (), 0.5, 50, False),
     (("--fps", "1"), "fps=1.0,scale=512:-2", "100", (), 1.0, 100, False),
+    (("--fps", "0"), "fps=0.0,scale=512:-2", "100", (), 0.0, 1, False),
+    # --fps is capped at MAX_FPS (2), and the target follows from the capped one
+    (("--fps", "2"), "fps=2.0,scale=512:-2", "100", (), 2.0, 200, False),
+    (("--fps", "5"), "fps=2.0,scale=512:-2", "100", (), 2.0, 200, False),
     (("--resolution", "256"), "fps=0.6,scale=256:-2", "100", (), 0.6, 60, False),
     (("--max-frames", "10"), "fps=0.1,scale=512:-2", "10", (), 0.1, 10, False),
     (("--start", "1:20"), "fps=2.0,scale=512:-2", "100", ("-ss", "80.000"), 2.0, 40, True),
     (("--end", "20"), "fps=2.0,scale=512:-2", "100", ("-to", "20.000"), 2.0, 40, True),
+    # --max-frames also limits the budget of a range
+    (("--start", "80", "--max-frames", "10"), "fps=0.5,scale=512:-2", "10", ("-ss", "80.000"), 0.5, 10, True),
     # all of them, in another order
     (("--end", "0:50", "--max-frames", "9", "--start", "10", "--fps", "0.25", "--resolution", "128"),
      "fps=0.25,scale=128:-2", "9", ("-ss", "10.000", "-to", "50.000"), 0.25, 10, True),
