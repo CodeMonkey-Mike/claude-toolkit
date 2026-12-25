@@ -93,8 +93,8 @@ from placement_orphans import rule_orphan_script, staged_orphans  # noqa: E402
 from placement_path_rules import path_reason  # noqa: E402
 from placement_pointers import rule_dead_pointer, staged_dead_pointers  # noqa: E402
 from placement_report import report_only  # noqa: E402
-from placement_rules_file import (check_fix, checked_modes, fill_and_check_settings, needed_settings,  # noqa: E402
-                                  read_rules)
+from placement_rules_file import (checked_fix, checked_modes, checked_setting, fill_and_check_settings,  # noqa: E402
+                                  is_object, needed_settings, read_rules)
 from placement_shape import Rules, RulesError  # noqa: E402
 from placement_skills import skill_roots  # noqa: E402
 from placement_temp_folder import rule_temp_folder  # noqa: E402
@@ -110,20 +110,21 @@ footer = (  # under the first four rules' findings; a repo replaces it with its 
 
 # ── the rules file ───────────────────────────────────────────────────────────────────────────────────────────────────
 
-DEFAULTS = {("temp", "folder"): "tmp", ("scripts", "max_text_bytes"): 2_000_000, ("fix_footer",): footer}
+DEFAULTS: dict[tuple[str, ...], str | int] = {
+    ("temp", "folder"): "tmp", ("scripts", "max_text_bytes"): 2_000_000, ("fix_footer",): footer}
 
 
 def load_rules(path: Path) -> Rules:
     """The rules file, checked: every rule has a mode; every setting a rule that is on reads is there, with the right
     type; a setting only rules that are off read may be left out (it gets an empty default). The file's "fix" section
     replaces those rules' fix messages."""
-    cfg = read_rules(path)
-    modes = checked_modes(cfg, path)
+    read = read_rules(path)
+    cfg: dict[str, object] = read if is_object(read) else {}      # any other JSON gives no modes: checked_modes says so
+    modes = checked_modes(cfg.get("modes"), path)
     fill_and_check_settings(cfg, needed_settings(modes), DEFAULTS, path)
-    check_fix(cfg["fix"], path)
-    FIX.update(cfg["fix"])
+    FIX.update(checked_fix(checked_setting(cfg["fix"], ("fix",), dict, path), path))
     global footer
-    footer = cfg["fix_footer"]
+    footer = checked_setting(cfg["fix_footer"], ("fix_footer",), str, path)
     return cast(Rules, cfg)
 
 # ── one run ──────────────────────────────────────────────────────────────────────────────────────────────────────────
