@@ -1,7 +1,7 @@
 {
   "name": "kitchen",
-  "version": "0.3.0",
-  "description": "A small crew for one order: a chef that plans tickets and never edits code, cooks that each build one ticket in their own git worktree, and a taster that checks every branch before it joins the order's one pull request. Each repo supplies its own rules in .claude/kitchen.md.",
+  "version": "0.4.0",
+  "description": "A small crew for one order: a chef that plans tickets and never edits code, cooks that each build one ticket in their own git worktree, and a taster that checks every branch before its pull request into the order's branch; the order then goes into the default branch as one pull request. Each repo supplies its own rules in .claude/kitchen.md.",
   "author": {
     "name": "CodeMonkey Mike"
   },

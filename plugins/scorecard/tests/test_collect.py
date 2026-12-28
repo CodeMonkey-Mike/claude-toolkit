@@ -139,3 +139,35 @@ def test_a_merge_not_fetched_yet_is_said_and_nothing_of_that_repo_is_saved(shop:
     shop.github[1]["mergeCommit"]["oid"] = real
     assert run("collect", shop.results)[0] == 0
     assert pairs(shop) == [(1, 2, 1)]
+
+
+@pytest.mark.parametrize("branch, body, by", [
+    ("kitchen/o1-t1", "", "kitchen"),
+    ("task/o1-t1-four", "", "kitchen"),
+    ("feat/o1-shop", "What it does.\n\nBuilt by the kitchen: o1, 2 tickets (chef, cooks, tasters).", "kitchen"),
+    ("feat/by-hand", "What it does.", "session"),
+])
+def test_whose_pull_request_it_is(shop: Any, run: Run, branch: str, body: str, by: str) -> None:
+    shop.merge(1, "Add four", {"app.py": START + "four = 4\n"}, branch=branch, body=body)
+    assert run("collect", shop.results)[0] == 0
+    assert [p["by"] for p in shop.rows("pr")] == [by]
+
+
+@pytest.mark.parametrize("order, ticket", [("feat/o1", "task/o1-t1"), ("kitchen/o1-shop", "kitchen/o1-t1-six")])
+def test_a_ticket_merged_into_its_orders_branch_takes_no_line_of_the_default_branch(
+        shop: Any, run: Run, order: str, ticket: str) -> None:
+    """The newest merge is a ticket's, into its order's branch. The line it fixes came straight onto main, from no pull request."""
+    shop.git("commit", "-q", "--allow-empty", "-m", "before")
+    shop.merge(1, "Add a page", {"page.py": "page = 1\n"})
+    shop.git("branch", order)
+    shop.commit({"app.py": START + "four = 5\n"}, "four, by hand")
+    shop.merge(2, "Add five", {"five.py": "five = 5\n"})
+    shop.merge(3, "Fix four", {"app.py": START + "four = 4\n"})
+    shop.git("checkout", "-q", order)
+    shop.git("checkout", "-q", "-b", ticket)
+    shop.commit({"six.py": "six = 6\n"}, "six")
+    shop.git("checkout", "-q", order)
+    shop.git("merge", "-q", "--no-ff", "-m", "Merge #4", ticket)
+    shop.say_merged(4, "Add six", branch=ticket, base=order)
+    assert run("collect", shop.results)[0] == 0
+    assert pairs(shop) == []

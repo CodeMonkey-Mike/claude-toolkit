@@ -13,7 +13,7 @@ from score_log import ScoreError
 CONFIG_NAME = "scorecard.json"
 WORKING = ("cooking", "tasting")
 MOST = 1000                 # GitHub's search gives no more
-PR_FIELDS = "number,title,body,headRefName,mergedAt,mergeCommit,author"
+PR_FIELDS = "number,title,body,headRefName,baseRefName,mergedAt,mergeCommit,author"
 
 
 @dataclass(frozen=True)
@@ -38,13 +38,16 @@ class PullRequest:
     title: str
     body: str
     branch: str
+    base: str               # the branch it merged into
     merged_at: str
     merge: str
     ours: bool
 
     @property
     def by(self) -> str:
-        return "other" if not self.ours else "kitchen" if self.branch.startswith("kitchen/") else "session"
+        """The kitchen's are its tickets' branches, and an order's own (feat/...), which its text names."""
+        kitchen = self.branch.startswith(("kitchen/", "task/")) or "Built by the kitchen:" in self.body
+        return "other" if not self.ours else "kitchen" if kitchen else "session"
 
 
 @dataclass
@@ -219,7 +222,8 @@ def parse_pull_request(raw: dict[str, object], where: str, ours: str) -> PullReq
     merge = text(as_dict(raw.get("mergeCommit"), f"{where}: mergeCommit"), "oid", where)
     author = text(as_dict(raw.get("author"), f"{where}: author"), "login", where, "")
     return PullRequest(number, text(raw, "title", where), text(raw, "body", where, ""),
-                       text(raw, "headRefName", where), text(raw, "mergedAt", where), merge, ours in ("", author))
+                       text(raw, "headRefName", where), text(raw, "baseRefName", where),
+                       text(raw, "mergedAt", where), merge, ours in ("", author))
 
 
 def fetch_merged(repo: Repo, since: str) -> list[PullRequest]:

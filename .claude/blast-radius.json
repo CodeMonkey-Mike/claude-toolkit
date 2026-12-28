@@ -6,8 +6,8 @@
      "why": "A force push rewrites history that others built on, so push a new commit instead."},
 
     {"name": "own-branches-only", "size": "deny", "builtin": "delete-remote-branch",
-     "allow": ["kitchen/*", "orders/*"],
-     "why": "Only the kitchen's own remote branches (kitchen/*, orders/*) are deleted; any other is someone's work."},
+     "allow": ["kitchen/*", "orders/*", "task/*"],
+     "why": "Only the kitchen's own remote branches (kitchen/*, orders/*, task/*) are deleted; any other is someone's work."},
 
     {"name": "no-push-to-master", "size": "kitchen", "builtin": "push-to-default-branch",
      "why": "Every change reaches master through a pull request, so push your own branch instead."},

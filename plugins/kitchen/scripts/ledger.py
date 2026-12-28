@@ -3,7 +3,7 @@
 
     python ledger.py init <dir> --order <order file> --title "<what the order is>" [--fresh]
     python ledger.py add <dir> T1 "persona-lint: a known-bad entry fails" [--after T0]
-    python ledger.py set <dir> T1 cooking [--branch kitchen/s1-T1-persona-lint] [--note "..."]
+    python ledger.py set <dir> T1 cooking [--branch task/s1-t1-persona-lint] [--pr 14] [--note "..."]
     python ledger.py order <dir> --branch feat/s1-voice  # the order's own branch; then --pr 14, --review-round, --merged
     python ledger.py bump <dir> T1 taster_fail          # or cook_round, bot_round
     python ledger.py waiting <dir> "Mike: ..."           # the one thing the kitchen needs from Mike; --clear to empty
@@ -17,10 +17,10 @@
 the earlier ledger is for the same order and isn't finished: a stopped order is picked up, not started again
 (`--fresh` starts it again anyway).
 
-States, in order: planned, cooking, tasting, joined (on the order's branch), merged; or blocked, dropped. The order has one
-branch and one pull request (since 0.3.0), so its branch, its PR and its review rounds are the order's, and `order
---merged` turns every joined ticket into merged. Before 0.3.0 each ticket had its own PR: at-the-pass meant that PR was
-under review.
+States, in order: planned, cooking, tasting, at-the-pass (its PR is open and under review), joined (that PR is merged into
+the order's branch), merged; or blocked, dropped. The order has a branch and a pull request of its own (since 0.3.0): `order`
+records them, and `order --merged` turns every joined ticket into merged. Before 0.3.0 a ticket's PR went straight into the
+default branch, from at-the-pass to merged.
 Every change is stamped (UTC) in the ticket's history and in the timeline, so a finished ledger shows how long each
 ticket took, how many times the taster sent it back, and how many review rounds it needed.
 """
@@ -36,7 +36,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import NotRequired, TypedDict
 
-STATES = ["planned", "cooking", "tasting", "joined", "at-the-pass", "merged", "blocked", "dropped"]
+STATES = ["planned", "cooking", "tasting", "at-the-pass", "joined", "merged", "blocked", "dropped"]
 COUNTERS = ["cook_round", "taster_fail", "bot_round"]
 COUNTER_HEADINGS = {"cook_round": "Cook rounds", "taster_fail": "Taster fails", "bot_round": "Review rounds"}
 

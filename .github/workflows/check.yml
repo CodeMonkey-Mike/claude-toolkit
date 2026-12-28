@@ -6,6 +6,7 @@ name: Check
 
 on:
   pull_request:
+    branches: [master]  # not on a kitchen ticket's PR, whose base is its order's branch (Mike, 2026-12-28)
   push:
     branches: [master]
 

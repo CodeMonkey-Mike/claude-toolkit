@@ -9,7 +9,8 @@ file's path, or run it unattended: `python <toolkit>/plugins/kitchen/scripts/run
 
 ## The pieces, if you already know them
 
-<Optional. A list the chef can turn into tickets, about ten at most. They go out together as one pull request.
+<Optional. A list the chef can turn into tickets, about ten at most. Each gets a pull request into the
+order's branch, and the order goes into the default branch as one.
 Leave it out and the chef splits the work itself.>
 
 ## Rules for this order
