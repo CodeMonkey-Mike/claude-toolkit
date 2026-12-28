@@ -1,5 +1,5 @@
 {
-  "about": "Where files may live in claude-toolkit, read by its own file-placement plugin (plugins/file-placement). Every plugin is one folder under plugins/ and holds its own code, docs, hooks and tests. Change it only with Mike's OK.",
+  "about": "Where files may live in monkeystack, read by its own file-placement plugin (plugins/file-placement). Every plugin is one folder under plugins/ and holds its own code, docs, hooks and tests. Change it only with Mike's OK.",
 
   "modes_about": "enforce = blocks a commit and is reported at the end of every Claude turn (dead-pointer and orphan-script at commit only). report = listed by a full scan only. off = never runs: this repo has no areas, no shared library and nothing that moved out.",
   "modes": {

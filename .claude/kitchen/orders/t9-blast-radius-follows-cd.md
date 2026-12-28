@@ -14,7 +14,7 @@ around a refusal: each false alarm blocks a ticket and waits for Mike. Run unatt
      T8's taster found 5 calls in T5 and T6 that build a stand-in repo with `cd <stand-in> && cat >
      .claude/settings.json` (or `blast-radius.json`), now refused here. Find them by replaying T5 to T8's Bash and
      PowerShell calls against master's rules (the old ledgers are `.claude/kitchen/ledger-*.md`; the cooks' and
-     tasters' transcripts are under `~/.claude/projects/C--Users-mnede-Documents-Claude-claude-toolkit/<session>/
+     tasters' transcripts are under `~/.claude/projects/C--Users-mnede-Documents-Claude-monkeystack/<session>/
      subagents/`, each `.meta.json` naming the agent).
    - **misses:** `cd .claude && echo x > blast-radius.json` or `cd src && sed -i s/a/b/ middleware.ts` reads
      `blast-radius.json` and `middleware.ts` at the repo's top, so no rule matches.

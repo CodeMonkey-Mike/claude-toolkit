@@ -1,4 +1,4 @@
-# claude-toolkit kitchen
+# MonkeyStack kitchen
 
 _This repo's rules for the kitchen plugin's chef, cook and taster (its own `plugins/kitchen`, roadmap K12; switched on
 here 2026-12-11, kitchen rollout Phase 1). Each agent reads this file before it starts._
@@ -6,7 +6,7 @@ here 2026-12-11, kitchen rollout Phase 1). Each agent reads this file before it 
 ## The repo
 
 - **Default branch:** master
-- **Main checkout:** `C:\Users\mnede\Documents\Claude\claude-toolkit`.
+- **Main checkout:** `C:\Users\mnede\Documents\Claude\monkeystack`.
   - Other repos run scripts straight from this folder (`CLAUDE.md` lists them), so what its master holds is live for
     them.
   - The chef never edits, commits, stashes or switches branches in it. It only fetches and fast-forwards after a
@@ -19,7 +19,7 @@ here 2026-12-11, kitchen rollout Phase 1). Each agent reads this file before it 
 - **Folder:** `.claude/kitchen` in the main checkout.
   - The ledger files are git-ignored.
   - The orders in `.claude/kitchen/orders/` are tracked. This repo is public, so an order is public too.
-- **Command** (the chef's `LEDGER`): `python C:/Users/mnede/Documents/Claude/claude-toolkit/plugins/kitchen/scripts/ledger.py`
+- **Command** (the chef's `LEDGER`): `python C:/Users/mnede/Documents/Claude/monkeystack/plugins/kitchen/scripts/ledger.py`
   with the folder `.claude/kitchen`, run from the main checkout.
 
 ## The crew
@@ -45,15 +45,15 @@ here 2026-12-11, kitchen rollout Phase 1). Each agent reads this file before it 
 - **Push:** `git -c http.version=HTTP/1.1 push -u origin <branch>`.
 - **Commit trailer:** `Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>`
 - **gh:** `"C:\Program Files\GitHub CLI\gh.exe"`. An agent's shell often has no `gh` on its PATH.
-- **Open a PR:** `gh pr create --repo CodeMonkey-Mike/claude-toolkit --base master --title "..." --body-file -`.
+- **Open a PR:** `gh pr create --repo CodeMonkey-Mike/monkeystack --base master --title "..." --body-file -`.
   - The body goes on stdin (a heredoc), so no file is written: the chef has no Write tool.
   - The body's last line is `🤖 Generated with [Claude Code](https://claude.com/claude-code)`.
 - **Reviews:** `claude[bot]` reviews every PR by itself, in about 3 to 10 minutes. Read the verdict with
-  `gh pr view <n> --repo CodeMonkey-Mike/claude-toolkit --json reviews --jq '.reviews[-1] | "\(.state) \(.body)"' 2>/dev/null`
+  `gh pr view <n> --repo CodeMonkey-Mike/monkeystack --json reviews --jq '.reviews[-1] | "\(.state) \(.body)"' 2>/dev/null`
   (gh writes hints to stderr; keep them out of the answer).
   Its last review is APPROVED or CHANGES_REQUESTED.
-- **Findings:** `gh api repos/CodeMonkey-Mike/claude-toolkit/pulls/<n>/comments`
-- **Reply in a thread:** `gh api repos/CodeMonkey-Mike/claude-toolkit/pulls/<n>/comments/<id>/replies -f body="..."`
+- **Findings:** `gh api repos/CodeMonkey-Mike/monkeystack/pulls/<n>/comments`
+- **Reply in a thread:** `gh api repos/CodeMonkey-Mike/monkeystack/pulls/<n>/comments/<id>/replies -f body="..."`
 - **Start a review again** after a round of replies only: `gh run rerun <run id>` (`gh pr checks <n>` shows the run).
 
 ## Merge
@@ -67,19 +67,19 @@ here 2026-12-11, kitchen rollout Phase 1). Each agent reads this file before it 
   - No posting, pipeline or image script is running. In PowerShell this prints 0:
     `(Get-CimInstance Win32_Process -Filter "Name='python.exe'" | Where-Object { $_.CommandLine -match 'post_|reply|run\.py|chatgpt|image' }).Count`
   - No other repo's kitchen is in the middle of an order. This prints 0:
-    `python -c "import json,pathlib; print(sum(1 for p in pathlib.Path('C:/Users/mnede/Documents/Claude').glob('*/.claude/kitchen/ledger.json') if 'claude-toolkit' not in p.parts and not json.loads(p.read_text(encoding='utf-8')).get('finished')))"`
+    `python -c "import json,pathlib; print(sum(1 for p in pathlib.Path('C:/Users/mnede/Documents/Claude').glob('*/.claude/kitchen/ledger.json') if 'monkeystack' not in p.parts and not json.loads(p.read_text(encoding='utf-8')).get('finished')))"`
 
   If any of them doesn't hold, wait and check again. Any other PR merges on the approval alone.
-- **Merge:** `gh pr merge <n> --repo CodeMonkey-Mike/claude-toolkit --merge --author-email 8772268+CodeMonkey-Mike@users.noreply.github.com`.
+- **Merge:** `gh pr merge <n> --repo CodeMonkey-Mike/monkeystack --merge --author-email 8772268+CodeMonkey-Mike@users.noreply.github.com`.
   Always that address. If GitHub refuses it, stop and put it on the Waiting line.
 - **After merging:**
-  1. `git -C C:/Users/mnede/Documents/Claude/claude-toolkit branch --show-current` must print `master`. If it prints
+  1. `git -C C:/Users/mnede/Documents/Claude/monkeystack branch --show-current` must print `master`. If it prints
      anything else, someone is working on that branch, and a fast-forward would drag their branch along. Don't
      fast-forward: record it with `decision` and skip steps 2 to 4.
-  2. `git -C C:/Users/mnede/Documents/Claude/claude-toolkit fetch origin`.
+  2. `git -C C:/Users/mnede/Documents/Claude/monkeystack fetch origin`.
   3. Check that no file the PR touched has local changes there: `git -C <main> status --short -- <files>` prints
      nothing.
-  4. `git -C C:/Users/mnede/Documents/Claude/claude-toolkit merge --ff-only origin/master`.
+  4. `git -C C:/Users/mnede/Documents/Claude/monkeystack merge --ff-only origin/master`.
 
   If step 3 finds local changes, or the fast-forward is refused, leave the main checkout alone and record it with
   `decision`.

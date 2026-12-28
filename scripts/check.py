@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""check.py: the one check command for claude-toolkit (roadmap K1, 2026-12-11). Exit 0 = every check passed.
+"""check.py: the one check command for monkeystack (roadmap K1, 2026-12-11). Exit 0 = every check passed.
 
     python scripts/check.py              # every plugin's tests and the repo-wide checks, in parallel (about 3 minutes)
     python scripts/check.py --only kitchen   # only the items whose name contains "kitchen"
@@ -121,7 +121,7 @@ def run_side_by_side(items: list[Item]) -> list[tuple[str, str]]:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Run every check in claude-toolkit.")
+    ap = argparse.ArgumentParser(description="Run every check in monkeystack.")
     ap.add_argument("--only", help="run only the items whose name contains this text")
     ap.add_argument("--list", action="store_true", help="print what would run, and how, then stop")
     args = ap.parse_args()

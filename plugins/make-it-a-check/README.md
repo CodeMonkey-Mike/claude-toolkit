@@ -64,7 +64,7 @@ a project"):
 It is installed once per machine with `claude plugin install make-it-a-check@mike-tools`. That changes every repo on
 the machine, so a session runs it, never the kitchen.
 
-It is not on in claude-toolkit yet: this repo's `.claude/settings.json` is a file the blast-radius hook asks about, so
+It is not on in monkeystack yet: this repo's `.claude/settings.json` is a file the blast-radius hook asks about, so
 a session adds the line after the merge. This repo's log is `.claude/agent-mistakes.md`, named in
 `.claude/make-it-a-check.json`; the first `add` creates it.
 

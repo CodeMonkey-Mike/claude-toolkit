@@ -4,7 +4,7 @@ The ONE copy for every pipeline that spawns agents: social-media's longform grap
 orchestrator (`batch_graph.py`), and linkedin-automation's job radar (`find_jobs.py`). Until 2026-12-09 each of the
 three carried its own copy of this code, with a comment asking to keep the three identical.
 
-    sys.path.insert(0, "<claude-toolkit>/plugins/headless-agent/scripts")
+    sys.path.insert(0, "<monkeystack>/plugins/headless-agent/scripts")
     from headless_agent import agent_cmd, claude_cmd, headless_env, run_with_fallbacks
 
     def once(model):                       # one run; model None = the model in the agent's own definition

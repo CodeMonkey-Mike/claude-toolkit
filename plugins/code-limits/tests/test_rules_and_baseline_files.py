@@ -178,7 +178,7 @@ def baseline_file(repo: Path, raw: bytes) -> None:
     (repo / cl.BASELINE).write_bytes(raw)
 
 
-ABOUT = ("Written by claude-toolkit's code-limits plugin, never by hand: what was over a limit when the check started, "
+ABOUT = ("Written by monkeystack's code-limits plugin, never by hand: what was over a limit when the check started, "
          "at that size. It may only shrink.")
 
 

@@ -97,12 +97,12 @@ they ran in the background anyway, and that worked.)
 | Date | Repo | Order | Tickets | Merged | Taster fails | Review rounds | Wall clock |
 |---|---|---|---|---|---|---|---|
 | 2026-12-11 | social-media | S1: five graders, each seen failing once (PRs #15 to #19) | 5 | 5 | 0 | 0 (all approved on the first review) | 17 min |
-| 2026-12-11 | claude-toolkit | T0: smoke test, the README names where the kitchen is on (PR #11) | 1 | 1 | 0 | 0 | 14 min |
+| 2026-12-11 | monkeystack | T0: smoke test, the README names where the kitchen is on (PR #11) | 1 | 1 | 0 | 0 | 14 min |
 | 2026-12-11 | coin-research | T0: smoke test, the README and CLAUDE.md agree that dashboards stay local (PR #3) | 1 | 1 | 0 | 0 | 4 min |
 | 2026-12-11 | cryptorich-web | T0: smoke test, `FAQ.tsx`'s interfaces made file-local, three knip warnings gone (PR #51) | 1 | 1 | 0 | 0 | 18 min |
 | 2026-12-12 | coin-research | C1: 31 tests for its token filter's offline helpers, and a check that every dossier cites evidence and a source (PRs #5, #6) | 2 | 2 | 0 | 0 | 13 min |
 | 2026-12-12 | cryptorich-web | W1: 11 of knip's 13 unused exports deleted or un-exported, the two in login code left for Mike (PRs #54 to #57) | 4 | 4 | 0 | 0 | 30 min |
-| 2026-12-12 | claude-toolkit | T1: harness-check reads plugin agents, and the toolkit checks its own (PRs #15, #16). The first run Mike watched live | 2 | 2 | 0 | 0 | 20 min |
+| 2026-12-12 | monkeystack | T1: harness-check reads plugin agents, and the toolkit checks its own (PRs #15, #16). The first run Mike watched live | 2 | 2 | 0 | 0 | 20 min |
 | 2026-12-12 | cryptorich-web | W2: no page scrolls sideways at desktop widths (PR #60). The first ticket proved in running copies of the site, the cook's and the taster's own (roadmap K5 + K13) | 1 | 1 | 0 | 0 | 29 min |
 | 2026-12-12 | coin-research | C2: its token filter's four biggest functions brought within the code limits and strict types, an end-to-end test first, and the filter's main file under 500 lines (PRs #10 to #13). The last order on the old models | 4 | 4 | 0 | 0 | 44 min |
 

@@ -1,4 +1,4 @@
-"""check_file_placement.py: catch files left where they don't belong. The file-placement plugin of claude-toolkit:
+"""check_file_placement.py: catch files left where they don't belong. The file-placement plugin of monkeystack:
 built in social-media (Mike, 2026-11-09; the rules file and six more rules, 2026-12-10), a plugin since 2026-12-10 so
 every repo runs the same check.
 
@@ -66,7 +66,7 @@ Usage:
                      the tests, or the project the Stop hook runs for
     --config FILE    read the rules from FILE instead of <root>/.claude/file-placement.json
 Exit codes: 0 clean, 1 something out of place, 2 the Stop hook's report, or a missing or broken rules file.
-Tests: python -m pytest -p no:cacheprovider plugins/file-placement/tests (from the claude-toolkit root)
+Tests: python -m pytest -p no:cacheprovider plugins/file-placement/tests (from the monkeystack root)
 """
 
 from __future__ import annotations

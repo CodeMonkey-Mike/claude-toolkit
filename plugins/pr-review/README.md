@@ -105,7 +105,7 @@ The same reviewer then checked the fixes in a real terminal (the layer Git Bash'
 
 ## Where it runs
 
-social-media (since 2026-12-10, PR #2) and cryptorich-web (PR #47). claude-toolkit and coin-research are next, in
+social-media (since 2026-12-10, PR #2) and cryptorich-web (PR #47). monkeystack and coin-research are next, in
 the kitchen rollout.
 
 ## Tests

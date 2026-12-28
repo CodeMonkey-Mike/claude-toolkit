@@ -102,7 +102,7 @@
                          "schedule-tweets/docs/retrofit-suggestions.md"],
     "pointer_ignore": ["**/foo.*", "**/bar.*", "**/example.*", "whisper/transcribe.py"],
     "max_text_bytes": 2000000,
-    "sibling_repos": ["claude-toolkit", "remotion", "linkedin-automation"]
+    "sibling_repos": ["monkeystack", "remotion", "linkedin-automation"]
   },
 
   "prune_paths_about": "Never walked: another checkout of this repo (a git worktree) is checked by its own copy of this check.",

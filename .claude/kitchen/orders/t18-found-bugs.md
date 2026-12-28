@@ -2,7 +2,7 @@
 
 _From: Mike, 2026-12-24, 10:02 PM: "open up 4 kitchens for the toolkit repo, so we can give the toolkit repo highest
 priority". Start it with `python
-C:/Users/mnede/Documents/Claude/claude-toolkit/plugins/kitchen/scripts/run_order.py
+C:/Users/mnede/Documents/Claude/monkeystack/plugins/kitchen/scripts/run_order.py
 .claude/kitchen/orders/t18-found-bugs.md`._
 
 **Four cooks at once, and up to two tasters.** This overrides the kitchen file's 2. Four cooks may run only on four

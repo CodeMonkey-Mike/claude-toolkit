@@ -17,7 +17,7 @@ Every chat the tools open is renamed, recorded in the registry, reused for up to
 "chat pool" is what keeps ChatGPT's sidebar clean.
 
 The scripts are in `${CLAUDE_SKILL_DIR}/scripts/` (on this machine:
-`C:\Users\mnede\Documents\Claude\claude-toolkit\plugins\chatgpt-image\scripts\`). 15 files: 4 generators, the pool
+`C:\Users\mnede\Documents\Claude\monkeystack\plugins\chatgpt-image\scripts\`). 15 files: 4 generators, the pool
 (`chat_pool.py`, `chat_delete.py`), 2 clean-up tools, 5 setup and diagnosis tools, the project-settings reader
 (`project_folders.py`) and a lint. They lived in `social-media/repurpose/` until 2026-12-09, and every livestream
 batch and every longform video since August 2026 has made its images with them.

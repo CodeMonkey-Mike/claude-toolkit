@@ -69,6 +69,6 @@ Measured on 2026-12-12 with the limits above (over a limit, before any baseline)
 
 | Repo | Files | Functions | Over: file length, function length, complexity, nesting | Worst complexity |
 |---|---|---|---|---|
-| claude-toolkit | 53 | 521 | 3, 6, 38, 7 | 58 |
+| monkeystack | 53 | 521 | 3, 6, 38, 7 | 58 |
 | coin-research | 32 | 281 | 2, 17, 78, 7 | 107 |
 | social-media | 463 | 2,986 | 33, 112, 374, 36 | 211 |

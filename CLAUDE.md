@@ -1,4 +1,4 @@
-# claude-toolkit
+# MonkeyStack
 
 ## How to work
 

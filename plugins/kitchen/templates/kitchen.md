@@ -1,6 +1,6 @@
 # <repo> kitchen
 
-_The repo's rules for the kitchen plugin's chef, cook and taster (claude-toolkit `plugins/kitchen`). Copy this
+_The repo's rules for the kitchen plugin's chef, cook and taster (monkeystack `plugins/kitchen`). Copy this
 template to `.claude/kitchen.md` and fill in every line. Each agent reads this file before it starts._
 
 ## The repo
@@ -16,7 +16,7 @@ template to `.claude/kitchen.md` and fill in every line. Each agent reads this f
 ## The ledger
 
 - **Folder:** `<.kitchen>` in the main checkout, git-ignored.
-- **Command** (the chef's `LEDGER`): `python <absolute path to claude-toolkit>/plugins/kitchen/scripts/ledger.py`
+- **Command** (the chef's `LEDGER`): `python <absolute path to monkeystack>/plugins/kitchen/scripts/ledger.py`
 
 ## The crew
 

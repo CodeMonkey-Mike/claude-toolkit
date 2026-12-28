@@ -21,7 +21,7 @@ for the kitchen file's list is **"Blast radius: nobody in the kitchen does these
 - Nothing else in the list's content changes.
 
 **B. This repo's rules, switched on.**
-- `.claude/blast-radius.json` with the plan's list for every repo and for claude-toolkit:
+- `.claude/blast-radius.json` with the plan's list for every repo and for monkeystack:
   - force push: `deny`;
   - deleting a remote branch: `deny`, except `kitchen/*` and `orders/*`;
   - push to `master`: `kitchen`;
@@ -64,7 +64,7 @@ file, in one line.
   with no agent, and shows each answer: deny, ask, or refused for `cook` and allowed for the session. Nothing runs.
 - **B, no false alarms:** replay every Bash, PowerShell, Read, Edit and Write call the kitchen made in orders T4, T5
   and T6 through the hook as the agent that made it, from the run logs (`.claude/kitchen/ledger-runs/`, the chef)
-  and the subagent transcripts (`~/.claude/projects/C--Users-mnede-Documents-Claude-claude-toolkit/<session>/subagents/`,
+  and the subagent transcripts (`~/.claude/projects/C--Users-mnede-Documents-Claude-monkeystack/<session>/subagents/`,
   the cooks and tasters; each `.meta.json` names the agent). List every refusal. Each must be one the rules mean to
   refuse; otherwise it's a FAIL.
 - **B, live:** in the taster's worktree, where the branch's `.claude/settings.json` switches the plugin on, three

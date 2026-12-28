@@ -32,7 +32,7 @@ from rdflib.term import Node
 
 from onto_load import Ontology, Term, When, load
 
-ONTO = Namespace("https://github.com/CodeMonkey-Mike/claude-toolkit/plugins/ontology/vocab#")
+ONTO = Namespace("https://github.com/CodeMonkey-Mike/monkeystack/plugins/ontology/vocab#")
 SH = "http://www.w3.org/ns/shacl#"
 STANDARD = {"rdf": Namespace(str(RDF)), "rdfs": Namespace(str(RDFS)), "owl": Namespace(str(OWL)),
             "prov": Namespace(str(PROV)), "xsd": Namespace(str(XSD))}

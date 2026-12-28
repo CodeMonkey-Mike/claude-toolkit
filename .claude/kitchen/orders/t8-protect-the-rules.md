@@ -31,7 +31,7 @@ One ticket, one small change:
   old paths still work. Nothing runs.
 - **No new false alarms:** replay every Edit and Write call the kitchen made in orders T5 to T7 through the hook as
   the agent that made it (`.claude/kitchen/ledger-runs/` for the chef; the cooks' and tasters' transcripts under
-  `~/.claude/projects/C--Users-mnede-Documents-Claude-claude-toolkit/<session>/subagents/`). A refusal of an edit to
+  `~/.claude/projects/C--Users-mnede-Documents-Claude-monkeystack/<session>/subagents/`). A refusal of an edit to
   `.claude/blast-radius.json` or `.claude/settings.json` is now meant (T7 wrote them): list each. Any other new
   refusal is a FAIL.
 
