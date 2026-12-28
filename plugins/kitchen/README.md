@@ -5,15 +5,15 @@ the first repo to run it is social-media._
 
 ## What it is
 
-A small crew for one **order** (a job Mike writes down), so that several small pull requests get built and checked
-in parallel without Mike carrying screenshots or checking every step:
+A small crew for one **order** (a job Mike writes down), so that several small pieces get built and checked
+in parallel, and go out as one pull request, without Mike carrying screenshots or checking every step:
 
 | Role | Agent | Does | Never does |
 |---|---|---|---|
-| Chef | `chef`, started as the session: `claude --agent chef` | Reads the order, splits it into tickets (one PR each), briefs a cook per ticket, sends each branch to a taster, opens the PR, waits for the review, merges, keeps the ledger | Edit code or docs (it has no Edit or Write tool) |
-| Cook | `cook`, `isolation: worktree` | Builds one ticket in its own git worktree, test first, runs the checks, pushes the branch, reports back | Open or merge a PR, touch files outside the ticket, loosen a check |
-| Taster | `taster`, `isolation: worktree`, no edit tools | Checks one branch with fresh eyes: scope, the Done check, proof that a new test can fail, a read of the diff; PASS or FAIL with evidence | Fix anything |
-| Critic | the repo's PR reviewer (`claude[bot]`) | Reviews every PR the chef opens | Grade its own work |
+| Chef | `chef`, started as the session: `claude --agent chef` | Reads the order, makes the order's branch, splits the order into tickets, briefs a cook per ticket, sends each branch to a taster, joins what passed to the order's branch, then opens one PR, waits for the review, merges, keeps the ledger | Edit code or docs (it has no Edit or Write tool) |
+| Cook | `cook`, `isolation: worktree` | Builds one ticket in its own git worktree, test first, runs the checks, commits, reports back | Push, open or merge a PR, touch files outside the ticket, loosen a check |
+| Taster | `taster`, `isolation: worktree`, no edit tools | Checks one branch with fresh eyes: scope, the Done check, proof that a new test can fail, a read of the diff; then the whole order once; PASS or FAIL with evidence | Fix anything |
+| Critic | the repo's PR reviewer (`claude[bot]`) | Reviews the order's PR | Grade its own work |
 
 **Models and effort** (Mike, 2026-12-12, from 0.2.0):
 
@@ -35,24 +35,40 @@ The roles are the same in every repo. What differs per repo, the **kitchen**, is
 `.claude/kitchen.md`: the check command, how a change is proved, the git and PR commands, the merge rule, the ledger
 command and the blast-radius list. Every agent reads it before it starts. Template: `templates/kitchen.md`.
 
+## One order, one pull request
+
+From 0.3.0 (Mike, 2026-12-28), an order works like a story on a team's board: the order has one feature branch
+(`feat/<order>`), each ticket has a branch made from it, and only the feature branch goes to GitHub, once, when the order
+is ready. Until then each ticket was its own pull request, and every one started the paid checks and a review, twice when it
+merged: the free minutes for the private repos were gone on 2026-12-28.
+
+- **Nothing is pushed while the order cooks.** Worktrees of one repo share their branches, so cook, taster and chef find
+  each other's work on this computer.
+- **Two kinds of tasting:** each ticket before it joins the order's branch, and the whole order once before its PR, because
+  tickets that each pass can still break each other. An order of one ticket needs only the first.
+- **About ten tickets at most.** More goes into a second order.
+- **Findings of a review are fixed together,** and pushed once.
+- **An urgent fix** is a small order of its own.
+
 ## The ticket
 
 The whole brief a cook gets (the chef's prompt has the exact format): **Goal** (what must be true afterwards),
 **Scope** (edit only, do not touch, no new dependencies), **Done means** (a check that passes or fails),
-**Context** (what the code can't tell the cook), **Branch**, and what to stop and report instead of working around.
+**Context** (what the code can't tell the cook), **Branch**, **Base** (the order's branch), and what to stop and report instead of working around.
 
 ## The ledger
 
 `scripts/ledger.py` keeps one order's state in the repo's ledger folder: `ledger.json`, and `ledger.md` for Mike.
-`ledger.md` opens with **Waiting on Mike** (the one thing the kitchen needs from him), then "N of M merged", one row
-per ticket (state, branch, PR, cook rounds, taster fails, review rounds), the decisions the chef made, and a
+`ledger.md` opens with **Waiting on Mike** (the one thing the kitchen needs from him), then "N of M merged", the order's
+branch, PR and review rounds, one row per ticket (state, branch, cook rounds, taster fails; PR and review rounds only in
+ledgers from before 0.3.0), the decisions the chef made, and a
 timeline. The chef has no Write tool; this script is how it writes. Usage: the script's docstring. Tests:
-`tests/test_ledger.py`.
+`tests/test_ledger.py`, `tests/test_ledger_order.py` and `tests/test_ledger_render.py`.
 
 - **Found along the way:** problems a taster saw in code its ticket didn't touch. They never fail a ticket and never
   become tickets in the same order; Mike picks what becomes a later order.
 - **A stopped order is picked up, not started over:** `init` refuses while this order's ledger is unfinished, and
-  the chef carries on from each open ticket's branch and PR instead. `init --fresh` starts it over.
+  the chef carries on from the order's branch and each open ticket's branch instead. `init --fresh` starts it over.
 
 ## A memory limit for deliberate breaks
 
@@ -72,7 +88,7 @@ free memory. Tests: `tests/test_capped.py`.
    whole-folder scan like knip counts the copies' files, and lint in a copy also loads the main folder's config.
    If the repo runs file-placement, add `.claude/kitchen/orders/**` to its `history`: an order names files its
    tickets haven't made yet, which the dead-pointer rule would otherwise refuse.
-3. On GitHub, switch on "Automatically delete head branches", so a merged ticket's branch goes away by itself:
+3. On GitHub, switch on "Automatically delete head branches", so a merged order's branch goes away by itself:
    `gh api -X PATCH repos/<owner>/<repo> -F delete_branch_on_merge=true`.
 4. Write an order (`templates/order.md`), start `claude --agent chef` in the repo, and give it the order's path.
 
