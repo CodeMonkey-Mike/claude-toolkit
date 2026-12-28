@@ -153,19 +153,21 @@ def test_whose_pull_request_it_is(shop: Any, run: Run, branch: str, body: str, b
     assert [p["by"] for p in shop.rows("pr")] == [by]
 
 
-def test_a_ticket_merged_into_its_orders_branch_takes_no_line_of_the_default_branch(shop: Any, run: Run) -> None:
-    """The newest merge is a ticket's, into feat/o1. The line it fixes came straight onto main, from no pull request."""
+@pytest.mark.parametrize("order, ticket", [("feat/o1", "task/o1-t1"), ("kitchen/o1-shop", "kitchen/o1-t1-six")])
+def test_a_ticket_merged_into_its_orders_branch_takes_no_line_of_the_default_branch(
+        shop: Any, run: Run, order: str, ticket: str) -> None:
+    """The newest merge is a ticket's, into its order's branch. The line it fixes came straight onto main, from no pull request."""
     shop.git("commit", "-q", "--allow-empty", "-m", "before")
     shop.merge(1, "Add a page", {"page.py": "page = 1\n"})
-    shop.git("branch", "feat/o1")
+    shop.git("branch", order)
     shop.commit({"app.py": START + "four = 5\n"}, "four, by hand")
     shop.merge(2, "Add five", {"five.py": "five = 5\n"})
     shop.merge(3, "Fix four", {"app.py": START + "four = 4\n"})
-    shop.git("checkout", "-q", "feat/o1")
-    shop.git("checkout", "-q", "-b", "task/o1-t1")
+    shop.git("checkout", "-q", order)
+    shop.git("checkout", "-q", "-b", ticket)
     shop.commit({"six.py": "six = 6\n"}, "six")
-    shop.git("checkout", "-q", "feat/o1")
-    shop.git("merge", "-q", "--no-ff", "-m", "Merge #4", "task/o1-t1")
-    shop.say_merged(4, "Add six", branch="task/o1-t1")
+    shop.git("checkout", "-q", order)
+    shop.git("merge", "-q", "--no-ff", "-m", "Merge #4", ticket)
+    shop.say_merged(4, "Add six", branch=ticket, base=order)
     assert run("collect", shop.results)[0] == 0
     assert pairs(shop) == []

@@ -21,6 +21,7 @@ BODY_START = 500            # characters: a fix says so at the start; further do
 CODE = re.compile(r"\.(py|tsx?|jsx?|mjs|cjs|sh|ya?ml|css|sql|graphql)$")
 TEST = re.compile(r"(^|/)(tests?|e2e|__tests__)/|(^|/)test_|(^|/)conftest\.py$|\.(test|spec)\.")
 HUNK = re.compile(r"@@ -(\d+)(?:,(\d+))? \+\d+(?:,(\d+))? @@")
+DEFAULT_BRANCHES = ("main", "master")   # both: a repo renamed from one to the other has pull requests into each
 AT_A_TIME = 300             # ranges in one git blame: Windows limits a command's length
 BLAMED = re.compile(r"^([0-9a-f]{40}) \d+ \d+", re.M)
 
@@ -44,9 +45,9 @@ def git(folder: Path, *args: str) -> str:
 
 
 def default_branch_line(folder: Path, prs: list[PullRequest]) -> set[str]:
-    """The commits made on the default branch itself, up to its newest merge. A task/ branch merges into its order's
-    branch, so a ticket's merge doesn't say where the default branch is."""
-    into_default = [p for p in prs if not p.branch.startswith("task/")] or prs
+    """The commits made on the default branch itself, up to its newest merge. A kitchen ticket's pull request merges
+    into its order's branch, so its merge doesn't say where the default branch is."""
+    into_default = [p for p in prs if p.base in DEFAULT_BRANCHES] or prs
     return set(git(folder, "rev-list", "--first-parent", into_default[-1].merge).split())
 
 
