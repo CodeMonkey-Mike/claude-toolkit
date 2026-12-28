@@ -107,6 +107,14 @@
       "reportExplicitAny": false
     },
     {
+      "root": "plugins/scorecard/tests",
+      "extraPaths": [
+        "plugins/scorecard/scripts",
+        "plugins/scorecard/tests"
+      ],
+      "reportExplicitAny": false
+    },
+    {
       "root": "plugins/stop-check/tests",
       "extraPaths": [
         "plugins/stop-check/scripts",
@@ -185,6 +193,13 @@
       "root": "plugins/pr-review",
       "extraPaths": [
         "plugins/pr-review/tests"
+      ]
+    },
+    {
+      "root": "plugins/scorecard",
+      "extraPaths": [
+        "plugins/scorecard/scripts",
+        "plugins/scorecard/tests"
       ]
     },
     {
