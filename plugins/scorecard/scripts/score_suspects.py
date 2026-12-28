@@ -43,6 +43,13 @@ def git(folder: Path, *args: str) -> str:
     return r.stdout
 
 
+def default_branch_line(folder: Path, prs: list[PullRequest]) -> set[str]:
+    """The commits made on the default branch itself, up to its newest merge. A task/ branch merges into its order's
+    branch, so a ticket's merge doesn't say where the default branch is."""
+    into_default = [p for p in prs if not p.branch.startswith("task/")] or prs
+    return set(git(folder, "rev-list", "--first-parent", into_default[-1].merge).split())
+
+
 def commit_owners(folder: Path, prs: list[PullRequest]) -> dict[str, int]:
     """Every commit the pull requests brought in -> its pull request's number. `prs` is oldest first."""
     if not prs:
@@ -52,7 +59,7 @@ def commit_owners(folder: Path, prs: list[PullRequest]) -> dict[str, int]:
     lost = [p.number for p in prs if p.merge not in parents]
     if lost:
         raise ScoreError(f"{folder} hasn't got the merge of #{lost[0]} yet: git -C {folder} fetch origin")
-    main_line = set(git(folder, "rev-list", "--first-parent", prs[-1].merge).split())
+    main_line = default_branch_line(folder, prs)
     owners: dict[str, int] = {}
     for pr in prs:
         todo = [pr.merge]

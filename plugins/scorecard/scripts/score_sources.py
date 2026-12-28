@@ -44,7 +44,9 @@ class PullRequest:
 
     @property
     def by(self) -> str:
-        return "other" if not self.ours else "kitchen" if self.branch.startswith("kitchen/") else "session"
+        """The kitchen's are its tickets' branches, and an order's own (feat/...), which its text names."""
+        kitchen = self.branch.startswith(("kitchen/", "task/")) or "Built by the kitchen:" in self.body
+        return "other" if not self.ours else "kitchen" if kitchen else "session"
 
 
 @dataclass

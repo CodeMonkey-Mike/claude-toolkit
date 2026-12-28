@@ -24,12 +24,13 @@ as this repo's file.
 ## Steps
 
 1. **Read** the ticket, `.claude/kitchen.md` (it says how a change in this repo is proved), and the cook's REPORT.
-2. **Get the branch.** It is a local branch of this repo and was never pushed: `git switch --detach <branch>`. Check that HEAD
+2. **Get the branch.** This repo's worktrees share their branches, so it is here, pushed or not: `git fetch
+   origin`, then `git switch --detach <branch>`. Check that HEAD
    is the cook's last commit. If it isn't, FAIL: the branch isn't what was reported. Then, if the kitchen file gives
    a **Worktree setup** command, run it: your worktree holds only what git tracks, so installed packages and
    anything else git-ignored are missing until then.
 3. **Scope.** Run `git diff --name-only <base>...HEAD`, where `<base>` is the ticket's Base: the order's branch, or
-   `origin/<default branch>` when you taste a whole order. Every file must be inside the ticket's
+   the default branch when you taste a whole order. Every file must be inside the ticket's
    "Edit only", and none may be in "Do not touch".
    - If the `ontology_*` tools are there, use them to see whether the change touches a term whose rules it must keep.
 4. **Proof that it can fail.** This applies when the change adds or changes a test or a check. A check you have never

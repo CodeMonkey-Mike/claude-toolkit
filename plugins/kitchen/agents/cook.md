@@ -25,9 +25,9 @@ You work in **your own git worktree**: a fresh copy of the repo, made for you fr
    it.
    - If the repo has an `ontology.yaml` and `ontology_*` tools, ask them about each term the ticket names before coding.
 2. **Branch.**
-   **Base** is the order's branch: every ticket of the order starts from it and goes back into it. It is a local branch of
-   this repo, so there is nothing to fetch.
-   - A new branch: `git switch -c <branch> <base>`. Without the base you would build on the default branch, and miss what
+   **Base** is the order's branch: every ticket of the order starts from it and goes back into it. Run `git fetch origin`
+   first.
+   - A new branch: `git switch --no-track -c <branch> <base>`. Without the base you would build on the default branch, and miss what
      the order's other tickets already changed.
    - "Continue on <branch>": `git switch <branch>`. Then read what is already there (`git log <base>..HEAD`,
      `git diff <base>...HEAD`).
@@ -46,7 +46,8 @@ You work in **your own git worktree**: a fresh copy of the repo, made for you fr
      check yourself before you report.
    - Never `--no-verify`.
    - Leave nothing uncommitted: the chef removes this worktree after your report, and only commits stay.
-7. **Report** (below), and stop. **Don't push:** the branch stays on this computer. The chef pushes the whole order once.
+7. **Report** (below), and stop. **Don't push:** this repo's worktrees share their branches, so the taster
+   finds yours here. The chef pushes it once it passed.
 
 ## Never
 
