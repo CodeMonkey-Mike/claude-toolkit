@@ -147,10 +147,11 @@ def count_line(tickets: list[Ticket]) -> str:
 
 def order_lines(led: Ledger) -> list[str]:
     """The order's branch, its pull request and that PR's review rounds, once there is a branch."""
-    if not led.get("order_branch"):
+    branch, pr = led.get("order_branch"), led.get("order_pr")
+    if not branch:
         return []
-    pr = f"#{led['order_pr']}, review rounds: {led.get('review_rounds', 0)}" if led.get("order_pr") else "not open yet"
-    return ["", f"Branch: `{led['order_branch']}` · pull request: {pr}"]
+    shown = f"#{pr}, review rounds: {led.get('review_rounds', 0)}" if pr else "not open yet"
+    return ["", f"Branch: `{branch}` · pull request: {shown}"]
 
 
 def ticket_row(t: Ticket) -> str:
@@ -269,7 +270,8 @@ def cmd_order(d: Path, branch: str | None, pr: str | None, review_round: bool) -
 def cmd_order_merged(d: Path) -> str:
     """The order's pull request is merged, and with it every ticket on its branch."""
     led = load(d)
-    if not led.get("order_pr"):
+    pr = led.get("order_pr")
+    if not pr:
         raise LedgerError("the order has no pull request yet: `order <dir> --pr <number>` first")
     open_ = [t["id"] for t in led["tickets"] if t["state"] not in ("joined", "merged", "blocked", "dropped")]
     if open_:
@@ -278,7 +280,7 @@ def cmd_order_merged(d: Path) -> str:
     for t in joined:
         t["state"] = "merged"
         t["history"].append(f"{now()} merged")
-    event(led, f"the order: PR #{led['order_pr']} merged, with {', '.join(t['id'] for t in joined) or 'no ticket'}")
+    event(led, f"the order: PR #{pr} merged, with {', '.join(t['id'] for t in joined) or 'no ticket'}")
     save(d, led)
     return f"{len(joined)} merged"
 
