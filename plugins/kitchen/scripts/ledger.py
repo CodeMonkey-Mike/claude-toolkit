@@ -3,7 +3,8 @@
 
     python ledger.py init <dir> --order <order file> --title "<what the order is>" [--fresh]
     python ledger.py add <dir> T1 "persona-lint: a known-bad entry fails" [--after T0]
-    python ledger.py set <dir> T1 cooking [--branch kitchen/s1-T1-persona-lint] [--pr 14] [--note "..."]
+    python ledger.py set <dir> T1 cooking [--branch kitchen/s1-T1-persona-lint] [--note "..."]
+    python ledger.py order <dir> --branch feat/s1-voice  # the order's own branch; then --pr 14, --review-round, --merged
     python ledger.py bump <dir> T1 taster_fail          # or cook_round, bot_round
     python ledger.py waiting <dir> "Mike: ..."           # the one thing the kitchen needs from Mike; --clear to empty
     python ledger.py decision <dir> "Kept buttonVariants: shadcn components import it"
@@ -16,7 +17,10 @@
 the earlier ledger is for the same order and isn't finished: a stopped order is picked up, not started again
 (`--fresh` starts it again anyway).
 
-States, in order: planned, cooking, tasting, at-the-pass (the PR is open and under review), merged; or blocked, dropped.
+States, in order: planned, cooking, tasting, joined (on the order's branch), merged; or blocked, dropped. The order has one
+branch and one pull request (since 0.3.0), so its branch, its PR and its review rounds are the order's, and `order
+--merged` turns every joined ticket into merged. Before 0.3.0 each ticket had its own PR: at-the-pass meant that PR was
+under review.
 Every change is stamped (UTC) in the ticket's history and in the timeline, so a finished ledger shows how long each
 ticket took, how many times the taster sent it back, and how many review rounds it needed.
 """
@@ -32,7 +36,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import NotRequired, TypedDict
 
-STATES = ["planned", "cooking", "tasting", "at-the-pass", "merged", "blocked", "dropped"]
+STATES = ["planned", "cooking", "tasting", "joined", "at-the-pass", "merged", "blocked", "dropped"]
 COUNTERS = ["cook_round", "taster_fail", "bot_round"]
 COUNTER_HEADINGS = {"cook_round": "Cook rounds", "taster_fail": "Taster fails", "bot_round": "Review rounds"}
 
@@ -67,6 +71,9 @@ class Ledger(TypedDict):
     found: NotRequired[list[str]]  # a ledger from before 0.2.0 has none
     timeline: list[str]
     summary: str
+    order_branch: NotRequired[str]  # the order's own branch, its PR and that PR's review rounds: none before 0.3.0
+    order_pr: NotRequired[str]
+    review_rounds: NotRequired[int]
 
 
 def now() -> str:
@@ -109,6 +116,7 @@ def render(led: Ledger) -> str:
         *header_lines(led),
         "",
         count_line(ts),
+        *order_lines(led),
         "",
         "| Ticket | Title | State | Branch | PR | " + " | ".join(COUNTER_HEADINGS[c] for c in COUNTERS) + " | Note |",
         "|---|---|---|---|---|" + "---|" * len(COUNTERS) + "---|",
@@ -133,7 +141,16 @@ def count_line(tickets: list[Ticket]) -> str:
     """How far the order is: "**2 of 5 merged**", then ", 1 blocked" and ", 1 dropped" where there are any."""
     count = {s: sum(1 for t in tickets if t["state"] == s) for s in STATES}
     return (f"**{count['merged']} of {len(tickets)} merged**"
+            + (f", {count['joined']} on the order's branch" if count["joined"] else "")
             + "".join(f", {count[s]} {s}" for s in ("blocked", "dropped") if count[s]))
+
+
+def order_lines(led: Ledger) -> list[str]:
+    """The order's branch, its pull request and that PR's review rounds, once there is a branch."""
+    if not led.get("order_branch"):
+        return []
+    pr = f"#{led['order_pr']}, review rounds: {led.get('review_rounds', 0)}" if led.get("order_pr") else "not open yet"
+    return ["", f"Branch: `{led['order_branch']}` · pull request: {pr}"]
 
 
 def ticket_row(t: Ticket) -> str:
@@ -228,6 +245,44 @@ def cmd_bump(d: Path, tid: str, counter: str) -> str:
     return f"{tid} {counter} = {t['counts'][counter]}"
 
 
+def cmd_order(d: Path, branch: str | None, pr: str | None, review_round: bool) -> str:
+    """Records the order's branch, its pull request, or one more review round without approval."""
+    led = load(d)
+    told: list[str] = []
+    if branch:
+        led["order_branch"] = branch
+        told.append(f"branch {branch}")
+    if pr:
+        led["order_pr"] = pr.lstrip("#")
+        told.append(f"PR #{led['order_pr']}")
+    if review_round:
+        led["review_rounds"] = led.get("review_rounds", 0) + 1
+        told.append(f"review rounds {led['review_rounds']}")
+    if not told:
+        raise LedgerError("give --branch, --pr, --review-round or --merged")
+    text = "the order: " + ", ".join(told)
+    event(led, text)
+    save(d, led)
+    return text
+
+
+def cmd_order_merged(d: Path) -> str:
+    """The order's pull request is merged, and with it every ticket on its branch."""
+    led = load(d)
+    if not led.get("order_pr"):
+        raise LedgerError("the order has no pull request yet: `order <dir> --pr <number>` first")
+    open_ = [t["id"] for t in led["tickets"] if t["state"] not in ("joined", "merged", "blocked", "dropped")]
+    if open_:
+        raise LedgerError(f"not on the order's branch yet: {', '.join(open_)}. Join, block or drop each first.")
+    joined = [t for t in led["tickets"] if t["state"] == "joined"]
+    for t in joined:
+        t["state"] = "merged"
+        t["history"].append(f"{now()} merged")
+    event(led, f"the order: PR #{led['order_pr']} merged, with {', '.join(t['id'] for t in joined) or 'no ticket'}")
+    save(d, led)
+    return f"{len(joined)} merged"
+
+
 def cmd_waiting(d: Path, text: str | None, clear: bool) -> str:
     if not clear and not text:
         raise LedgerError("give the text, or --clear")
@@ -290,6 +345,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("dir")
     p.add_argument("id")
     p.add_argument("counter")
+    p = sub.add_parser("order")
+    p.add_argument("dir")
+    p.add_argument("--branch")
+    p.add_argument("--pr")
+    p.add_argument("--review-round", action="store_true")
+    p.add_argument("--merged", action="store_true")
     p = sub.add_parser("waiting")
     p.add_argument("dir")
     p.add_argument("text", nargs="?")
@@ -312,6 +373,7 @@ def dispatch(a: argparse.Namespace, d: Path) -> str:
         "add": lambda: cmd_add(d, a.id, a.title, a.after),
         "set": lambda: cmd_set(d, a.id, a.state, a.branch, a.pr, a.note),
         "bump": lambda: cmd_bump(d, a.id, a.counter),
+        "order": lambda: cmd_order_merged(d) if a.merged else cmd_order(d, a.branch, a.pr, a.review_round),
         "waiting": lambda: cmd_waiting(d, a.text, a.clear),
         "decision": lambda: cmd_decision(d, a.text),
         "found": lambda: cmd_found(d, a.text),

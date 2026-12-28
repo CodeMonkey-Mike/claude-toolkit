@@ -24,11 +24,12 @@ as this repo's file.
 ## Steps
 
 1. **Read** the ticket, `.claude/kitchen.md` (it says how a change in this repo is proved), and the cook's REPORT.
-2. **Get the branch.** Run `git fetch origin <branch>`, then `git switch --detach origin/<branch>`. Check that HEAD
+2. **Get the branch.** It is a local branch of this repo and was never pushed: `git switch --detach <branch>`. Check that HEAD
    is the cook's last commit. If it isn't, FAIL: the branch isn't what was reported. Then, if the kitchen file gives
    a **Worktree setup** command, run it: your worktree holds only what git tracks, so installed packages and
    anything else git-ignored are missing until then.
-3. **Scope.** Run `git diff --name-only origin/<default branch>...HEAD`. Every file must be inside the ticket's
+3. **Scope.** Run `git diff --name-only <base>...HEAD`, where `<base>` is the ticket's Base: the order's branch, or
+   `origin/<default branch>` when you taste a whole order. Every file must be inside the ticket's
    "Edit only", and none may be in "Do not touch".
    - If the `ontology_*` tools are there, use them to see whether the change touches a term whose rules it must keep.
 4. **Proof that it can fail.** This applies when the change adds or changes a test or a check. A check you have never
@@ -47,7 +48,7 @@ as this repo's file.
 5. **The Done check,** exactly as the ticket writes it. Record the command, the exit code and the lines that show
    the result.
 6. **The repo check,** as the kitchen file says.
-7. **Read the diff** (`git diff origin/<default branch>...HEAD`) for what the checks can't see. FAIL on any of:
+7. **Read the diff** (`git diff <base>...HEAD`) for what the checks can't see. FAIL on any of:
    - asserts that are always true, or tests that check nothing about the Goal;
    - tests that touch real data, the network, posting, credits or media;
    - leftover debug files or prints;
@@ -58,6 +59,11 @@ as this repo's file.
    touch: a bug, a stale doc, a test that checks nothing. Note each one, with its file and line. Don't go looking
    for them, and never fix them. They don't change the verdict: they go to Mike, who decides what becomes a later
    order. (A change the cook made outside the ticket's Scope is different: that is the Scope line, and it fails.)
+
+**A whole order** (its ticket's id ends in `-ORDER`): every ticket on this branch has passed its own tasting. Look for what
+only shows when they are together: two tickets that changed the same thing in different ways, a caller one ticket left
+behind when another moved the code, the same helper built twice, and a part of the order that no ticket did. HEAD is the
+chef's last merge, so there is no cook's REPORT to compare it with. Step 4 is n/a.
 
 ## Never
 

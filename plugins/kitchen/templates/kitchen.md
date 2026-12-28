@@ -31,7 +31,7 @@ template to `.claude/kitchen.md` and fill in every line. Each agent reads this f
 
 ## Git and pull requests
 
-- **Push:** `git push -u origin <branch>`
+- **Push:** `git push -u origin <branch>`. Only the chef pushes: the order's branch, when the order is ready.
 - **Commit trailer:** `Co-Authored-By: <the model's line>`
 - **gh:** `gh`, or its full path if an agent's shell may not have it on the PATH
 - **Open a PR:** `gh pr create --repo <owner/repo> --base <default branch> --title "..." --body-file -`, the body
