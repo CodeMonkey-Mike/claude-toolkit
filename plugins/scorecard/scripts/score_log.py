@@ -40,7 +40,7 @@ class PrRow(TypedDict):
     repo: str
     pr: int
     title: str
-    by: str                 # kitchen or session
+    by: str                 # kitchen or session; other: someone else's, read only for the fixes in it
     at: str                 # when it merged
     merge: str
 
@@ -95,7 +95,7 @@ def read_log(folder: Path) -> list[Row]:
     path = folder / LOG_NAME
     if not path.is_file():
         return []
-    lines = path.read_text(encoding="utf-8").splitlines()
+    lines = path.read_text(encoding="utf-8").split("\n")     # not splitlines(): a title may hold U+2028
     return [parse_row(line, f"{path} line {n}") for n, line in enumerate(lines, 1) if line.strip()]
 
 
@@ -106,9 +106,8 @@ def append(folder: Path, rows: list[Row]) -> None:
             f.write(text)
 
 
-def ticket_key(row: TicketRow) -> tuple[str, str, str]:
-    """A merged ticket is its pull request, so a restarted order that names it again is no second ticket."""
-    return (row["repo"], "", str(row["pr"])) if row["pr"] is not None else (row["repo"], row["order"], row["ticket"])
+def ticket_key(row: TicketRow) -> tuple[str, str, str, int | None]:
+    return row["repo"], row["order"], row["ticket"], row["pr"]
 
 
 def pair(row: SuspectRow | LabelRow) -> Pair:
@@ -116,7 +115,10 @@ def pair(row: SuspectRow | LabelRow) -> Pair:
 
 
 def tickets(rows: list[Row]) -> list[TicketRow]:
-    return [r for r in rows if r["type"] == "ticket"]
+    """A ticket that was dropped, then taken up again and merged, is only a merged one."""
+    found = [r for r in rows if r["type"] == "ticket"]
+    done = {ticket_key(t)[:3] for t in found if t["pr"] is not None}
+    return [t for t in found if t["pr"] is not None or ticket_key(t)[:3] not in done]
 
 
 def pull_requests(rows: list[Row]) -> dict[tuple[str, int], PrRow]:

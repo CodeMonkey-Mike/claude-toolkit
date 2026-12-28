@@ -87,6 +87,57 @@ def test_the_pages_tables(shop: Any, run: Run) -> None:
         assert line in lines, line
 
 
+def test_a_ticket_the_reviewer_sent_back_was_not_right_the_first_time(shop: Any, run: Run) -> None:
+    """And one whose ledger has no times is still counted, on a line of its own."""
+    shop.say_merged(1, branch="kitchen/a")
+    shop.ledger([{"pr": "1", "counts": {"bot_round": 1}}])
+    run("collect", shop.results)
+    lines = page(shop).splitlines()
+    assert "| shop | 0 of 1 (0%) | 0 | 1 | 0 | 0 of 1 (0%) | none |" in lines
+    assert "| not known | 1 | 0 of 1 (0%) | 0 of 1 (0%) |" in lines
+
+
+def test_a_ticket_dropped_then_taken_up_again_is_only_merged(shop: Any, run: Run) -> None:
+    shop.ledger([{"state": "dropped", "history": ["2026-12-02 09:00:00Z dropped"]}])
+    run("collect", shop.results)
+    assert "| shop | none | 0 | 0 | 1 | none | none |" in page(shop).splitlines()
+    shop.say_merged(3, branch="kitchen/a")
+    shop.ledger([{"pr": "3"}])
+    run("collect", shop.results)
+    assert "| shop | 1 of 1 (100%) | 0 | 0 | 0 | 0 of 1 (0%) | none |" in page(shop).splitlines()
+
+
+def test_someone_elses_merge_is_in_no_count_but_its_fix_can_be_labelled(shop: Any, run: Run) -> None:
+    shop.settings["author"] = "me"
+    shop.save_settings()
+    shop.say_merged(1)
+    shop.say_merged(2, author="lee")
+    run("collect", shop.results)
+    assert run("label", shop.results, "shop", 1, 2, "caused", "--reason", "it lacked a line")[0] == 0
+    assert "and 1 of 1 (100%) of the sessions' own" in page(shop)
+    shop.say_merged(3)
+    run("collect", shop.results)
+    code, _, err = run("label", shop.results, "shop", 2, 3, "caused", "--reason", "x")
+    assert code == 2 and "#2 is someone else's" in err
+
+
+def test_a_title_with_an_odd_line_character_does_not_break_the_log(shop: Any, run: Run) -> None:
+    shop.say_merged(1, "One\u2028two\u0085three")
+    run("collect", shop.results)
+    assert run("collect", shop.results)[1] == "shop: 0 tickets, 0 pull requests, 0 suspects added\n"
+
+
+def test_a_repo_can_leave_out_its_pull_request_counts(shop: Any, run: Run, tmp_path: Path) -> None:
+    (tmp_path / "counter.py").write_text("raise SystemExit('asked')", encoding="utf-8")
+    shop.settings["pr_stats"] = "../counter.py"
+    shop.save_settings()
+    code, _, err = run("report", shop.results, "--month", "2026-12")
+    assert code == 2 and "asked" in err
+    shop.settings["repos"][0]["pr_stats"] = False
+    shop.save_settings()
+    assert run("report", shop.results, "--month", "2026-12")[0] == 0
+
+
 def test_another_months_rows_stay_out(shop: Any, run: Run) -> None:
     ready(shop, run)
     text = score_report.render(score_log.read_log(shop.results), "2027-01", date(2027, 1, 5), score_report.Outside())

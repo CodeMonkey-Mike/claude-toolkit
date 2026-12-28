@@ -57,7 +57,12 @@ class StandIn:
         self.commit(files, title)
         self.git("checkout", "-q", "main")
         self.git("merge", "-q", "--no-ff", "-m", f"Merge #{number}", branch)
-        self.github.append({"number": number, "title": title, "body": body, "headRefName": branch,
+        self.say_merged(number, title, branch=branch, body=body, day=day, author=author)
+
+    def say_merged(self, number: int, title: str = "A change", *, branch: str = "", body: str = "", day: int = 0,
+                   author: str = "me") -> None:
+        """What gh says of a merge, with the last commit as its merge: enough where no line is traced."""
+        self.github.append({"number": number, "title": title, "body": body, "headRefName": branch or f"session/{number}",
                             "mergedAt": f"2026-12-{day or number:02d}T12:00:00Z", "author": {"login": author},
                             "mergeCommit": {"oid": self.git("rev-parse", "HEAD")}})
 
@@ -79,7 +84,7 @@ def shop(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> StandIn:
     stand_in = StandIn(tmp_path)
 
     def fake_gh(*args: str) -> str:
-        assert args[:4] == ("pr", "list", "--repo", "someone/shop"), args
+        assert args[:4] == ("pr", "list", "--repo", "someone/shop") and "merged:>=2026-12-01" in args, args
         return json.dumps(stand_in.github)
 
     monkeypatch.setattr(score_sources, "gh", fake_gh)

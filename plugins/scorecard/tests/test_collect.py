@@ -6,6 +6,8 @@ from typing import Any
 
 import pytest
 
+import score_suspects
+
 START = "one = 1\ntwo = 2\nthree = 3\n"
 Run = Callable[..., tuple[int, str, str]]
 
@@ -78,46 +80,52 @@ def test_a_second_collect_adds_nothing_and_a_later_one_only_what_is_new(shop: An
     assert (shop.results / "verdicts.jsonl").read_bytes().startswith(log)
 
 
-def test_a_ticket_counts_as_merged_when_github_says_so(shop: Any, run: Run) -> None:
-    """Where a person reviews, the ledger stops at blocked. A ticket whose pull request is still open isn't logged."""
-    shop.merge(1, "Add four", {"app.py": START + "four = 4\n"}, branch="kitchen/o1-t1")
-    shop.ledger([{"pr": "1", "state": "blocked", "counts": {"taster_fail": 2, "bot_round": 1}},
-                 {"id": "T2", "pr": "9", "state": "at-the-pass"}, {"id": "T3", "state": "planned"}])
+def test_a_line_moved_to_another_file_still_belongs_to_who_wrote_it(shop: Any, run: Run) -> None:
+    long = "".join(f"a_setting_with_a_long_name_{n} = 'and a long value, number {n}'\n" for n in range(6))
+    shop.merge(1, "Add settings", {"app.py": START + long})
+    shop.merge(2, "Move the settings", {"app.py": START, "settings.py": long})
+    shop.merge(3, "Fix a setting", {"settings.py": long.replace("number 3", "number three")})
     run("collect", shop.results)
-    assert [(t["ticket"], t["state"], t["pr"], t["taster_fail"], t["bot_round"], t["at"]) for t in shop.rows("ticket")] == [
-        ("T1", "merged", 1, 2, 1, "2026-12-01T12:00:00Z")]
-    assert [p["by"] for p in shop.rows("pr")] == ["kitchen"]
+    assert pairs(shop) == [(1, 3, 1)]
 
 
-def test_a_restarted_order_is_one_ticket_with_the_highest_counts(shop: Any, run: Run) -> None:
-    shop.merge(1, "Add four", {"app.py": START + "four = 4\n"}, branch="kitchen/o1-t1")
-    shop.ledger([{"pr": "1", "counts": {"taster_fail": 3}}], name="ledger-2026-12-01-080000Z.json")
-    shop.ledger([{"id": "T7", "pr": "1", "counts": {"taster_fail": 1}}])
+def test_only_the_start_of_the_text_can_call_it_a_fix(shop: Any, run: Run) -> None:
+    shop.merge(1, "Add four", {"app.py": START + "four = 5\n"})
+    shop.merge(2, "Four", {"app.py": START + "four = 6\n"}, body="x" * 600 + " It fixes a bug.")
     run("collect", shop.results)
-    assert [(t["ticket"], t["taster_fail"]) for t in shop.rows("ticket")] == [("T7", 3)]
+    assert pairs(shop) == []
 
 
-def test_how_many_ran_at_once(shop: Any, run: Run) -> None:
-    """T1 works 9 to 12, T2 10 to 11, T3 11 to 13. Waiting at the pass isn't work, so T4 never overlaps."""
-    def times(*lines: str) -> list[str]:
-        return [f"2026-12-02 {line}" for line in lines]
-    histories = {1: times("09:00:00Z cooking", "10:30:00Z tasting: round 1", "12:00:00Z at-the-pass", "18:00:00Z merged"),
-                 2: times("10:00:00Z cooking", "11:00:00Z merged"), 3: times("11:00:00Z cooking", "13:00:00Z merged"),
-                 4: times("14:00:00Z cooking", "15:00:00Z merged"), 5: []}
-    for n in histories:
-        shop.merge(n, f"Part {n}", {f"part{n}.py": "x = 1\n"}, branch=f"kitchen/o1-t{n}")
-    shop.ledger([{"id": f"T{n}", "pr": str(n), "history": h} for n, h in histories.items()])
-    run("collect", shop.results)
-    assert {t["pr"]: t["at_once"] for t in shop.rows("ticket")} == {1: 2, 2: 2, 3: 2, 4: 1, 5: None}
-
-
-def test_only_the_named_account_counts_where_someone_else_works_too(shop: Any, run: Run) -> None:
-    shop.settings["repos"][0]["author"] = "me"
+def test_someone_elses_fix_of_ours_counts_and_ours_of_theirs_does_not(shop: Any, run: Run) -> None:
+    shop.settings["author"] = "me"
     shop.save_settings()
-    shop.merge(1, "Mine", {"a.py": "a = 1\n"})
-    shop.merge(2, "Theirs", {"b.py": "b = 1\n"}, author="lee")
+    shop.merge(1, "Add four", {"app.py": START + "four = 5\n"})
+    shop.merge(2, "Fix four", {"app.py": START + "four = 6\n"}, author="lee")
+    shop.merge(3, "Fix four again", {"app.py": START + "four = 4\n"})
     run("collect", shop.results)
-    assert [p["pr"] for p in shop.rows("pr")] == [1]
+    assert pairs(shop) == [(1, 2, 1)]
+    assert [p["by"] for p in shop.rows("pr")] == ["session", "other", "session"]
+
+
+def test_a_deleted_line_that_looks_like_a_file_header_hides_nothing() -> None:
+    diff = ("diff --git a/a.sql b/a.sql\n--- a/a.sql\n+++ b/a.sql\n@@ -1 +0,0 @@\n--- a comment\n@@ -5,2 +4 @@ x\n-one\n-two\n+1\n"
+            "--- a/b.py\n+++ b/b.py\n@@ -7,0 +8 @@\n+new\n@@ -9 +10 @@\n-old\n+new\n")
+    assert score_suspects.changed_lines(diff) == {"a.sql": [(1, 1), (5, 6)], "b.py": [(9, 9)]}
+
+
+def test_a_fix_with_more_changes_than_one_command_can_name(shop: Any, run: Run, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(score_suspects, "AT_A_TIME", 2)
+    shop.merge(1, "Add lines", {"many.py": "".join(f"a{n} = {n}\nb{n} = 0\n" for n in range(5))})
+    shop.merge(2, "Fix every other line", {"many.py": "".join(f"a{n} = -{n}\nb{n} = 0\n" for n in range(5))})
+    run("collect", shop.results)
+    assert pairs(shop) == [(1, 2, 5)]
+
+
+def test_a_folder_that_is_no_repo_is_said(shop: Any, run: Run) -> None:
+    shop.settings["repos"][0]["folder"] = "../shoop"
+    shop.save_settings()
+    code, out, _ = run("collect", shop.results)
+    assert code == 1 and "shop: NOT READ" in out and "is no git repo" in out
 
 
 def test_a_merge_not_fetched_yet_is_said_and_nothing_of_that_repo_is_saved(shop: Any, run: Run) -> None:

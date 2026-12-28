@@ -32,7 +32,7 @@ class Month:
 
 
 def pick_month(rows: list[Row], month: str) -> Month:
-    prs = {k: p for k, p in pull_requests(rows).items() if p["at"].startswith(month)}
+    prs = {k: p for k, p in pull_requests(rows).items() if p["at"].startswith(month) and p["by"] != "other"}
     caused: dict[tuple[str, int], list[LabelRow]] = {}
     asked: dict[str, int] = {name: 0 for name in LABELS}
     for (repo, pr, _), row in labels(rows).items():
@@ -110,6 +110,7 @@ def repo_line(repo: str, m: Month) -> list[str]:
 def by_repo(m: Month) -> list[str]:
     repos = sorted({p["repo"] for p in m.prs} | {t["repo"] for t in m.tickets})
     return ["## By repo", "",
+            "\"Dropped\" is every ticket that ended without its own merge: given up, or moved, split or done by hand.", "",
             *table(["Repo", "Kitchen: right the first time", "Sent back by the taster", "Sent back by the reviewer",
                     "Dropped", "Kitchen merges that caused a later fix", "Sessions' merges that did"],
                    [repo_line(repo, m) for repo in repos])]
@@ -145,7 +146,8 @@ def outside(o: Outside) -> list[str]:
              ""]
     if o.stats:
         lines += ["## Pull requests, and what the second reviewer caught", "",
-                  "By the month a pull request opened. \"Then fixed\": a commit came after the reviewer asked for changes.",
+                  "Everyone's. Opened and reviewed: by the month it opened; merged and closed: by the month that happened. "
+                  "\"Then fixed\": a commit came after the reviewer asked for changes.",
                   "", *table(["Repo", "Opened", "Merged", "Closed", "Reviewed", "Asked for changes", "Then fixed"],
                              [[repo, *(str(n.get(k, 0)) for k in STATS)] for repo, n in o.stats.items()])]
     return lines

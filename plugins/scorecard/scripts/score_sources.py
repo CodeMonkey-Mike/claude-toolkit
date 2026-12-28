@@ -12,6 +12,7 @@ from score_log import ScoreError
 
 CONFIG_NAME = "scorecard.json"
 WORKING = ("cooking", "tasting")
+MOST = 1000                 # GitHub's search gives no more
 PR_FIELDS = "number,title,body,headRefName,mergedAt,mergeCommit,author"
 
 
@@ -20,7 +21,8 @@ class Repo:
     name: str
     folder: Path
     github: str             # OWNER/NAME
-    author: str = ""        # count only this account's pull requests; empty: everyone's
+    author: str = ""        # whose pull requests count; empty: everyone's
+    pr_stats: bool = True   # whether the page shows its pull request counts, which are everyone's
 
 
 @dataclass(frozen=True)
@@ -38,10 +40,11 @@ class PullRequest:
     branch: str
     merged_at: str
     merge: str
+    ours: bool
 
     @property
     def by(self) -> str:
-        return "kitchen" if self.branch.startswith("kitchen/") else "session"
+        return "other" if not self.ours else "kitchen" if self.branch.startswith("kitchen/") else "session"
 
 
 @dataclass
@@ -52,6 +55,7 @@ class Ticket:
     id: str
     title: str
     state: str
+    branch: str
     pr: int | None
     taster_fail: int
     bot_round: int
@@ -94,12 +98,13 @@ def load_config(folder: Path) -> Config:
         datetime.strptime(since, "%Y-%m-%d")
     except ValueError as e:
         raise ScoreError(f"{path}: since is not a date like 2026-12-01: {since!r}") from e
+    author = text(data, "author", str(path), "")
     repos: list[Repo] = []
     for item in as_list(data.get("repos"), f"{path}: repos"):
         one = as_dict(item, f"{path}: a repo")
         name = text(one, "name", f"{path}: a repo")
         repos.append(Repo(name, (folder / text(one, "folder", f"{path}: {name}")).resolve(),
-                          text(one, "github", f"{path}: {name}"), text(one, "author", f"{path}: {name}", "")))
+                          text(one, "github", f"{path}: {name}"), author, one.get("pr_stats") is not False))
     stats = text(data, "pr_stats", str(path), "")
     return Config(since, repos, (folder / stats).resolve() if stats else None)
 
@@ -137,7 +142,7 @@ def ledger_ticket(raw: dict[str, object], order: str, order_title: str, end: dat
         return value if isinstance(value, int) else 0
 
     return Ticket(order, order_title, text(raw, "id", where), text(raw, "title", where), text(raw, "state", where),
-                  int(pr) if pr.isdigit() else None, count("taster_fail"), count("bot_round"),
+                  text(raw, "branch", where, ""), int(pr) if pr.isdigit() else None, count("taster_fail"), count("bot_round"),
                   states[-1][0].isoformat() if states else "", working_spans(states, end))
 
 
@@ -153,21 +158,25 @@ def read_ledger(path: Path) -> list[Ticket]:
         raise ScoreError(f"{path} has a time that can't be read: {e}") from e
 
 
+def same_ticket(a: Ticket, b: Ticket) -> bool:
+    """A stopped order leaves an older copy of its ledger, and work blocked in one order can be finished in another on
+    the same branch. Two pull requests are two tickets, whatever their ids."""
+    if a.pr is not None and b.pr is not None and a.pr != b.pr:
+        return False
+    return (a.order, a.id) == (b.order, b.id) or (a.branch != "" and a.branch == b.branch)
+
+
 def merge_copies(found: list[Ticket]) -> list[Ticket]:
-    """One ticket for each (order, id), then for each pull request: a stopped order leaves an older copy of its ledger.
-    The last one read stays, with the highest counts and every span."""
-    def join(tickets: list[Ticket], key: str) -> list[Ticket]:
-        out: dict[object, Ticket] = {}
-        for n, t in enumerate(tickets):
-            k: object = (t.order, t.id) if key == "id" else (t.pr if t.pr is not None else ("none", n))
-            old = out.pop(k, None)
-            if old:
-                t.taster_fail, t.bot_round = max(t.taster_fail, old.taster_fail), max(t.bot_round, old.bot_round)
-                t.spans = sorted({*old.spans, *t.spans})
-                t.pr = t.pr if t.pr is not None else old.pr
-            out[k] = t
-        return list(out.values())
-    return join(join(found, "id"), "pr")
+    """One entry a ticket: the last one read, with the highest counts and every span."""
+    out: list[Ticket] = []
+    for t in found:
+        for old in [o for o in out if same_ticket(o, t)]:
+            out.remove(old)
+            t.taster_fail, t.bot_round = max(t.taster_fail, old.taster_fail), max(t.bot_round, old.bot_round)
+            t.spans = sorted({*old.spans, *t.spans})
+            t.pr = t.pr if t.pr is not None else old.pr
+        out.append(t)
+    return out
 
 
 def read_ledgers(repo_folder: Path) -> list[Ticket]:
@@ -202,7 +211,7 @@ def gh(*args: str) -> str:
     return r.stdout
 
 
-def parse_pull_request(raw: dict[str, object], where: str) -> tuple[PullRequest, str]:
+def parse_pull_request(raw: dict[str, object], where: str, ours: str) -> PullRequest:
     number = raw.get("number")
     if not isinstance(number, int):
         raise ScoreError(f"{where}: a pull request has no number")
@@ -210,16 +219,15 @@ def parse_pull_request(raw: dict[str, object], where: str) -> tuple[PullRequest,
     merge = text(as_dict(raw.get("mergeCommit"), f"{where}: mergeCommit"), "oid", where)
     author = text(as_dict(raw.get("author"), f"{where}: author"), "login", where, "")
     return PullRequest(number, text(raw, "title", where), text(raw, "body", where, ""),
-                       text(raw, "headRefName", where), text(raw, "mergedAt", where), merge), author
+                       text(raw, "headRefName", where), text(raw, "mergedAt", where), merge, ours in ("", author))
 
 
 def fetch_merged(repo: Repo, since: str) -> list[PullRequest]:
-    """The repo's pull requests merged on or after `since`, oldest first."""
-    out = gh("pr", "list", "--repo", repo.github, "--state", "merged", "--limit", "1000", "--search",
+    """Everyone's pull requests merged on or after `since`, oldest first: someone else's can fix one of ours."""
+    out = gh("pr", "list", "--repo", repo.github, "--state", "merged", "--limit", str(MOST), "--search",
              f"merged:>={since}", "--json", PR_FIELDS)
-    found: list[PullRequest] = []
-    for item in as_list(json.loads(out), repo.github):
-        pr, author = parse_pull_request(as_dict(item, repo.github), repo.github)
-        if not repo.author or author == repo.author:
-            found.append(pr)
+    items = as_list(json.loads(out), repo.github)
+    if len(items) >= MOST:
+        raise ScoreError(f"{repo.github} has {MOST} merges or more since {since}, and GitHub lists no more: set a later since")
+    found = [parse_pull_request(as_dict(item, repo.github), repo.github, repo.author) for item in items]
     return sorted(found, key=lambda p: p.merged_at)

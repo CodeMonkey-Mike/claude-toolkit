@@ -20,7 +20,8 @@ ORDER_WORDS = re.compile(r"\b(bugs?|fix(es)?)\b", re.I)
 BODY_START = 500            # characters: a fix says so at the start; further down, most bodies name some bug
 CODE = re.compile(r"\.(py|tsx?|jsx?|mjs|cjs|sh|ya?ml|css|sql|graphql)$")
 TEST = re.compile(r"(^|/)(tests?|e2e|__tests__)/|(^|/)test_|(^|/)conftest\.py$|\.(test|spec)\.")
-HUNK = re.compile(r"@@ -(\d+)(?:,(\d+))? ")
+HUNK = re.compile(r"@@ -(\d+)(?:,(\d+))? \+\d+(?:,(\d+))? @@")
+AT_A_TIME = 300             # ranges in one git blame: Windows limits a command's length
 BLAMED = re.compile(r"^([0-9a-f]{40}) \d+ \d+", re.M)
 
 
@@ -67,27 +68,31 @@ def commit_owners(folder: Path, prs: list[PullRequest]) -> dict[str, int]:
 def changed_lines(diff: str) -> dict[str, list[tuple[int, int]]]:
     """The old lines a `git diff -U0` changes or deletes, per file: code only, no tests."""
     ranges: dict[str, list[tuple[int, int]]] = defaultdict(list)
-    path = ""
-    for line in diff.splitlines():
-        if line.startswith("--- "):
-            path = line[6:].rstrip("\t") if line.startswith("--- a/") else ""
-        elif (hunk := HUNK.match(line)) and CODE.search(path) and not TEST.search(path):
-            start, count = int(hunk[1]), int(hunk[2] or 1)
-            if count:
+    path, inside = "", 0                            # inside: lines left of this change, which may themselves read "--- "
+    for line in diff.split("\n"):
+        if inside and line[:1] in ("-", "+"):
+            inside -= 1
+        elif line.startswith("--- "):
+            path = line[6:].rstrip("\t\r") if line.startswith("--- a/") else ""
+        elif hunk := HUNK.match(line):
+            start, count, added = int(hunk[1]), int(hunk[2] or 1), int(hunk[3] or 1)
+            inside = count + added
+            if count and CODE.search(path) and not TEST.search(path):
                 ranges[path].append((start, start + count - 1))
     return ranges
 
 
 def whose_lines(folder: Path, merge: str, owners: dict[str, int]) -> Counter[int]:
     """How many lines of each earlier pull request this merge changed. A line that was only moved or re-indented
-    counts for whoever wrote it."""
+    counts for whoever wrote it (git needs a move of some length to see it)."""
     before = f"{merge}^1"
     found: Counter[int] = Counter()
     diff = git(folder, "-c", "core.quotepath=off", "diff", "-U0", "-M", "-w", "--no-ext-diff", "--src-prefix=a/",
                before, merge)
     for path, ranges in changed_lines(diff).items():
-        wanted = [arg for first, last in ranges for arg in ("-L", f"{first},{last}")]
-        blamed = git(folder, "blame", "-w", "-M", "-C", "--porcelain", *wanted, before, "--", path)
-        found.update(owners[c] for c in BLAMED.findall(blamed) if c in owners)
+        for i in range(0, len(ranges), AT_A_TIME):
+            wanted = [arg for first, last in ranges[i:i + AT_A_TIME] for arg in ("-L", f"{first},{last}")]
+            blamed = git(folder, "blame", "-w", "-M", "-C", "--porcelain", *wanted, before, "--", path)
+            found.update(owners[c] for c in BLAMED.findall(blamed) if c in owners)
     del found[owners[merge]]
     return found

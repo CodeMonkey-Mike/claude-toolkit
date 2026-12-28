@@ -60,6 +60,7 @@ def ticket_rows(repo: str, found: list[Ticket], prs: dict[int, PullRequest]) -> 
 
 def suspect_rows(repo: Repo, prs: list[PullRequest], orders: dict[int, str], known: set[int]) -> list[SuspectRow]:
     """The suspects each new fix makes. `known` holds the pull requests an earlier run already looked at."""
+    ours = {p.number for p in prs if p.ours}
     fixes = [p for p in prs if p.number not in known and looks_like_fix(p, orders.get(p.number, ""))]
     owners = commit_owners(repo.folder, prs) if fixes else {}
 
@@ -69,10 +70,12 @@ def suspect_rows(repo: Repo, prs: list[PullRequest], orders: dict[int, str], kno
     with ThreadPoolExecutor(WORKERS) as pool:       # git blame is most of the work, and each fix is its own
         changed = list(pool.map(changed_by, fixes))
     return [{"type": "suspect", "repo": repo.name, "pr": pr, "fixed_by": fix.number, "lines": lines}
-            for fix, found in zip(fixes, changed) for pr, lines in sorted(found.items())]
+            for fix, found in zip(fixes, changed) for pr, lines in sorted(found.items()) if pr in ours]
 
 
 def collect_repo(repo: Repo, since: str, old: list[Row]) -> list[Row]:
+    if not (repo.folder / ".git").exists():
+        raise ScoreError(f"{repo.folder} is no git repo: check its folder in the settings")
     prs = fetch_merged(repo, since)
     found = read_ledgers(repo.folder)
     have_tickets = {log.ticket_key(t) for t in log.tickets(old)}
@@ -124,6 +127,8 @@ def cmd_label(folder: Path, repo: str, pr: int, fixed_by: int, label: str, reaso
             raise ScoreError(f"the log has no merged pull request {repo} #{number}")
     if not reason.strip():
         raise ScoreError("--reason is empty: say in a line why")
+    if prs[repo, pr]["by"] == "other":
+        raise ScoreError(f"#{pr} is someone else's: only ours are scored")
     if prs[repo, pr]["at"] >= prs[repo, fixed_by]["at"]:
         raise ScoreError(f"#{fixed_by} merged before #{pr}, so it can't have fixed it")
     row: LabelRow = {"type": "label", "repo": repo, "pr": pr, "fixed_by": fixed_by, "label": label,
@@ -150,7 +155,7 @@ def month_counts(printed: str, month: str, repo: str) -> dict[str, int]:
 
 
 def look_outside(config: Config, month: str) -> Outside:
-    """The checks added in every repo, and the pull request counts of the repos where all of them are ours."""
+    """The checks added in every repo, and the pull request counts of the repos that show them."""
     def checks(repo: Repo) -> int:
         return int(run_python(MISTAKES, "count", "--root", str(repo.folder)))
 
@@ -158,7 +163,7 @@ def look_outside(config: Config, month: str) -> Outside:
         return month_counts(run_python(script, "--repo", repo.github, "--json"), month, repo.name) if script else {}
 
     script = config.pr_stats
-    counted = [r for r in config.repos if script and not r.author]
+    counted = [r for r in config.repos if script and r.pr_stats]
     with ThreadPoolExecutor(WORKERS) as pool:
         added, counts = pool.map(checks, config.repos), pool.map(stats, counted)
         return Outside({r.name: n for r, n in zip(config.repos, added)}, {r.name: c for r, c in zip(counted, counts)})
