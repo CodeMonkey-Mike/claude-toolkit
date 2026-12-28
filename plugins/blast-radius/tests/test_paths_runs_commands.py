@@ -447,7 +447,7 @@ def test_runs_leaves_other_scripts_and_mentions_alone(command: str) -> None:
 
 
 @pytest.mark.parametrize("command, expected", [
-    ("claude plugin install kitchen@mike-tools", "plugin-install"),
+    ("claude plugin install kitchen@monkeystack", "plugin-install"),
     ("claude.exe plugin install x", "plugin-install"),
     ("CLAUDE plugin install x", "plugin-install"),
     ("cd x && docker compose up -d", "plugin-install"),

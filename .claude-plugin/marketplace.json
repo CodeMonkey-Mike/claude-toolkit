@@ -1,5 +1,5 @@
 {
-  "name": "mike-tools",
+  "name": "monkeystack",
   "metadata": {
     "description": "Mike's shared Claude Code tools. One small plugin per tool, each off by default: a project switches on only what it uses."
   },

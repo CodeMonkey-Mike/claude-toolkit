@@ -613,13 +613,13 @@ It needs:
 
 A CI runner needs a copy of this public repo and the same packages.
 
-**The MCP server** needs the plugin installed (`claude plugin install ontology@mike-tools`) and switched on in the
+**The MCP server** needs the plugin installed (`claude plugin install ontology@monkeystack`) and switched on in the
 repo's `.claude/settings.json`:
 
 ```json
 {
   "enabledPlugins": {
-    "ontology@mike-tools": true
+    "ontology@monkeystack": true
   }
 }
 ```

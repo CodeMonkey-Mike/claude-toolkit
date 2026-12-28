@@ -76,13 +76,13 @@ shows what it runs, and `--only <text>` runs a few. First time on a machine:
 - **Bump the version.** Claude Code loads agents, skills and hooks from its plugin cache, which keeps one copy per
   version. So a change to any of them, or to a script a hook runs, bumps the version in the plugin's
   `.claude-plugin/plugin.json`. Otherwise `claude plugin update` keeps the old copy. After the merge, a session runs
-  `claude plugin marketplace update mike-tools`, then `claude plugin update <name>@mike-tools`.
+  `claude plugin marketplace update monkeystack`, then `claude plugin update <name>@monkeystack`.
 - **This repo is public.** No secrets, tokens, personal email or private data, in any file, commit or PR.
 
 ## Glossary: the one name to use
 
 - **plugin**: one tool, a folder under `plugins/`, off by default; `README.md` lists each and where it is on.
-- **`mike-tools`**: the plugin marketplace this repo is (`.claude-plugin/marketplace.json`).
+- **`monkeystack`**: this repo, and the plugin marketplace it is (`.claude-plugin/marketplace.json`).
 - **plugin cache**: Claude Code's copy of each installed plugin, one per version; agents, skills and hooks load from it.
 - **main checkout**: this repo's clone that other repos run scripts from; the kitchen's worktrees sit inside it.
 - **worktree**: a cook's or taster's own copy of the repo, under `.claude/worktrees/` (git-ignored).

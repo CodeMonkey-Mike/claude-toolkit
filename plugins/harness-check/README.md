@@ -56,7 +56,7 @@ typo must not silently put a limit back to its default.
 1. In the project's `.claude/settings.json`:
 
    ```json
-   { "enabledPlugins": { "harness-check@mike-tools": true } }
+   { "enabledPlugins": { "harness-check@monkeystack": true } }
    ```
 
    That is the hook. It works from the next session started in that project.

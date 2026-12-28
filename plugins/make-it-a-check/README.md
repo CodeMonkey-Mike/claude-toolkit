@@ -58,10 +58,10 @@ The plugin is off by default. In a project's `.claude/settings.json` (the toolki
 a project"):
 
 ```json
-{ "enabledPlugins": { "make-it-a-check@mike-tools": true } }
+{ "enabledPlugins": { "make-it-a-check@monkeystack": true } }
 ```
 
-It is installed once per machine with `claude plugin install make-it-a-check@mike-tools`. That changes every repo on
+It is installed once per machine with `claude plugin install make-it-a-check@monkeystack`. That changes every repo on
 the machine, so a session runs it, never the kitchen.
 
 It is not on in monkeystack yet: this repo's `.claude/settings.json` is a file the blast-radius hook asks about, so

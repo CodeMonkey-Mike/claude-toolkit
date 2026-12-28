@@ -38,7 +38,7 @@ for the kitchen file's list is **"Blast radius: nobody in the kitchen does these
 
   Then add, at `kitchen` size, each line of `.claude/kitchen.md`'s list a hook can check that isn't above (for
   example, writing under `~/.claude`). Record each with `decision`. Every rule's `why` is one plain sentence.
-- `.claude/settings.json`: `"blast-radius@mike-tools": true` beside the other three.
+- `.claude/settings.json`: `"blast-radius@monkeystack": true` beside the other three.
 - One line in `.claude/kitchen.md`'s list saying the blast-radius plugin enforces part of it, and that a refusal
   is never worked around: the ticket is set `blocked`.
 

@@ -63,9 +63,9 @@ free memory. Tests: `tests/test_capped.py`.
 
 ## Switching it on in a repo
 
-1. Install the plugin once per machine (it is off by default): `claude plugin install kitchen@mike-tools`.
+1. Install the plugin once per machine (it is off by default): `claude plugin install kitchen@monkeystack`.
 2. In the repo: copy `templates/kitchen.md` to `.claude/kitchen.md` and fill it in, git-ignore the ledger folder,
-   and switch the plugin on in `.claude/settings.json` (`"enabledPlugins": {"kitchen@mike-tools": true}`). The
+   and switch the plugin on in `.claude/settings.json` (`"enabledPlugins": {"kitchen@monkeystack": true}`). The
    kitchen file's **Worktree setup** line says what a fresh worktree needs before the checks can run (installed
    packages, for a Node repo). Cooks and tasters work in copies inside the repo's folder (`.claude/worktrees/`),
    so git-ignore that folder too, and give a legacy ESLint config (`.eslintrc*`) `"root": true`. Otherwise a

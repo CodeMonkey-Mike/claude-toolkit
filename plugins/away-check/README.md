@@ -67,11 +67,11 @@ It prints the same lines and exits 1 when a sign-in fails, 2 when the repo has n
 
 It is meant to be on in every project, because a repo with no rules file is skipped:
 
-1. `claude plugin install away-check@mike-tools` (once per machine). The install switches it on in the user settings,
+1. `claude plugin install away-check@monkeystack` (once per machine). The install switches it on in the user settings,
    which is what this plugin wants.
 2. Add `.claude/away-check.json` to each repo that has sign-ins.
 
-The hook runs from the installed copy, so after the plugin changes: `claude plugin update away-check@mike-tools`.
+The hook runs from the installed copy, so after the plugin changes: `claude plugin update away-check@monkeystack`.
 
 ## Tests
 

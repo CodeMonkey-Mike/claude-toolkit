@@ -57,14 +57,14 @@ Keep the list to fast checks. The full `check` still runs before a pull request,
 2. In `<repo>/.claude/settings.json`:
 
    ```json
-   { "enabledPlugins": { "stop-check@mike-tools": true } }
+   { "enabledPlugins": { "stop-check@monkeystack": true } }
    ```
 
-   Installed once per machine: `claude plugin install stop-check@mike-tools`, then at once
-   `claude plugin disable stop-check@mike-tools --scope user`. The install switches the plugin on for every project
+   Installed once per machine: `claude plugin install stop-check@monkeystack`, then at once
+   `claude plugin disable stop-check@monkeystack --scope user`. The install switches the plugin on for every project
    (in the user settings), whatever `defaultEnabled: false` says, and without `--scope user` the disable command
    writes to the project you run it in (both seen 2026-12-12). The hooks run from the installed copy, so after the
-   plugin changes: `claude plugin update stop-check@mike-tools`.
+   plugin changes: `claude plugin update stop-check@monkeystack`.
 
 State lives in `%TEMP%\claude-stop-check\` (`STOP_CHECK_STATE_DIR` moves it): one small file per session and agent,
 deleted when its checks pass, and anything older than 7 days is cleared.

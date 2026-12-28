@@ -1,9 +1,9 @@
 {
   "enabledPlugins": {
-    "blast-radius@mike-tools": true,
-    "file-placement@mike-tools": true,
-    "kitchen@mike-tools": true,
-    "make-it-a-check@mike-tools": true,
-    "stop-check@mike-tools": true
+    "blast-radius@monkeystack": true,
+    "file-placement@monkeystack": true,
+    "kitchen@monkeystack": true,
+    "make-it-a-check@monkeystack": true,
+    "stop-check@monkeystack": true
   }
 }
