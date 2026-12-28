@@ -189,3 +189,8 @@ def test_a_month_that_is_none_is_refused(shop: Any, run: Run) -> None:
     code, _, err = run("report", shop.results, "--month", "2026-13")
     assert code == 2 and "--month is not a month" in err
     assert list(shop.results.glob("*.md")) == []
+
+
+def test_unread_says_a_folder_without_settings(run: Run, tmp_path: Path) -> None:
+    code, _, err = run("unread", tmp_path)
+    assert code == 2 and "scorecard.json" in err

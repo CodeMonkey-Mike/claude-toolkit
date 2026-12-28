@@ -24,6 +24,7 @@ import json
 import subprocess
 import sys
 from collections import Counter
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
@@ -184,10 +185,19 @@ def cmd_report(folder: Path, config: Config, month: str, what_shipped: str | Non
     return 0
 
 
+# The settings are read for every command: without them a mistyped folder would look like one with nothing left to read.
+COMMANDS: dict[str, Callable[[Path, Config, argparse.Namespace], int]] = {
+    "collect": lambda folder, config, a: cmd_collect(folder, config),
+    "unread": lambda folder, config, a: cmd_unread(folder),
+    "label": lambda folder, config, a: cmd_label(folder, a.repo, a.pr, a.fixed_by, a.label, a.reason),
+    "report": lambda folder, config, a: cmd_report(folder, config, a.month, a.shipped),
+}
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description="Does the agents' work hold up? A log and a monthly page.")
     sub = ap.add_subparsers(dest="command", required=True)
-    for name in ("collect", "unread", "label", "report"):
+    for name in COMMANDS:
         sub.add_parser(name).add_argument("dir", type=Path)
     label = sub.choices["label"]
     label.add_argument("repo")
@@ -201,25 +211,14 @@ def build_parser() -> argparse.ArgumentParser:
     return ap
 
 
-def dispatch(a: argparse.Namespace) -> int:
-    folder: Path = a.dir.resolve()
-    config = load_config(folder)
-    if a.command == "collect":
-        return cmd_collect(folder, config)
-    if a.command == "unread":
-        return cmd_unread(folder)
-    if a.command == "label":
-        return cmd_label(folder, a.repo, a.pr, a.fixed_by, a.label, a.reason)
-    return cmd_report(folder, config, a.month, a.shipped)
-
-
 def main(argv: list[str] | None = None) -> int:
     for stream in (sys.stdout, sys.stderr):
         if isinstance(stream, io.TextIOWrapper):
             stream.reconfigure(encoding="utf-8")
     a = build_parser().parse_args(argv)
     try:
-        return dispatch(a)
+        folder: Path = a.dir.resolve()
+        return COMMANDS[a.command](folder, load_config(folder), a)
     except ScoreError as e:
         print(f"scorecard: {e}", file=sys.stderr)
         return 2
