@@ -1,0 +1,10 @@
+{
+  "name": "scorecard",
+  "version": "0.1.0",
+  "description": "Does the agents' work hold up? Reads the kitchen's ledgers, git and GitHub of several repos and writes a monthly page: right the first time, later fixed, and both by how many tickets ran at once. A script; no skill or hook.",
+  "author": {
+    "name": "CodeMonkey Mike"
+  },
+  "defaultEnabled": false,
+  "keywords": ["metrics", "quality", "kitchen", "pull-requests", "report"]
+}
