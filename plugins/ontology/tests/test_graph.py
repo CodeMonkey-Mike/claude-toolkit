@@ -14,7 +14,7 @@ from rdflib.namespace import OWL, PROV, RDF, RDFS, XSD
 from ontology_testkit import FIXTURE, edit, main, module
 
 graphs = module("onto_graph")
-ONTO = Namespace("https://github.com/CodeMonkey-Mike/claude-toolkit/plugins/ontology/vocab#")
+ONTO = Namespace("https://github.com/CodeMonkey-Mike/monkeystack/plugins/ontology/vocab#")
 SHOP = Namespace("https://example.org/coin-shop/ontology#")
 STANDARD = [str(RDF), str(RDFS), str(OWL), str(PROV)]
 

@@ -104,7 +104,7 @@ if isinstance(sys.stdout, io.TextIOWrapper) and isinstance(sys.stderr, io.TextIO
 PROFILE_DIR = pool.PROFILE_DIR           # one profile, defined once in chat_pool
 # Where post images go, and which reference images must never come back as a render, are the
 # CALLING project's folders (2026-12-09, when these tools left social-media for the
-# claude-toolkit repo): "images_base" and "reference_dirs" in its .claude/chatgpt-image.json,
+# monkeystack repo): "images_base" and "reference_dirs" in its .claude/chatgpt-image.json,
 # see project_folders.py. social-media's: schedule-tweets/images and its reference/ folder.
 IMAGE_URL_PATTERN = "estuary/content"
 # Composer-click failure diagnostics live OUTSIDE the repo (it is public on GitHub and a

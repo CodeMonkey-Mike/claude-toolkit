@@ -589,7 +589,7 @@ match nothing and are ignored.
 - **SHACL runs before the reasoner.** After reasoning every term is also a `prov:Entity`, which could pass for a kind,
   so the shapes see the graph as the file says it.
 - **The plugin's own vocabulary.** None of the standards above has a term for a few facts, so they use the prefix
-  `onto:`, the plugin's own namespace (`https://github.com/CodeMonkey-Mike/claude-toolkit/plugins/ontology/vocab#`):
+  `onto:`, the plugin's own namespace (`https://github.com/CodeMonkey-Mike/monkeystack/plugins/ontology/vocab#`):
   `onto:Term` (a subclass of `prov:Entity`), `onto:example`, `onto:rule`, `onto:page`, `onto:file` and `onto:graphql`.
   These definitions go into every graph, so a built graph describes itself. A file's `base` may not overlap this
   namespace or a standard one.

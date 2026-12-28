@@ -13,7 +13,7 @@ gate behind that rule. It is static (no browser); social-media's cleanup runs it
 pass.
 
 It scans ONE project folder (2026-12-09: the tools moved from social-media into the
-claude-toolkit repo, so the folder is an input now, not "the repo this file is in").
+monkeystack repo, so the folder is an input now, not "the repo this file is in").
 
 Usage:
   python chatgpt-open-lint.py --root <project folder>            # WARN lines, exit 0

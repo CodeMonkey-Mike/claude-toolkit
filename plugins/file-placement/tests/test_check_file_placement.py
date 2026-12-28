@@ -3,7 +3,7 @@ the check must catch it (never run against a real repo: a test that plants files
 stand-in is shaped like social-media, the repo the check was built in, and its rules are a frozen copy of
 social-media's (fixtures/rules-social-media.json); a repo's own rules file is tested in that repo.
 
-Run, from the claude-toolkit root: python -m pytest -p no:cacheprovider plugins/file-placement/tests
+Run, from the monkeystack root: python -m pytest -p no:cacheprovider plugins/file-placement/tests
 (-p no:cacheprovider: without it pytest leaves a .pytest_cache folder in the repo root, which the root rule flags.)
 """
 

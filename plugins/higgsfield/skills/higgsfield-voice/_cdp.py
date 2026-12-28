@@ -39,7 +39,7 @@ if TYPE_CHECKING:  # types only: nothing here runs, so importing this module sta
         full_page: bool
 
 # Where the probes' screenshots go: HF_SHOTS_DIR, else <temp>/higgsfield-voice/shots. Never a project folder: this
-# skill moved from social-media (whose video-creation/cache/ held them) into the claude-toolkit repo on 2026-12-09.
+# skill moved from social-media (whose video-creation/cache/ held them) into the monkeystack repo on 2026-12-09.
 SHOTS_DIR = Path(os.environ.get("HF_SHOTS_DIR") or Path(tempfile.gettempdir()) / "higgsfield-voice" / "shots")
 
 if isinstance(sys.stdout, io.TextIOWrapper) and isinstance(sys.stderr, io.TextIOWrapper):

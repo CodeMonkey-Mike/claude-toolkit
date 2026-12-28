@@ -2,7 +2,7 @@
 
 _From: Mike, 2026-12-24: "After CryptoRich is done, you can do it alongside the social media kitchens", then "just one
 kitchen each". Start it with `python
-C:/Users/mnede/Documents/Claude/claude-toolkit/plugins/kitchen/scripts/run_order.py
+C:/Users/mnede/Documents/Claude/monkeystack/plugins/kitchen/scripts/run_order.py
 .claude/kitchen/orders/t17-coding-standards.md`._
 
 **One cook at a time, and one taster at a time.** This overrides the kitchen file's 2. Social-media runs one kitchen

@@ -42,7 +42,7 @@
 # cleanup/cleanup.py runs (Python since 2026-09-17; delete-chats.js was deleted 2026-11-27).
 #
 # MACHINE-WIDE (2026-12-09): these tools moved from social-media/repurpose/ into the
-# claude-toolkit repo. Every project on this machine drives the same ChatGPT account through
+# monkeystack repo. Every project on this machine drives the same ChatGPT account through
 # the same Chrome profile, so the registry is no longer a file in one repo: it sits next to
 # the profile. Its schema did not change.
 

@@ -1,5 +1,5 @@
 {
-  "about": "Where files may live in this repo, read by the file-placement plugin's check (claude-toolkit). Copy this file to <repo>/.claude/file-placement.json, edit it for the repo, run the full check (python <toolkit>/plugins/file-placement/scripts/check_file_placement.py), fix what it lists, then switch each rule to enforce. A rule the repo has no use for: off. Change it only with the repo owner's OK.",
+  "about": "Where files may live in this repo, read by the file-placement plugin's check (monkeystack). Copy this file to <repo>/.claude/file-placement.json, edit it for the repo, run the full check (python <toolkit>/plugins/file-placement/scripts/check_file_placement.py), fix what it lists, then switch each rule to enforce. A rule the repo has no use for: off. Change it only with the repo owner's OK.",
 
   "modes_about": "enforce = blocks a commit and is reported at the end of every Claude turn (dead-pointer and orphan-script at commit only). report = listed by a full scan; never blocks. off = never runs; settings only that rule reads may be left out.",
   "modes": {

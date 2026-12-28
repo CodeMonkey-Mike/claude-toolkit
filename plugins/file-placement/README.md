@@ -68,10 +68,10 @@ The check's docstring says what each rule means and its limits; each finding pri
 4. The commit hook, `<repo>/.githooks/pre-commit` (then `git config core.hooksPath .githooks` once per clone):
 
    ```sh
-   python "${CLAUDE_TOOLKIT_DIR:-../claude-toolkit}/plugins/file-placement/scripts/check_file_placement.py" --staged || exit 1
+   python "${MONKEYSTACK_DIR:-../monkeystack}/plugins/file-placement/scripts/check_file_placement.py" --staged || exit 1
    ```
 
-   It runs from the repo root, so `../claude-toolkit` is the toolkit beside the repo. social-media calls it through
+   It runs from the repo root, so `../monkeystack` is the toolkit beside the repo. social-media calls it through
    `scripts/check-file-placement.py`, which finds the toolkit the same way its other tools do.
 
 ## Tests

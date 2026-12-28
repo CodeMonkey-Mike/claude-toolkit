@@ -1,5 +1,5 @@
 # project_folders.py — the CALLING project's folders, read from its .claude/chatgpt-image.json
-# (2026-12-09, when these tools moved out of social-media into the claude-toolkit repo).
+# (2026-12-09, when these tools moved out of social-media into the monkeystack repo).
 #
 # The tools are shared, but a few things they do are about one project's folders: where post
 # images go, which reference images must never come back as a render, where a batch's render

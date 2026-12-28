@@ -18,7 +18,7 @@
 # Test the result with check-claude-token.sh.
 #
 # If the terminal stops showing what you type after an interrupted run, type `stty sane` and press Enter.
-# Why each step: claude-toolkit plugins/pr-review/README.md ("What went wrong the first time").
+# Why each step: monkeystack plugins/pr-review/README.md ("What went wrong the first time").
 set -u
 
 PREFIX="sk-ant-oat01-"

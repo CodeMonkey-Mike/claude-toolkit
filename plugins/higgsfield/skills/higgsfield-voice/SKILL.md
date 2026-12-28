@@ -17,7 +17,7 @@ skill produces that track.
 
 ## Files in this skill (Python since 2026-11-23)
 Run each by its full path, from any folder: `python "<this skill's folder>/<file>"` (each finds `_cdp.py`
-beside itself). In the claude-toolkit repo since 2026-12-09 (it was social-media's `video-creation/skills/`).
+beside itself). In the monkeystack repo since 2026-12-09 (it was social-media's `video-creation/skills/`).
 Screenshots go to `%TEMP%\higgsfield-voice\shots\` (`HF_SHOTS_DIR` names another folder), never a project.
 - `_cdp.py` — shared CDP connect helper + the page snippets the scripts share. Uses the Python `playwright`
   package (no Node). Connects to `http://localhost:9333` (override with `HF_CDP`).

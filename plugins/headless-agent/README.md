@@ -19,7 +19,7 @@ Now all three import `scripts/headless_agent.py`. A fix made here reaches every 
 
 **This plugin has no skill, hook or command.** Nothing loads into a session, so there is nothing to install or switch
 on. Code reaches it by path: social-media through `scripts/sibling_repos.py` (`headless_agent_dir()`),
-linkedin-automation through `find_jobs.py`. Both look for this repo beside them, or where `CLAUDE_TOOLKIT_DIR` says.
+linkedin-automation through `find_jobs.py`. Both look for this repo beside them, or where `MONKEYSTACK_DIR` says.
 
 ## The rules it holds
 
@@ -36,7 +36,7 @@ The two retries run only after a run that exited non-zero, in that order, each a
 ## How a pipeline uses it
 
 ```python
-sys.path.insert(0, "<claude-toolkit>/plugins/headless-agent/scripts")
+sys.path.insert(0, "<monkeystack>/plugins/headless-agent/scripts")
 from headless_agent import agent_cmd, claude_cmd, headless_env, needs_one_line, one_line, run_with_fallbacks
 
 def once(model):                        # one run; model None = the agent's own model

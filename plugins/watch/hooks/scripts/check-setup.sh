@@ -4,7 +4,7 @@
 # Whatever this prints is added to the context of EVERY session, so it prints NOTHING
 # unless /watch cannot run at all (ffmpeg or yt-dlp missing).
 #
-# Changed from upstream (claude-toolkit, 2026-12-09):
+# Changed from upstream (monkeystack, 2026-12-09):
 #   - No "ready" line and no "add a Whisper API key" hint. A local whisper CLI is the
 #     default here (see SKILL.md), so a missing key is not a problem to report.
 #   - No file-permission warning on Windows. Git Bash reports 644 for every NTFS file

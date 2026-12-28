@@ -7,7 +7,7 @@ before a real order. Start the chef in the repo with `claude --agent chef` and g
 ## What I want
 
 The root `README.md` table, "On in" column, row `kitchen`: it names both repos the kitchen is on, `social-media` (the
-pilot) and `claude-toolkit` (since 2026-12-11).
+pilot) and `monkeystack` (since 2026-12-11).
 
 ## The pieces
 

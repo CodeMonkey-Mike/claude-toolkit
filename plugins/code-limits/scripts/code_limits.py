@@ -184,7 +184,7 @@ def save_baseline(root: Path, baseline: dict[str, dict[str, int]]) -> None:
     # The note names no script file: in another repo, the file-placement check would call the name a dead pointer.
     by_key = {m: dict(sorted(baseline[m].items())) for m in MEASURES}
     data: BaselineFile = {
-        "_about": "Written by claude-toolkit's code-limits plugin, never by hand: what was over a limit when the check "
+        "_about": "Written by monkeystack's code-limits plugin, never by hand: what was over a limit when the check "
                   "started, at that size. It may only shrink.",
         "file_lines": by_key["file_lines"], "function_lines": by_key["function_lines"],
         "complexity": by_key["complexity"], "nesting": by_key["nesting"]}

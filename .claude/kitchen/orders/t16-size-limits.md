@@ -1,7 +1,7 @@
 # Order T16: old code within the size limits (roadmap D3)
 
 _From: Mike, 2026-12-20 ("another kitchen for the toolkit for d3"; roadmap Track D, D3, with D6's rule 1). Start it
-with `python C:/Users/mnede/Documents/Claude/claude-toolkit/plugins/kitchen/scripts/run_order.py
+with `python C:/Users/mnede/Documents/Claude/monkeystack/plugins/kitchen/scripts/run_order.py
 .claude/kitchen/orders/t16-size-limits.md`.
 **Kitchens at once: three (Mike, 2026-12-20).** social-media runs order D1-7 (types) and cryptorich-web runs order W8
 (size limits) at the same time, each in its own repo._
@@ -133,7 +133,7 @@ on, Mike's rule was one cook at a time.
 
 After the order, the session updated the user-scope plugin copies: watch 0.1.3-mike.4, excalidraw-diagram
 0.1.0-mike.4, higgsfield 1.0.2, file-placement 1.0.4, chatgpt-image 1.0.11. file-placement's Stop hook gives the same
-result as 1.0.1 in claude-toolkit, social-media and cryptorich-web.
+result as 1.0.1 in monkeystack, social-media and cryptorich-web.
 
 Open for Mike:
 - whether `scripts/check.py::main` (complexity 15) is split by hand;

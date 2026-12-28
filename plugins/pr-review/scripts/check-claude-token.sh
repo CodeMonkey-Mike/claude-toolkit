@@ -186,7 +186,7 @@ check_one() {
   cat > "$wt/$WORKFLOW_FILE" <<EOF
 name: $WORKFLOW_NAME
 
-# A throwaway test from the claude-toolkit repo's pr-review plugin: does this repo's CLAUDE_CODE_OAUTH_TOKEN still
+# A throwaway test from the monkeystack repo's pr-review plugin: does this repo's CLAUDE_CODE_OAUTH_TOKEN still
 # sign in? It never prints the secret, and its branch is deleted after one run.
 
 on:

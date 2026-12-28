@@ -14,15 +14,15 @@
 @prefix owl:   <http://www.w3.org/2002/07/owl#> .
 @prefix prov:  <http://www.w3.org/ns/prov#> .
 @prefix xsd:   <http://www.w3.org/2001/XMLSchema#> .
-@prefix onto:  <https://github.com/CodeMonkey-Mike/claude-toolkit/plugins/ontology/vocab#> .
-@prefix shape: <https://github.com/CodeMonkey-Mike/claude-toolkit/plugins/ontology/shapes#> .
+@prefix onto:  <https://github.com/CodeMonkey-Mike/monkeystack/plugins/ontology/vocab#> .
+@prefix shape: <https://github.com/CodeMonkey-Mike/monkeystack/plugins/ontology/shapes#> .
 
 shape:prefixes
     sh:declare [ sh:prefix "rdf" ;  sh:namespace "http://www.w3.org/1999/02/22-rdf-syntax-ns#"^^xsd:anyURI ] ,
                [ sh:prefix "rdfs" ; sh:namespace "http://www.w3.org/2000/01/rdf-schema#"^^xsd:anyURI ] ,
                [ sh:prefix "owl" ;  sh:namespace "http://www.w3.org/2002/07/owl#"^^xsd:anyURI ] ,
                [ sh:prefix "prov" ; sh:namespace "http://www.w3.org/ns/prov#"^^xsd:anyURI ] ,
-               [ sh:prefix "onto" ; sh:namespace "https://github.com/CodeMonkey-Mike/claude-toolkit/plugins/ontology/vocab#"^^xsd:anyURI ] .
+               [ sh:prefix "onto" ; sh:namespace "https://github.com/CodeMonkey-Mike/monkeystack/plugins/ontology/vocab#"^^xsd:anyURI ] .
 
 # Every term: a kind the file defines, a meaning, a source, dates that are dates, and links that point at terms.
 shape:TermShape
