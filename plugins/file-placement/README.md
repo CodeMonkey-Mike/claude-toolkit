@@ -59,12 +59,12 @@ The check's docstring says what each rule means and its limits; each finding pri
 3. The end-of-turn hook: in `<repo>/.claude/settings.json`,
 
    ```json
-   { "enabledPlugins": { "file-placement@mike-tools": true } }
+   { "enabledPlugins": { "file-placement@monkeystack": true } }
    ```
 
-   Installed once per machine: `claude plugin install file-placement@mike-tools`. It is off everywhere else
+   Installed once per machine: `claude plugin install file-placement@monkeystack`. It is off everywhere else
    (`defaultEnabled: false`). The hook runs from the installed copy, so after the plugin changes:
-   `claude plugin update file-placement@mike-tools`.
+   `claude plugin update file-placement@monkeystack`.
 4. The commit hook, `<repo>/.githooks/pre-commit` (then `git config core.hooksPath .githooks` once per clone):
 
    ```sh

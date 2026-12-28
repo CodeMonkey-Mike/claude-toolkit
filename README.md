@@ -1,6 +1,6 @@
 # MonkeyStack
 
-_Started 2026-12-09. Named `claude-toolkit` until 2026-12-28; the marketplace is still `mike-tools`._
+_Started 2026-12-09. Named `claude-toolkit`, with a marketplace named `mike-tools`, until 2026-12-28._
 
 ## What this is
 
@@ -9,9 +9,9 @@ uses. Each tool is its own small **plugin**. Every plugin is **off by default**,
 ones it uses. That is the rule from `workflow-enhancements/trim-the-harness.md`: nothing loads in a session unless
 the project asked for it.
 
-The folder is a local plugin **marketplace** named `mike-tools`. Installing a plugin copies it into Claude Code's
-plugin cache (`~/.claude/plugins/cache/mike-tools/<name>/<version>/`), so an edit here reaches Claude after
-`claude plugin marketplace update mike-tools` and `claude plugin update <name>@mike-tools`. A pipeline that runs a
+The folder is a local plugin **marketplace** named `monkeystack`. Installing a plugin copies it into Claude Code's
+plugin cache (`~/.claude/plugins/cache/monkeystack/<name>/<version>/`), so an edit here reaches Claude after
+`claude plugin marketplace update monkeystack` and `claude plugin update <name>@monkeystack`. A pipeline that runs a
 script from this folder runs the file here, the current one.
 
 ## What is in it
@@ -94,7 +94,7 @@ In that project's `.claude/settings.json`:
 ```json
 {
   "enabledPlugins": {
-    "excalidraw-diagram@mike-tools": true
+    "excalidraw-diagram@monkeystack": true
   }
 }
 ```
@@ -106,7 +106,7 @@ It takes effect in the next session started in that project. To switch one on ev
 
 1. Clone this repo next to the other projects, as `C:\Users\mnede\Documents\Claude\monkeystack`.
 2. `claude plugin marketplace add "C:\Users\mnede\Documents\Claude\monkeystack"`
-3. `claude plugin install <name>@mike-tools` for each plugin (`watch`, `excalidraw-diagram`, `chatgpt-image`,
+3. `claude plugin install <name>@monkeystack` for each plugin (`watch`, `excalidraw-diagram`, `chatgpt-image`,
    `harness-check`, `file-placement`, `higgsfield`, `kitchen`, `away-check`)
 4. Set which ones are on (see above).
 5. `watch` needs `ffmpeg`, `yt-dlp` and, for videos without captions, a `whisper` program.
@@ -126,7 +126,7 @@ It takes effect in the next session started in that project. To switch one on ev
    beside it. A tool never assumes one project's folders: it takes its output folder as an input. A plugin does
    not need a skill: `harness-check` is a hook (`hooks/hooks.json`) and a script, and costs no context.
 3. One more entry in `.claude-plugin/marketplace.json`.
-4. `claude plugin validate .` and then `claude plugin install <name>@mike-tools`.
+4. `claude plugin validate .` and then `claude plugin install <name>@monkeystack`.
 5. State that must outlive a session (logins, registries) lives outside this repo.
 
 ## Not here, on purpose

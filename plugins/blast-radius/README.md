@@ -277,13 +277,13 @@ Claude Code 2.1.346 (`claude --version`), 2026-12-12, in a scratch git repo in t
 2. In `<repo>/.claude/settings.json`:
 
    ```json
-   { "enabledPlugins": { "blast-radius@mike-tools": true } }
+   { "enabledPlugins": { "blast-radius@monkeystack": true } }
    ```
 
-   Installed once per machine: `claude plugin install blast-radius@mike-tools`, then at once
-   `claude plugin disable blast-radius@mike-tools --scope user`, because the install switches a plugin on for every
+   Installed once per machine: `claude plugin install blast-radius@monkeystack`, then at once
+   `claude plugin disable blast-radius@monkeystack --scope user`, because the install switches a plugin on for every
    project whatever `defaultEnabled: false` says (seen with `stop-check`, 2026-12-12). The hook runs from the
-   installed copy, so after the plugin changes: `claude plugin update blast-radius@mike-tools`.
+   installed copy, so after the plugin changes: `claude plugin update blast-radius@monkeystack`.
 
 The hook needs `python` on the PATH. Claude Code's own deny rules (`permissions.deny` in the settings) can stay as a
 cheap first layer for the plain spellings; the hook is the wall behind them.

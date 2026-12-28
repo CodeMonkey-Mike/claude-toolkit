@@ -125,5 +125,5 @@ makes images that way: it passes `--images-base`, `--outdir` or `--output`.
 
 ## Switch it on in a project
 
-In the project's `.claude/settings.json`: `"enabledPlugins": {"chatgpt-image@mike-tools": true}`. It is off
+In the project's `.claude/settings.json`: `"enabledPlugins": {"chatgpt-image@monkeystack": true}`. It is off
 everywhere else. On in: `social-media`.

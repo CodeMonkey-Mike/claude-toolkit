@@ -124,5 +124,5 @@ showed no measurable gain there: the generated glossary in CLAUDE.md already car
 session. Found, not fixed:
 - the plugin's descriptions in `plugin.json` and `marketplace.json` don't mention the server;
 - a SPARQL query has no time limit, and one lock covers each answer;
-- `claude plugin list` reads `mike-tools` plugins from this folder, so a merge may be live at once, while the docs say
+- `claude plugin list` reads `monkeystack` plugins from this folder, so a merge may be live at once, while the docs say
   plugins load from a cache.
