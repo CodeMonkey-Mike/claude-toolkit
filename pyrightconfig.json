@@ -45,13 +45,6 @@
       "reportExplicitAny": false
     },
     {
-      "root": "plugins/excalidraw-diagram/tests",
-      "extraPaths": [
-        "plugins/excalidraw-diagram/references"
-      ],
-      "reportExplicitAny": false
-    },
-    {
       "root": "plugins/file-placement/tests",
       "extraPaths": [
         "plugins/file-placement/scripts",
@@ -146,12 +139,6 @@
       "extraPaths": [
         "plugins/code-limits/scripts",
         "plugins/code-limits/tests"
-      ]
-    },
-    {
-      "root": "plugins/excalidraw-diagram",
-      "extraPaths": [
-        "plugins/excalidraw-diagram/references"
       ]
     },
     {
