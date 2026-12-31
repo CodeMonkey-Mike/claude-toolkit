@@ -48,6 +48,10 @@ as this repo's file.
    - If no small break makes the test go red, FAIL: **the test can't fail.**
 5. **The Done check,** exactly as the ticket writes it. Record the command, the exit code and the lines that show
    the result.
+   - **A check has an end.** Apart from the repo's own check and full test run, nothing you run takes more than 15 minutes, and
+     you repeat a test at most 10 times in one setting. If the ticket asks for more, run that much and say so.
+   - **A test that fails now and then:** find out whether the product or the test is wrong. If only the test is, and this
+     ticket didn't write or change it, it goes under `Outside the ticket` and doesn't change the verdict.
 6. **The repo check,** as the kitchen file says.
 7. **Read the diff** (`git diff <base>...HEAD`) for what the checks can't see. FAIL on any of:
    - asserts that are always true, or tests that check nothing about the Goal;

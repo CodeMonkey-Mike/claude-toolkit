@@ -116,6 +116,24 @@ checkout.
   longer (2026-12-12, order W2's first run). With it, the session stays up until the chef is done. (The pilot set `CLAUDE_CODE_FORK_SUBAGENT=0` expecting foreground agents;
 they ran in the background anyway, and that worked.)
 
+### Watching an order that runs unattended
+
+**Whoever starts `run_order.py` starts the watcher too, both in the background:**
+`python <toolkit>/plugins/kitchen/scripts/watch_order.py <order path>`. A Claude session is woken when a background command ends,
+and `run_order.py` ends only with the order. The watcher ends earlier: when the order is finished, when the chef needs Mike,
+or when the ledger has had no new line for 60 minutes (`--quiet` changes that). It then says which tickets are open and what the crew
+did last. Look at it. If the work is fine, start the watcher again. If it's a check without an end, stop the run, write the limit
+into the order, and start the same command again: the order is picked up where it was. Tests: `tests/test_watch_order.py`.
+
+On 2026-12-31 an order was ready for release at 9:34, with all 802 browser tests green. Its last ticket then steadied three tests that
+failed now and then. Its Done check asked for about 720 repeats, and one more full test run was to follow. No rule had been broken: the
+three-rounds rule counts failed rounds, and nothing had failed. The session that had started the order waited for its end and
+noticed nothing for over an hour. Since 0.5.0:
+
+- a check has an end: 10 repeats of a test in one setting, and 15 minutes (chef, cook and taster);
+- a test that fails now and then through its own fault doesn't hold up an order that is done;
+- the watcher reports an order without news. The chef can't: while a cook works, the chef sleeps.
+
 ## Track record
 
 | Date | Repo | Order | Tickets | Merged | Taster fails | Review rounds | Wall clock |
