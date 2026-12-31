@@ -101,19 +101,34 @@ def no_news(w: Watch, led: LedgerState | None) -> str:
     return f"{text} Open: {working or 'no ticket'}." + (f" The crew's last step: {step}." if step else "")
 
 
+def this_runs(led: LedgerState | None, first: LedgerState | None) -> LedgerState | None:
+    """The ledger, unless it is an earlier run's: that one was finished at the start, and it stays there until the chef
+    of this run puts it away."""
+    if led and first and first["finished"] and led["finished"] == first["finished"]:
+        return None
+    return led
+
+
+def news(led: LedgerState | None, first: LedgerState | None) -> tuple[int, str] | None:
+    """What somebody should know right away. A question that was there at the start is no news."""
+    if led and led["finished"]:
+        return FINISHED, "the order is finished."
+    if led and led["waiting"] and led["waiting"] != (first["waiting"] if first else ""):
+        return NEEDS_MIKE, f"the chef needs Mike: {led['waiting']}"
+    return None
+
+
 def watch(w: Watch) -> tuple[int, str]:
-    """Look until there is news. What the ledger said before the start is no news."""
+    """Look until there is news, or none for too long."""
     started = w.clock.now()
     first = read_ledger(w.ledger, w.order)
-    asked_before = first["waiting"] if first else ""
     while True:
-        led = read_ledger(w.ledger, w.order)
-        if led and led["finished"]:
-            return FINISHED, "the order is finished."
-        if led and led["waiting"] and led["waiting"] != asked_before:
-            return NEEDS_MIKE, f"the chef needs Mike: {led['waiting']}"
-        last_news = max(started, updated_at(led)) if led else started
-        if (w.clock.now() - last_news).total_seconds() >= w.quiet_minutes * 60:
+        led = this_runs(read_ledger(w.ledger, w.order), first)
+        found = news(led, first)
+        if found:
+            return found
+        last_line = max(started, updated_at(led)) if led else started
+        if (w.clock.now() - last_line).total_seconds() >= w.quiet_minutes * 60:
             return NO_NEWS, no_news(w, led)
         w.clock.sleep(LOOK_EVERY_S)
 

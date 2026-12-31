@@ -97,8 +97,23 @@ def test_a_new_question_for_mike_ends_the_watch_and_an_old_one_does_not(kitchen:
 
 
 def test_another_orders_ledger_is_no_news(kitchen: Kitchen, capsys: pytest.CaptureFixture[str]) -> None:
-    kitchen.write(order=".claude/kitchen/orders/l1.md", finished="2026-12-31 06:55:54Z", waiting="An old question")
+    other = ".claude/kitchen/orders/l1.md"
+    kitchen.write(order=other)
+    kitchen.at[10] = lambda: kitchen.write(order=other, waiting="A question about the other order")
+    kitchen.at[20] = lambda: kitchen.write(order=other, finished="2026-12-31 14:20:00Z")
     assert kitchen.watch() == 1
+    assert kitchen.minutes() == 60
+    assert "hasn't opened this order's ledger" in capsys.readouterr().out
+
+
+def test_an_earlier_runs_finished_ledger_is_no_news(kitchen: Kitchen, capsys: pytest.CaptureFixture[str]) -> None:
+    kitchen.write(finished="2026-12-30 09:00:00Z")
+    kitchen.at[5] = kitchen.write  # the chef has started the order over
+    kitchen.at[20] = lambda: kitchen.write(finished="2026-12-31 14:20:00Z")
+    assert kitchen.watch() == 0
+    assert kitchen.minutes() == 20
+    kitchen.write(finished="2026-12-31 14:20:00Z")
+    assert kitchen.watch() == 1  # and a chef that never starts is noticed too
     assert "hasn't opened this order's ledger" in capsys.readouterr().out
 
 
