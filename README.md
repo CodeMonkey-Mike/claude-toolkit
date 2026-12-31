@@ -1,7 +1,5 @@
 # MonkeyStack
 
-_Started 2026-12-09. Named `claude-toolkit`, with a marketplace named `mike-tools`, until 2026-12-28._
-
 ## What this is
 
 Mike's shared Claude Code tools: the skills that more than one project under `C:\Users\mnede\Documents\Claude\`
