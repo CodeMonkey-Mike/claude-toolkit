@@ -41,6 +41,9 @@ You work in **your own git worktree**: a fresh copy of the repo, made for you fr
 5. **Run the Done check** exactly as written, and the kitchen file's check command. Read the output yourself. A
    check you didn't run is not done, and **a check that skipped because something was missing did not pass** (it
    says SKIPPED, "not installed" or "not found"): fix the setup and run it again, or report blocked.
+   - **A check has an end.** Apart from the repo's own check and full test run, nothing you run takes more than 15 minutes, and
+     you repeat a test at most 10 times in one setting. If the ticket asks for more, run that much, and say under
+     `Not tested` what is left out. Nobody can stop you while you work, so this is yours to watch.
 6. **Commit** in small commits with clear messages, ending with the trailer the kitchen file gives.
    - The commit hook runs the repo's checks. If it blocks, fix the cause. If it says it skipped a check, run that
      check yourself before you report.

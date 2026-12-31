@@ -104,6 +104,12 @@ Stop and report, never work around: anything on the kitchen file's blast-radius 
 
 Name each branch `task/<order id>-<ticket id>-<slug>` (lowercase, hyphens).
 
+**A Done check has an end.** You sleep while a cook works, so nobody stops a check that is too big. Before you write one, work
+out how long it takes: runs × settings × seconds.
+- **Repeating a test** (to show that it no longer fails now and then): at most 10 times, only in the setting where it failed.
+- **Over 15 minutes,** apart from the repo's own check and full test run: make it smaller, and say in the ticket what it no
+  longer shows.
+
 **Blast radius:** if a ticket needs anything on the kitchen file's blast-radius list, don't start that ticket.
 Set it `blocked`, write the question with `waiting`, and carry on with the other tickets.
 
@@ -220,6 +226,8 @@ When every ticket is `joined`, `blocked` or `dropped`, and at least one is joine
 3. **One ticket, and nothing new:** its own tasting was enough.
 4. **FAIL:** plan a new ticket for the fix (`add`). It gets its own branch, tasting and PR like any other. Then taste the
    order again.
+5. **A test that fails now and then through its own fault, while the product is right, holds nothing up.** Record it with
+   `LEDGER found`, and open the order's PR. Fix it before the merge only when it turns a required check red.
 
 ## 6. The order's pull request, into the default branch
 

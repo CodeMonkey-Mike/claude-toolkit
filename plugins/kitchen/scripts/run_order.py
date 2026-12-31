@@ -14,6 +14,8 @@ An agent file's `effort:` doesn't reach the session's main thread (order C2's ch
 chef's effort is set here, on the command line. The cooks and tasters take theirs from their agent files.
 
 Each run's stream goes to <ledger>/ledger-runs/<order>-<UTC time>-<model>.jsonl, git-ignored with the ledger.
+A run says nothing until it ends. watch_order.py, started beside it, ends when the chef needs Mike or there has been no
+news for an hour.
 Exit code: 0 when the order's ledger is finished, 1 when it isn't, 2 for bad input.
 """
 from __future__ import annotations
@@ -38,6 +40,8 @@ FALLBACK = ("opus", "max")
 # models by itself when Fable runs out (at the same effort) instead of stopping.
 ENV = {"CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS": "0", "CLAUDE_CODE_NO_MODEL_FALLBACK": "1"}
 LIMIT_TEXT = re.compile(r"usage limit|hit your limit|limit reached|included fable usage|model substitution", re.I)
+
+WATCHER = Path(__file__).with_name("watch_order.py")
 
 Runner = Callable[[list[str], str, Path, Path], int]
 
@@ -185,6 +189,7 @@ def one_run(k: Kitchen, stage: tuple[str, str], prompt: str, resume: str = "") -
     model, effort = stage
     log = k.ledger / "ledger-runs" / f"{Path(k.order).stem}-{stamp()}-{model}.jsonl"
     log.parent.mkdir(parents=True, exist_ok=True)
+    say(f"start this beside it, so that a stuck order gets noticed: python {WATCHER.as_posix()} {k.order}")
     say(f"chef on {model} at {effort} effort" + (f", resuming {resume}" if resume else "") + f"; stream: {log}")
     code = k.runner(chef_command(k.claude, model, effort, resume), prompt, k.repo, log)
     run = read_run(log)
