@@ -91,6 +91,7 @@ _GET_GEN_IMGS_JS, _NEWEST_CONV_JS, _CONV_IMAGES_JS, _FILE_URL_JS = (
 # and imported back as above).
 from gen_send import attach_refs, published_conv_url, send_prompt, type_prompt  # noqa: E402
 from gen_capture import Capture, cap_reply, rebaseline  # noqa: E402
+from gen_notice import page_notice  # noqa: E402
 from gen_fake import run_fake  # noqa: E402
 from gen_end import end_of_run  # noqa: E402
 from gen_profile import (PROFILE_POLL_S as PROFILE_POLL_S, PROFILE_WAIT_S as PROFILE_WAIT_S,  # noqa: E402
@@ -260,8 +261,24 @@ class Generator:
             self.limit_waited_s += wait
             self.limit_wait_s = None
             self.ensure_chat()
-            r = self.gen_one(item)
+            r = self._attempt(item)
         return r
+
+    def _attempt(self, item: Item) -> GenResult:
+        """gen_one, and a look at the page when it fails: a usage-limit notice there makes it "limited" (waited out
+        by _after_limit); with none, a screenshot and the page's text go to DIAG_DIR, its path in the log."""
+        r = self.gen_one(item)
+        if r is not False or self.page is None:
+            return r
+        found = page_notice(self.page)
+        if found is None:
+            self._diag_shot(item["slug"], "failed")
+            return False
+        said, self.limit_wait_s = found
+        print(f"   USAGE LIMIT on the page: \"{said[:200]}\"")
+        # after the wait, ensure_chat loads the chat again: the notice, the unsent draft and its references go
+        self.navigated_url, self.pending_fresh = None, False
+        return "limited"
 
     def gen_one(self, item: Item) -> GenResult:
         page = self.page
@@ -393,10 +410,10 @@ class Generator:
         """One item's turn in run(): its chat, its image (a cap waited out), one retry; on success the chat's
         registration if it is still pending, and its count. run() keeps the tally."""
         self.ensure_chat()
-        r = self._after_limit(item, self.gen_one(item))
+        r = self._after_limit(item, self._attempt(item))
         if r is False:
             print("   retry once...")   # side-effect-safe for image gen
-            r = self._after_limit(item, self.gen_one(item))
+            r = self._after_limit(item, self._attempt(item))
         if r is True:
             if self.pending_fresh:
                 reg = pool.confirm_and_register(cast("Page", self.page), self.purpose, self.batch, self.reg)

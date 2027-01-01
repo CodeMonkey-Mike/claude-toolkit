@@ -73,6 +73,14 @@ def gen_done(ok: int, skip: int, fail: int) -> Events:
     return [("print", f"GEN DONE ok={ok} skip={skip} fail={fail}")]
 
 
+def looked(world: Any, slug: str = "my-slug") -> Events:
+    """A failed image: the page is read for a usage-limit notice, and with none it is screenshot."""
+    shot = f"<%Y%m%d-%H%M%S>-x-tweets-{slug}-failed.png"
+    return [("evaluate", "notices"), ("screenshot", shot), ("locator", "body"),
+            ("inner_text", "body", {"timeout": 3000}),
+            ("print", f"   diag screenshot: {gen_images.DIAG_DIR / shot}"), ("print", "   diag page text: ")]
+
+
 class Scripted(gen_images.Generator):
     """gen_one gives the next scripted result (an exception is raised; True writes the file first)."""
     results: list[Any]
@@ -135,10 +143,11 @@ def test_one_retry_then_the_tally(world: Any, steps: Any) -> None:
     chat = [("get_active_url", "x-tweets", reg(world))]
     assert world.events == [
         *header(world, 3), *started(world),
-        *on_the_pool_chat(world, steps), ("print", "(gen_one my-slug)"), ("print", "   retry once..."),
+        *on_the_pool_chat(world, steps), ("print", "(gen_one my-slug)"), *looked(world), ("print", "   retry once..."),
         ("print", "(gen_one my-slug)"), ("record_image", "x-tweets", reg(world)), *emitted(world, True),
         ("print", "PROGRESS 33%"),
-        *chat, ("print", "(gen_one two)"), ("print", "   retry once..."), ("print", "(gen_one two)"),
+        *chat, ("print", "(gen_one two)"), *looked(world, "two"), ("print", "   retry once..."),
+        ("print", "(gen_one two)"), *looked(world, "two"),
         *emitted(world, False, "b", "two"), ("print", "PROGRESS 66%"),
         *chat, ("print", "(gen_one three)"), *emitted(world, "skip", "c", "three"), ("print", "PROGRESS 100%"),
         *done(world, 2, 3), *ended(world, 1, 1), *gen_done(1, 1, 1)]
@@ -174,6 +183,24 @@ def test_the_image_cap_is_waited_out_and_the_item_sent_again(world: Any, steps: 
     assert (g.limit_wait_s, g.limit_waited_s) == (None, 700)
 
 
+def test_a_limit_notice_on_the_page_is_waited_out_and_the_chat_loaded_again(world: Any, steps: Any) -> None:
+    """2027-01-01: the page took no message, and no reply said why. No retry is spent on it, and no screenshot."""
+    world.answers["get_active_url"] = [steps.CONV]
+    world.page.evals["notices"] = ["New chat You have no more usage left. Try again in 2 minutes. Get Plus"]
+    g = scripted(world, False, True)
+    assert g.run([world.item()]) == {"ok": 1, "skip": 0, "fail": 0}
+    assert world.events == [
+        *header(world, 1), *started(world), *on_the_pool_chat(world, steps), ("print", "(gen_one my-slug)"),
+        ("evaluate", "notices"),
+        ("print", '   USAGE LIMIT on the page: "New chat You have no more usage left. Try again in 2 minutes. Get Plus"'),
+        ("time",),
+        ("print", "IMG LIMIT purpose=x-tweets slug=my-slug waiting 3 min (until <%H:%M>), then re-sending the same "
+                  "prompt"),
+        ("sleep", 180), *on_the_pool_chat(world, steps), ("print", "(gen_one my-slug)"),
+        ("record_image", "x-tweets", reg(world)), *emitted(world, True), ("print", "PROGRESS 100%"),
+        *done(world, 1, 1), *ended(world, 1, 0), *gen_done(1, 0, 0)]
+
+
 @pytest.mark.parametrize("error", [RuntimeError("boom"), KeyboardInterrupt()])
 @pytest.mark.parametrize(("first", "ok", "fail"), [((True,), 1, 0), ((False, False), 0, 1)])
 def test_an_item_that_raises_ends_the_run_with_the_counts_so_far(world: Any, steps: Any, error: BaseException,
@@ -182,8 +209,8 @@ def test_an_item_that_raises_ends_the_run_with_the_counts_so_far(world: Any, ste
     g = scripted(world, *first, error)
     with pytest.raises(type(error)):
         g.run([world.item(), world.item(image_id="b", slug="two")])
-    tries = [("print", "(gen_one my-slug)"), ("print", "   retry once..."), ("print", "(gen_one my-slug)")]
-    one = tries[:len(first) * 2 - 1]
+    once: Events = [("print", "(gen_one my-slug)")]
+    one = once if ok else [*once, *looked(world), ("print", "   retry once..."), *once, *looked(world)]
     recorded = [("record_image", "x-tweets", reg(world))] if ok else []
     assert world.events == [
         *header(world, 2), *started(world), *on_the_pool_chat(world, steps), *one, *recorded,
