@@ -67,7 +67,9 @@ batch and every longform video since August 2026 has made its images with them.
    "vertical 9:16 portrait" or "Wide landscape 16:9 horizontal image".
 6. **Rate cap:** about 50 images per rolling 3 hours. When ChatGPT answers with its cap message, the generator waits
    until the time it names (up to 3 h in total) and sends the same item again. Nothing is lost by stopping a run and
-   running it later.
+   running it later. The limit can also be a notice on the PAGE that blocks the send: after any failed image the
+   generator reads the page for one and logs `USAGE LIMIT on the page`, then waits the same way. With no notice it logs
+   `diag screenshot: <path>` (`%TEMP%\chatgpt-diag\`): open that picture before you retry or change chats.
 7. **A reference leaks into the next images of the same chat.** Run the items that carry a reference LAST in their
    chat, and say in every prompt without one that the coin's face is "completely plain: no symbol, no logo, no glyph,
    no lettering or marking of any kind". If a leak ships anyway, retire the chat: `delete_chats.py --retire <purpose>`.

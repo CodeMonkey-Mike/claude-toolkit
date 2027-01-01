@@ -33,14 +33,14 @@ def image_limit_wait_s(text: str | None, now: datetime | None = None) -> int | N
         return None
     now = now or datetime.now()
     after = LIMIT_AFTER_RE.search(t)
-    wait = _wait_until_clock_time_s(after, now) if after else None
+    wait = clock_wait_s(after, now) if after else None
     if wait is not None:
         return wait
-    stated = LIMIT_IN_RE.search(t)
-    return _stated_wait_s(stated) if stated else LIMIT_DEFAULT_WAIT_S
+    stated = stated_wait_s(t)
+    return LIMIT_DEFAULT_WAIT_S if stated is None else stated
 
 
-def _wait_until_clock_time_s(after: re.Match[str], now: datetime) -> int | None:
+def clock_wait_s(after: re.Match[str], now: datetime) -> int | None:
     """Seconds until the clock time an "available after 10:59 AM" reply names, plus the margin;
     None when no clock shows that time (25:00, 10:75), so the other rules decide."""
     ap = (after.group(3) or "").lower()
@@ -69,7 +69,10 @@ def _next_occurrence(target: datetime, now: datetime, ap: str) -> datetime:
     return target
 
 
-def _stated_wait_s(stated: re.Match[str]) -> int:
-    """The wait a "try again in 15 minutes" reply states, in seconds, plus the margin."""
+def stated_wait_s(text: str) -> int | None:
+    """The wait a "try again in 15 minutes" reply states, in seconds, plus the margin; None when it states none."""
+    stated = LIMIT_IN_RE.search(text)
+    if stated is None:
+        return None
     n, unit = int(stated.group(1)), stated.group(2).lower()
     return n * _SECONDS_PER_UNIT.get(unit[0], 60) + LIMIT_MARGIN_S

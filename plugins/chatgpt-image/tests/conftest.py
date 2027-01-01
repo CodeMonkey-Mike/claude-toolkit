@@ -25,6 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import chat_delete  # noqa: E402
 import chat_pool  # noqa: E402
 import gen_images  # noqa: E402
+import gen_notice  # noqa: E402
 import project_folders  # noqa: E402
 
 Event = tuple[object, ...]
@@ -41,7 +42,7 @@ POOL_CALLS = ("get_active_url", "mark_dead", "count_for", "cap", "confirm_and_re
 SELECTORS = {gen_images.COMPOSER_SEL: "composer", 'input[type="file"][multiple]': "files", 'input[type="file"]': "file",
              'button[data-testid="send-button"], button[aria-label*="Send"]': "send",
              'div[role="dialog"][data-state="open"], div[role="dialog"]': "dialog", "body": "body"}
-SCRIPTS = {gen_images.GET_GEN_IMGS_JS: "imgs", gen_images.ASSISTANT_TEXTS_JS: "texts",
+SCRIPTS = {gen_notice.PAGE_NOTICES_JS: "notices", gen_images.GET_GEN_IMGS_JS: "imgs", gen_images.ASSISTANT_TEXTS_JS: "texts",
            gen_images.CONV_IMAGES_JS: "conv", gen_images.FILE_URL_JS: "file", gen_images.NEWEST_CONV_JS: "newest",
            "() => window.scrollTo(0, document.body.scrollHeight)": "scroll"}
 
